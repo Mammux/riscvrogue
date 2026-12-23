@@ -705,6 +705,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
             b'<'
         },
         28 | 96 => b'\n', // Return and keypad Enter
+        1 => 0x1b, // Escape
         14 => 0x08, // Backspace, used while editing extended commands.
         57 => b' ',
 
@@ -735,7 +736,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
     // The game's byte-oriented console supports ASCII plus backspace;
     // ignore symbols outside that range (e.g. the currency sign on the
     // Norwegian number row).
-    if !(key == 0x08 || key == b'\n' || (0x20..=0x7e).contains(&key)) {
+    if !(key == 0x08 || key == 0x1b || key == b'\n' || (0x20..=0x7e).contains(&key)) {
         return None;
     }
     Some(key)

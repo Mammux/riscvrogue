@@ -21,6 +21,8 @@ pub fn decode_key(byte: u8) -> GameKey {
         0x08 | 0x7f => GameKey::Char(0x08),
         // Enter submits an extended command.
         b'\r' | b'\n' => GameKey::Char(b'\n'),
+        // Escape closes overlays and cancels prompts.
+        0x1b => GameKey::Char(0x1b),
         // Ctrl-C / Ctrl-D remain an emergency quit. Plain `q` is quaff,
         // as in Hack and NetHack.
         0x03 | 0x04 => GameKey::Quit,

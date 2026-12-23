@@ -17,6 +17,8 @@ pub enum MonsterKind {
     Rat = 0,
     Goblin = 1,
     Orc = 2,
+    Ogre = 3,
+    Troll = 4,
 }
 
 pub(crate) struct MonsterDef {
@@ -28,10 +30,12 @@ pub(crate) struct MonsterDef {
     pub(crate) name: &'static str,
 }
 
-pub(crate) const MONSTERS: [MonsterDef; 3] = [
+pub(crate) const MONSTERS: [MonsterDef; 5] = [
     MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, xp: 4, name: "rat" },
     MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, xp: 10, name: "goblin" },
     MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, xp: 20, name: "orc" },
+    MonsterDef { glyph: b'O', color: 95, hp: 20, attack: 5, xp: 35, name: "ogre" },
+    MonsterDef { glyph: b'T', color: 95, hp: 30, attack: 7, xp: 60, name: "troll" },
 ];
 
 impl MonsterKind {
@@ -40,6 +44,8 @@ impl MonsterKind {
             0 => Some(Self::Rat),
             1 => Some(Self::Goblin),
             2 => Some(Self::Orc),
+            3 => Some(Self::Ogre),
+            4 => Some(Self::Troll),
             _ => None,
         }
     }
@@ -53,22 +59,86 @@ impl MonsterKind {
 #[repr(u8)]
 pub enum ItemKind {
     Potion = 0,
-    Sword = 1,
-    Gold = 2,
-    Shield = 3,
-    Helmet = 4,
-    Earring = 5,
-    Armor = 6,
-    Ring = 7,
-    Gloves = 8,
-    Trousers = 9,
-    Boots = 10,
-    GoblinSword = 11,
-    GoblinArmor = 12,
+    Gold = 1,
+    RustyDagger = 2,
+    IronLongsword = 3,
+    SteelLongsword = 4,
+    SilveredSword = 5,
+    RunedSword = 6,
+    WoodenShield = 7,
+    SteelShield = 8,
+    LeatherCap = 9,
+    IronHelmet = 10,
+    HelmOfInsight = 11,
+    CopperEarring = 12,
+    SilverEarring = 13,
+    RubyEarring = 14,
+    PaddedArmor = 15,
+    LeatherArmor = 16,
+    ChainMail = 17,
+    PlateArmor = 18,
+    RunicArmor = 19,
+    CopperRing = 20,
+    SilverRing = 21,
+    GoldRing = 22,
+    RubyRing = 23,
+    RingOfPower = 24,
+    ClothGloves = 25,
+    LeatherGloves = 26,
+    GauntletsOfStrength = 27,
+    ClothTrousers = 28,
+    LeatherTrousers = 29,
+    StuddedTrousers = 30,
+    SoftBoots = 31,
+    LeatherBoots = 32,
+    IronBoots = 33,
+    ElvenBoots = 34,
+    GoblinSword = 35,
+    GoblinArmor = 36,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
-pub(crate) const MAX_CARRY: usize = 12;
+pub(crate) const MAX_CARRY: usize = 8;
+
+const ITEM_KINDS: [ItemKind; 37] = [
+    ItemKind::Potion,
+    ItemKind::Gold,
+    ItemKind::RustyDagger,
+    ItemKind::IronLongsword,
+    ItemKind::SteelLongsword,
+    ItemKind::SilveredSword,
+    ItemKind::RunedSword,
+    ItemKind::WoodenShield,
+    ItemKind::SteelShield,
+    ItemKind::LeatherCap,
+    ItemKind::IronHelmet,
+    ItemKind::HelmOfInsight,
+    ItemKind::CopperEarring,
+    ItemKind::SilverEarring,
+    ItemKind::RubyEarring,
+    ItemKind::PaddedArmor,
+    ItemKind::LeatherArmor,
+    ItemKind::ChainMail,
+    ItemKind::PlateArmor,
+    ItemKind::RunicArmor,
+    ItemKind::CopperRing,
+    ItemKind::SilverRing,
+    ItemKind::GoldRing,
+    ItemKind::RubyRing,
+    ItemKind::RingOfPower,
+    ItemKind::ClothGloves,
+    ItemKind::LeatherGloves,
+    ItemKind::GauntletsOfStrength,
+    ItemKind::ClothTrousers,
+    ItemKind::LeatherTrousers,
+    ItemKind::StuddedTrousers,
+    ItemKind::SoftBoots,
+    ItemKind::LeatherBoots,
+    ItemKind::IronBoots,
+    ItemKind::ElvenBoots,
+    ItemKind::GoblinSword,
+    ItemKind::GoblinArmor,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -120,6 +190,22 @@ impl GearSlot {
             GearSlot::Boots => "boots",
         }
     }
+
+    pub(crate) fn short_label(self) -> &'static str {
+        match self {
+            GearSlot::LeftHand => "LH",
+            GearSlot::RightHand => "RH",
+            GearSlot::Head => "Head",
+            GearSlot::LeftEarring => "L-ear",
+            GearSlot::RightEarring => "R-ear",
+            GearSlot::Armor => "Armor",
+            GearSlot::LeftRing => "L-ring",
+            GearSlot::RightRing => "R-ring",
+            GearSlot::Gloves => "Gloves",
+            GearSlot::Trousers => "Trousers",
+            GearSlot::Boots => "Boots",
+        }
+    }
 }
 
 static WEAPON_SLOTS: [GearSlot; 2] = [GearSlot::RightHand, GearSlot::LeftHand];
@@ -135,58 +221,104 @@ static NO_SLOTS: [GearSlot; 0] = [];
 
 impl ItemKind {
     pub(crate) fn from_u8(value: u8) -> Option<Self> {
-        match value {
-            0 => Some(Self::Potion),
-            1 => Some(Self::Sword),
-            2 => Some(Self::Gold),
-            3 => Some(Self::Shield),
-            4 => Some(Self::Helmet),
-            5 => Some(Self::Earring),
-            6 => Some(Self::Armor),
-            7 => Some(Self::Ring),
-            8 => Some(Self::Gloves),
-            9 => Some(Self::Trousers),
-            10 => Some(Self::Boots),
-            11 => Some(Self::GoblinSword),
-            12 => Some(Self::GoblinArmor),
-            _ => None,
-        }
+        ITEM_KINDS.get(value as usize).copied()
     }
 
     pub(crate) fn glyph(self) -> u8 {
         match self {
             ItemKind::Potion => b'!',
             ItemKind::Gold => b'$',
-            ItemKind::Sword | ItemKind::GoblinSword | ItemKind::Shield => b')',
-            ItemKind::Helmet => b'^',
-            ItemKind::Earring | ItemKind::Ring => b'=',
-            ItemKind::Armor | ItemKind::GoblinArmor => b'[',
-            ItemKind::Gloves | ItemKind::Trousers | ItemKind::Boots => b']',
+            ItemKind::RustyDagger
+            | ItemKind::IronLongsword
+            | ItemKind::SteelLongsword
+            | ItemKind::SilveredSword
+            | ItemKind::RunedSword
+            | ItemKind::GoblinSword
+            | ItemKind::WoodenShield
+            | ItemKind::SteelShield => b')',
+            ItemKind::LeatherCap
+            | ItemKind::IronHelmet
+            | ItemKind::HelmOfInsight => b'^',
+            ItemKind::CopperEarring
+            | ItemKind::SilverEarring
+            | ItemKind::RubyEarring
+            | ItemKind::CopperRing
+            | ItemKind::SilverRing
+            | ItemKind::GoldRing
+            | ItemKind::RubyRing
+            | ItemKind::RingOfPower => b'=',
+            ItemKind::PaddedArmor
+            | ItemKind::LeatherArmor
+            | ItemKind::ChainMail
+            | ItemKind::PlateArmor
+            | ItemKind::RunicArmor
+            | ItemKind::GoblinArmor => b'[',
+            ItemKind::ClothGloves
+            | ItemKind::LeatherGloves
+            | ItemKind::GauntletsOfStrength
+            | ItemKind::ClothTrousers
+            | ItemKind::LeatherTrousers
+            | ItemKind::StuddedTrousers
+            | ItemKind::SoftBoots
+            | ItemKind::LeatherBoots
+            | ItemKind::IronBoots
+            | ItemKind::ElvenBoots => b']',
         }
     }
 
     pub(crate) fn color(self) -> u8 {
-        match self {
-            ItemKind::Gold => 93,
-            ItemKind::Potion => 95,
-            ItemKind::GoblinSword | ItemKind::GoblinArmor => 92,
-            _ => 97,
+        if self.is_magic() {
+            95
+        } else if self.is_jewelry() {
+            96
+        } else if matches!(self, ItemKind::Gold) {
+            93
+        } else if matches!(self, ItemKind::GoblinSword | ItemKind::GoblinArmor) {
+            92
+        } else if matches!(self, ItemKind::Potion) {
+            95
+        } else {
+            97
         }
     }
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             ItemKind::Potion => "healing potion",
-            ItemKind::Sword => "fine sword",
             ItemKind::Gold => "gold",
-            ItemKind::Shield => "shield",
-            ItemKind::Helmet => "helmet",
-            ItemKind::Earring => "earring",
-            ItemKind::Armor => "leather armor",
-            ItemKind::Ring => "ring",
-            ItemKind::Gloves => "gloves",
-            ItemKind::Trousers => "trousers",
-            ItemKind::Boots => "boots",
+            ItemKind::RustyDagger => "rusty dagger",
+            ItemKind::IronLongsword => "iron longsword",
+            ItemKind::SteelLongsword => "steel longsword",
+            ItemKind::SilveredSword => "silvered sword",
+            ItemKind::RunedSword => "runed longsword",
+            ItemKind::WoodenShield => "wooden shield",
+            ItemKind::SteelShield => "steel shield",
+            ItemKind::LeatherCap => "leather cap",
+            ItemKind::IronHelmet => "iron helmet",
+            ItemKind::HelmOfInsight => "helm of insight",
+            ItemKind::CopperEarring => "copper earring",
+            ItemKind::SilverEarring => "silver earring",
+            ItemKind::RubyEarring => "ruby earring",
+            ItemKind::PaddedArmor => "padded armor",
+            ItemKind::LeatherArmor => "leather armor",
+            ItemKind::ChainMail => "chain mail",
+            ItemKind::PlateArmor => "plate armor",
+            ItemKind::RunicArmor => "runic plate armor",
+            ItemKind::CopperRing => "copper ring",
+            ItemKind::SilverRing => "silver ring",
+            ItemKind::GoldRing => "gold ring",
+            ItemKind::RubyRing => "ruby ring",
+            ItemKind::RingOfPower => "ring of power",
+            ItemKind::ClothGloves => "cloth gloves",
+            ItemKind::LeatherGloves => "leather gloves",
+            ItemKind::GauntletsOfStrength => "gauntlets of strength",
+            ItemKind::ClothTrousers => "cloth trousers",
+            ItemKind::LeatherTrousers => "leather trousers",
+            ItemKind::StuddedTrousers => "studded trousers",
+            ItemKind::SoftBoots => "soft boots",
+            ItemKind::LeatherBoots => "leather boots",
+            ItemKind::IronBoots => "iron boots",
+            ItemKind::ElvenBoots => "elven boots",
             ItemKind::GoblinSword => "goblin sword",
             ItemKind::GoblinArmor => "goblin armor",
         }
@@ -196,24 +328,122 @@ impl ItemKind {
         !self.slots().is_empty()
     }
 
+    pub(crate) fn is_magic(self) -> bool {
+        matches!(
+            self,
+            ItemKind::RunedSword
+                | ItemKind::HelmOfInsight
+                | ItemKind::RubyEarring
+                | ItemKind::RunicArmor
+                | ItemKind::RubyRing
+                | ItemKind::RingOfPower
+                | ItemKind::GauntletsOfStrength
+                | ItemKind::ElvenBoots
+        )
+    }
+
+    pub(crate) fn is_jewelry(self) -> bool {
+        matches!(
+            self,
+            ItemKind::CopperEarring
+                | ItemKind::SilverEarring
+                | ItemKind::RubyEarring
+                | ItemKind::CopperRing
+                | ItemKind::SilverRing
+                | ItemKind::GoldRing
+                | ItemKind::RubyRing
+                | ItemKind::RingOfPower
+        )
+    }
+
+    pub(crate) fn min_depth(self) -> u32 {
+        match self {
+            ItemKind::RustyDagger
+            | ItemKind::WoodenShield
+            | ItemKind::LeatherCap
+            | ItemKind::CopperEarring
+            | ItemKind::PaddedArmor
+            | ItemKind::CopperRing
+            | ItemKind::ClothGloves
+            | ItemKind::ClothTrousers
+            | ItemKind::SoftBoots => 1,
+            ItemKind::IronLongsword
+            | ItemKind::LeatherArmor
+            | ItemKind::LeatherGloves
+            | ItemKind::LeatherTrousers
+            | ItemKind::LeatherBoots
+            | ItemKind::GoblinSword
+            | ItemKind::GoblinArmor => 2,
+            ItemKind::SteelShield
+            | ItemKind::IronHelmet
+            | ItemKind::SilverEarring
+            | ItemKind::SilverRing
+            | ItemKind::StuddedTrousers => 3,
+            ItemKind::SteelLongsword
+            | ItemKind::ChainMail
+            | ItemKind::IronBoots => 4,
+            ItemKind::GoldRing => 5,
+            ItemKind::SilveredSword
+            | ItemKind::PlateArmor
+            | ItemKind::GauntletsOfStrength => 6,
+            ItemKind::HelmOfInsight
+            | ItemKind::RubyEarring
+            | ItemKind::RubyRing
+            | ItemKind::ElvenBoots => 7,
+            ItemKind::RunedSword | ItemKind::RunicArmor => 8,
+            ItemKind::RingOfPower => 9,
+            ItemKind::Potion | ItemKind::Gold => 1,
+        }
+    }
+
     pub(crate) fn slots(self) -> &'static [GearSlot] {
         match self {
-            ItemKind::Sword | ItemKind::GoblinSword => &WEAPON_SLOTS,
-            ItemKind::Shield => &LEFT_HAND_ONLY,
-            ItemKind::Helmet => &HEAD_ONLY,
-            ItemKind::Earring => &EAR_SLOTS,
-            ItemKind::Armor | ItemKind::GoblinArmor => &ARMOR_ONLY,
-            ItemKind::Ring => &RING_SLOTS,
-            ItemKind::Gloves => &GLOVES_ONLY,
-            ItemKind::Trousers => &TROUSERS_ONLY,
-            ItemKind::Boots => &BOOTS_ONLY,
+            ItemKind::RustyDagger
+            | ItemKind::IronLongsword
+            | ItemKind::SteelLongsword
+            | ItemKind::SilveredSword
+            | ItemKind::RunedSword
+            | ItemKind::GoblinSword => &WEAPON_SLOTS,
+            ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
+            ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
+            ItemKind::CopperEarring | ItemKind::SilverEarring | ItemKind::RubyEarring => &EAR_SLOTS,
+            ItemKind::PaddedArmor
+            | ItemKind::LeatherArmor
+            | ItemKind::ChainMail
+            | ItemKind::PlateArmor
+            | ItemKind::RunicArmor
+            | ItemKind::GoblinArmor => &ARMOR_ONLY,
+            ItemKind::CopperRing
+            | ItemKind::SilverRing
+            | ItemKind::GoldRing
+            | ItemKind::RubyRing
+            | ItemKind::RingOfPower => &RING_SLOTS,
+            ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
+                &GLOVES_ONLY
+            }
+            ItemKind::ClothTrousers | ItemKind::LeatherTrousers | ItemKind::StuddedTrousers => {
+                &TROUSERS_ONLY
+            }
+            ItemKind::SoftBoots
+            | ItemKind::LeatherBoots
+            | ItemKind::IronBoots
+            | ItemKind::ElvenBoots => &BOOTS_ONLY,
             ItemKind::Potion | ItemKind::Gold => &NO_SLOTS,
         }
     }
 
     pub(crate) fn strength_bonus(self) -> i32 {
         match self {
-            ItemKind::Sword => 2,
+            ItemKind::IronLongsword => 1,
+            ItemKind::SteelLongsword => 2,
+            ItemKind::SilveredSword => 3,
+            ItemKind::RunedSword => 4,
+            ItemKind::HelmOfInsight => 1,
+            ItemKind::RubyEarring => 1,
+            ItemKind::RubyRing => 1,
+            ItemKind::RingOfPower => 2,
+            ItemKind::GauntletsOfStrength => 2,
+            ItemKind::ElvenBoots => 1,
             ItemKind::GoblinSword => 1,
             _ => 0,
         }
@@ -225,12 +455,21 @@ pub struct Monster {
     pub(crate) x: usize,
     pub(crate) y: usize,
     pub(crate) hp: i32,
+    pub(crate) attack: i32,
     pub(crate) kind: MonsterKind,
 }
 
 impl Monster {
-    fn new(kind: MonsterKind, x: usize, y: usize) -> Self {
-        Self { x, y, hp: kind.def().hp, kind }
+    fn new(kind: MonsterKind, x: usize, y: usize, depth: u32) -> Self {
+        let def = kind.def();
+        let bonus = (depth.saturating_sub(1)) as i32;
+        Self {
+            x,
+            y,
+            hp: def.hp + bonus * 2,
+            attack: def.attack + bonus / 2,
+            kind,
+        }
     }
 
     pub(crate) fn is_alive(&self) -> bool {
@@ -384,6 +623,39 @@ impl DungeonState {
         true
     }
 
+    fn describe_current_space(&mut self) {
+        let items: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.x == self.px && i.y == self.py)
+            .collect();
+        if items.is_empty() {
+            let tile = self.tile(self.px, self.py);
+            let text = match tile {
+                TILE_STAIRS => "You are standing on a staircase leading down.",
+                TILE_DOOR => "You are standing in a doorway.",
+                TILE_CORRIDOR => "You are standing in a corridor.",
+                _ => "The floor here is empty.",
+            };
+            self.set_message(text);
+            return;
+        }
+        let mut msg = alloc::string::String::from("On the ground here: ");
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                msg.push_str(", ");
+            }
+            if item.kind == ItemKind::Gold {
+                msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
+            } else {
+                msg.push_str("a ");
+                msg.push_str(item.kind.name());
+            }
+        }
+        msg.push('.');
+        self.set_message(&msg);
+    }
+
     fn drop_item(&mut self) -> bool {
         let Some(index) = self.inventory.iter().position(|k| *k == ItemKind::Potion) else {
             self.set_message("You have nothing to drop.");
@@ -433,7 +705,7 @@ impl DungeonState {
             return false;
         };
         let candidates = kind.slots();
-        if candidates.is_empty() {
+        if !kind.is_gear() {
             self.set_message("That item cannot be equipped.");
             return false;
         }
@@ -617,109 +889,92 @@ impl DungeonState {
         ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,   Inv i   Quaff q   Drop d   Wait .\n");
         ctx.print(" Equip e   Unequip T   Stairs >   Save S   Load L   Options O   Quit #quit");
         ctx.reset_style();
-        if self.options.menu_open {
-            ctx.print("\n=== Inventory ===\n");
-            let sword = self.inventory.iter().any(|k| *k == ItemKind::Sword);
-            let potions = self.inventory.iter().filter(|k| **k == ItemKind::Potion).count();
-            if !sword && potions == 0 {
-                ctx.print("  (empty)\n");
-            }
-            if sword {
-                ctx.print("  a - fine sword (wielded, +2 STR)\n");
-            }
-            if potions > 0 {
-                let letter = if sword { 'b' } else { 'a' };
-                crate::cprint!(
-                    ctx.console_mut(),
-                    "  {} - {} healing potion(s)\n",
-                    letter,
-                    potions
-                );
-            }
-            ctx.print("  i: close inventory\n");
-        }
 
-        if self.options.menu_open {
-            ctx.print("\n=== Options ===\n");
-            ctx.print("F: font       ");
-            ctx.print(self.options.font.label());
-            ctx.put_char(b'\n');
-            ctx.print("G: graphics   ");
-            ctx.print(if self.options.graphical_tiles {
-                "on"
-            } else {
-                "off"
-            });
-            ctx.put_char(b'\n');
-            ctx.print("C: color      ");
-            ctx.print(if self.options.color {
-                "on"
-            } else {
-                "off"
-            });
-            ctx.put_char(b'\n');
-            ctx.print("K: keymap     ");
-            ctx.print(self.options.keymap.label());
-            ctx.put_char(b'\n');
-            ctx.print("O: close options\n");
-        }
     }
 
-    fn render_inventory<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
-        ctx.cls();
-        ctx.put_char(b'\n');
-        ctx.set_sgr(96);
-        ctx.print(" Inventory\n");
-        ctx.reset_style();
-        crate::cprint!(ctx.console_mut(), " Gold: {}\n\n", self.money);
+    fn render_side_panel<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        const COL: usize = 50;
+        let mut row = 5usize;
+        let line = |ctx: &mut BTerm<'_, C>, row: usize, sgr: u8, text: &str| {
+            ctx.goto(row, COL);
+            ctx.set_sgr(sgr);
+            ctx.print(text);
+            ctx.reset_style();
+        };
 
-        let mut letter = b'a';
-        ctx.set_sgr(93);
-        ctx.print(" Carried:\n");
-        ctx.reset_style();
-        if self.inventory.is_empty() {
-            ctx.print("   (nothing carried)\n");
-        }
-        for &kind in &self.inventory {
-            crate::cprint!(ctx.console_mut(), "   {} - {}\n", letter as char, kind.name());
-            letter += 1;
-        }
-
-        ctx.put_char(b'\n');
-        ctx.set_sgr(93);
-        ctx.print(" Equipped:\n");
-        ctx.reset_style();
-        let occupied = self.occupied_slots();
-        if occupied.is_empty() {
-            ctx.print("   (nothing equipped)\n");
-        }
-        for slot_index in occupied {
-            if let Some(kind) = self.equipment[slot_index] {
-                let label = ALL_SLOTS
-                    .iter()
-                    .find(|slot| slot.index() == slot_index)
-                    .map(|slot| slot.label())
-                    .unwrap_or("slot");
-                crate::cprint!(
-                    ctx.console_mut(),
-                    "   {} - {}: {}\n",
-                    letter as char,
-                    label,
-                    kind.name()
-                );
+        if self.options.inventory_open {
+            line(ctx, row, 96, "INVENTORY");
+            row += 1;
+            ctx.goto(row, COL);
+            crate::cprint!(ctx.console_mut(), "Gold: {}", self.money);
+            row += 1;
+            line(ctx, row, 93, "Carried:");
+            row += 1;
+            let mut letter = b'a';
+            if self.inventory.is_empty() {
+                line(ctx, row, 90, "  (none)");
+                row += 1;
+            }
+            for &kind in &self.inventory {
+                let text = alloc::format!("{} - {}", letter as char, kind.name());
+                ctx.goto(row, COL);
+                ctx.print(&text);
+                row += 1;
                 letter += 1;
+            }
+            line(ctx, row, 93, "Equipped:");
+            row += 1;
+            let occupied = self.occupied_slots();
+            if occupied.is_empty() {
+                line(ctx, row, 90, "  (none)");
+                row += 1;
+            }
+            for slot_index in occupied {
+                if let Some(kind) = self.equipment[slot_index] {
+                    let label = ALL_SLOTS
+                        .iter()
+                        .find(|slot| slot.index() == slot_index)
+                        .map(|slot| slot.short_label())
+                        .unwrap_or("slot");
+                    let text = alloc::format!("{} - {}: {}", letter as char, label, kind.name());
+                    ctx.goto(row, COL);
+                    ctx.print(&text);
+                    row += 1;
+                    letter += 1;
+                }
+            }
+            if let Some(prompt) = self.item_prompt {
+                line(
+                    ctx,
+                    row,
+                    93,
+                    match prompt {
+                        ItemPrompt::Equip => "Equip which item? [a-z]",
+                        ItemPrompt::Unequip => "Unequip which? [a-z]",
+                    },
+                );
+                row += 1;
             }
         }
 
-        ctx.put_char(b'\n');
-        ctx.set_sgr(90);
-        match self.item_prompt {
-            Some(ItemPrompt::Equip) => ctx.print(" Equip which carried item? [a-z]  (other key cancels)\n"),
-            Some(ItemPrompt::Unequip) => ctx.print(" Unequip which equipped item? [a-z]  (other key cancels)\n"),
-            None => ctx.print(" e: equip   T: unequip   i: close\n"),
+        if self.options.menu_open {
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 96, "OPTIONS");
+            row += 1;
+            let font = alloc::format!("F Font: {}", self.options.font.short_label());
+            line(ctx, row, 97, &font);
+            row += 1;
+            line(ctx, row, 97, if self.options.graphical_tiles { "G Tiles: on" } else { "G Tiles: off" });
+            row += 1;
+            line(ctx, row, 97, if self.options.color { "C Color: on" } else { "C Color: off" });
+            row += 1;
+            let keymap = alloc::format!("K Keymap: {}", self.options.keymap.label());
+            line(ctx, row, 97, &keymap);
+            row += 1;
+            line(ctx, row, 90, "O Close options");
         }
-        ctx.reset_style();
-        ctx.print(core::str::from_utf8(self.messages.last().map(Vec::as_slice).unwrap_or(b"")).unwrap_or(""));
     }
 
     fn render_dead<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
@@ -1011,12 +1266,11 @@ impl DungeonState {
     }
 
     fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
-        if self.options.inventory_open {
-            self.render_inventory(ctx);
-        } else {
-            let visibility = self.compute_visibility();
-            self.update_explored(&visibility);
-            self.render(ctx, &visibility);
+        let visibility = self.compute_visibility();
+        self.update_explored(&visibility);
+        self.render(ctx, &visibility);
+        if self.options.inventory_open || self.options.menu_open {
+            self.render_side_panel(ctx);
         }
     }
 
@@ -1078,6 +1332,11 @@ impl DungeonState {
                 msg.push_str(drop.name());
                 msg.push('.');
             }
+            let drop_chance = (8 + self.depth * 2).min(35);
+            if self.rng.next_u32() % 100 < drop_chance {
+                let drop = random_gear_loot(self.depth, &mut self.rng);
+                self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
+            }
             self.set_message(&msg);
         } else {
             let name = kind.def().name;
@@ -1092,16 +1351,16 @@ impl DungeonState {
         if index >= self.monsters.len() || !self.monsters[index].is_alive() {
             return;
         }
-        let (mx, my, kind) = {
+        let (mx, my, kind, attack) = {
             let m = &self.monsters[index];
-            (m.x as i32, m.y as i32, m.kind)
+            (m.x as i32, m.y as i32, m.kind, m.attack)
         };
         let px = self.px as i32;
         let py = self.py as i32;
         let dx = px - mx;
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
-            self.apply_damage(kind.def().attack);
+            self.apply_damage(attack);
             let name = kind.def().name;
             let mut msg = alloc::string::String::from("The ");
             msg.push_str(name);
@@ -1224,7 +1483,13 @@ impl GameState for DungeonState {
         // framebuffer when the engine goes idle, so drawing before handling
         // the key would leave the result invisible until the next wake-up.
         if let Some(key) = key {
-            if self.confirm_quit {
+            if matches!(key, GameKey::Char(0x1b)) {
+                self.options.menu_open = false;
+                self.options.inventory_open = false;
+                self.item_prompt = None;
+                self.command_buf.clear();
+                self.confirm_quit = false;
+            } else if self.confirm_quit {
                 match Self::command_char(key) {
                     Some(b'y') | Some(b'Y') => return TickResult::Quit,
                     _ => {
@@ -1260,6 +1525,7 @@ impl GameState for DungeonState {
                     }
                     GameKey::Options => {
                         self.options.menu_open = true;
+                        self.options.inventory_open = true;
                     }
                     GameKey::Move { dx, dy } => {
                         let nx = self.px as i32 + dx;
@@ -1281,6 +1547,9 @@ impl GameState for DungeonState {
                         if self.pick_item_at_player() {
                             self.end_turn();
                         }
+                    }
+                    GameKey::Char(b':') => {
+                        self.describe_current_space();
                     }
                     GameKey::Char(b'i') => {
                         self.options.inventory_open = !self.options.inventory_open;
@@ -1399,11 +1668,11 @@ impl FontChoice {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn short_label(self) -> &'static str {
         match self {
-            FontChoice::Regular8x8 => "IBM437 8x8 regular",
-            FontChoice::Bold8x8 => "IBM437 8x8 bold",
-            FontChoice::Regular9x14 => "IBM437 9x14 regular",
+            FontChoice::Regular8x8 => "8x8",
+            FontChoice::Bold8x8 => "8x8 bold",
+            FontChoice::Regular9x14 => "9x14",
         }
     }
 
@@ -1576,14 +1845,18 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Mo
                 continue;
             }
             let roll = rng.next_u32() % 100;
-            let kind = if depth >= 3 && roll < 25 {
+            let kind = if depth >= 5 && roll < 15 {
+                MonsterKind::Troll
+            } else if depth >= 5 && roll < 30 {
+                MonsterKind::Ogre
+            } else if depth >= 3 && roll < 50 {
                 MonsterKind::Orc
-            } else if depth >= 2 && roll < 55 {
+            } else if depth >= 2 && roll < 70 {
                 MonsterKind::Goblin
             } else {
                 MonsterKind::Rat
             };
-            monsters.push(Monster::new(kind, x, y));
+            monsters.push(Monster::new(kind, x, y, depth));
             break;
         }
     }
@@ -1602,17 +1875,62 @@ fn place_item<R: RngCore>(items: &mut Vec<Item>, room: &Room, rng: &mut R, kind:
     false
 }
 
-const GEAR_LOOT: [ItemKind; 9] = [
-    ItemKind::Sword,
-    ItemKind::Shield,
-    ItemKind::Helmet,
-    ItemKind::Earring,
-    ItemKind::Armor,
-    ItemKind::Ring,
-    ItemKind::Gloves,
-    ItemKind::Trousers,
-    ItemKind::Boots,
+const GEAR_LOOT: [ItemKind; 33] = [
+    ItemKind::RustyDagger,
+    ItemKind::IronLongsword,
+    ItemKind::SteelLongsword,
+    ItemKind::SilveredSword,
+    ItemKind::RunedSword,
+    ItemKind::WoodenShield,
+    ItemKind::SteelShield,
+    ItemKind::LeatherCap,
+    ItemKind::IronHelmet,
+    ItemKind::HelmOfInsight,
+    ItemKind::CopperEarring,
+    ItemKind::SilverEarring,
+    ItemKind::RubyEarring,
+    ItemKind::PaddedArmor,
+    ItemKind::LeatherArmor,
+    ItemKind::ChainMail,
+    ItemKind::PlateArmor,
+    ItemKind::RunicArmor,
+    ItemKind::CopperRing,
+    ItemKind::SilverRing,
+    ItemKind::GoldRing,
+    ItemKind::RubyRing,
+    ItemKind::RingOfPower,
+    ItemKind::ClothGloves,
+    ItemKind::LeatherGloves,
+    ItemKind::GauntletsOfStrength,
+    ItemKind::ClothTrousers,
+    ItemKind::LeatherTrousers,
+    ItemKind::StuddedTrousers,
+    ItemKind::SoftBoots,
+    ItemKind::LeatherBoots,
+    ItemKind::IronBoots,
+    ItemKind::ElvenBoots,
 ];
+
+/// Pick level-appropriate loot. Deeper levels unlock stronger base items and
+/// weight jewelry and magic items much more heavily than ordinary gear.
+pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind {
+    loop {
+        let kind = GEAR_LOOT[(rng.next_u64() as usize) % GEAR_LOOT.len()];
+        if kind.min_depth() > depth + 1 {
+            continue;
+        }
+        let weight = if kind.min_depth() > depth {
+            1
+        } else if kind.is_magic() || kind.is_jewelry() {
+            5 + depth / 2
+        } else {
+            4
+        };
+        if (rng.next_u32() % 12) < weight.min(11) {
+            return kind;
+        }
+    }
+}
 
 fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item> {
     let mut items = Vec::new();
@@ -1628,14 +1946,14 @@ fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item>
             place_item(&mut items, room, rng, ItemKind::Gold, amount);
         }
         if rng.next_u32() % 100 < 45 {
-            let kind = GEAR_LOOT[(rng.next_u32() as usize) % GEAR_LOOT.len()];
+            let kind = random_gear_loot(depth, rng);
             place_item(&mut items, room, rng, kind, 0);
         }
     }
     if rooms.len() > 1 {
         // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
-        let kind = GEAR_LOOT[(rng.next_u32() as usize) % GEAR_LOOT.len()];
+        let kind = random_gear_loot(depth, rng);
         place_item(&mut items, room, rng, kind, 0);
     }
     items
@@ -2027,7 +2345,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, attack: 2, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.end_turn();
         assert_eq!(state.turn, 1);
@@ -2069,20 +2387,20 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Sword, amount: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
-        assert!(state.inventory.contains(&ItemKind::Sword));
+        assert!(state.inventory.contains(&ItemKind::IronLongsword));
         assert!(state.items.is_empty());
-        let index = state.inventory.iter().position(|k| *k == ItemKind::Sword).unwrap();
+        let index = state.inventory.iter().position(|k| *k == ItemKind::IronLongsword).unwrap();
         assert!(state.equip_carried(index));
-        assert_eq!(state.strength, strength + 2);
-        assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(ItemKind::Sword));
+        assert_eq!(state.strength, strength + 1);
+        assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(ItemKind::IronLongsword));
         assert!(state.inventory.is_empty());
         assert!(state.unequip_slot(GearSlot::RightHand.index()));
         assert_eq!(state.strength, strength);
-        assert!(state.inventory.contains(&ItemKind::Sword));
+        assert!(state.inventory.contains(&ItemKind::IronLongsword));
     }
 
     #[test]
@@ -2107,14 +2425,21 @@ mod tests {
             }
         }
         assert!(seen.contains(&(ItemKind::Gold as u8)));
-        for kind in GEAR_LOOT {
-            assert!(seen.contains(&(kind as u8)), "missing loot for {:?}", kind);
+        for kind in ITEM_KINDS {
+            if kind.is_gear() {
+                assert!(!kind.slots().is_empty());
+                assert!(!kind.name().is_empty());
+            }
         }
-        for kind in GEAR_LOOT {
-            assert!(kind.is_gear());
-            assert!(!kind.slots().is_empty());
+        for slot in ALL_SLOTS {
+            assert!(
+                GEAR_LOOT.iter().any(|kind| kind.slots().contains(&slot)),
+                "no loot exists for {}",
+                slot.label()
+            );
         }
-        assert_eq!(GEAR_LOOT.len(), 9);
+        assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
+        assert_eq!(GEAR_LOOT.len(), 33);
     }
 
     #[test]
@@ -2168,6 +2493,23 @@ mod tests {
         let last = state.messages.last().unwrap();
         assert_eq!(last.as_slice(), b"Ambiguous command.");
         assert!(!state.confirm_quit);
+    }
+
+    #[test]
+    fn looking_at_current_square_does_not_take_a_turn() {
+        let mut state = DungeonState::new_with_seed(21);
+        state.items.clear();
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::Gold,
+            amount: 9,
+        });
+        state.turn = 4;
+        state.describe_current_space();
+        assert_eq!(state.turn, 4);
+        let last = state.messages.last().unwrap();
+        assert!(core::str::from_utf8(last).unwrap().contains("9 gold"));
     }
 
 }

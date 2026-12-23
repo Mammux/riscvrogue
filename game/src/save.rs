@@ -10,7 +10,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 3;
+const VERSION: u16 = 4;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -58,6 +58,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(monster.x as u8);
         payload.push(monster.y as u8);
         push_i32(&mut payload, monster.hp);
+        push_i32(&mut payload, monster.attack);
     }
     push_u16(&mut payload, state.items.len() as u16);
     for item in &state.items {
@@ -192,7 +193,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let hp = r.i32()?;
-        monsters.push(Monster { x, y, hp, kind });
+        let attack = r.i32()?;
+        monsters.push(Monster { x, y, hp, attack, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -338,7 +340,7 @@ mod tests {
         state.py = 6;
         state.inventory.push(ItemKind::Potion);
         state.money = 42;
-        state.equipment[4] = Some(ItemKind::Helmet);
+        state.equipment[4] = Some(ItemKind::IronHelmet);
         state.equipment[5] = Some(ItemKind::GoblinArmor);
         state.rng.next_u64();
         let bytes = encode(&state);

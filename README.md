@@ -28,9 +28,11 @@ the device tree and isolates board-specific addresses behind drivers.
   kernel stack. Device DMA uses the low identity map.
 - **Game:** seeded procedural dungeons, field-of-view and explored tiles,
   turn-based monster AI, multiple monster kinds, items, gold, healing
-  potions, loot for head/ear/ring/hand/armor/glove/trouser/boot slots,
-  turn-based equipment swapping, goblin weapon/armor drops, stairs and
-  deeper levels, options, and a versioned checksummed save codec.
+  potions, level-scaled randomized gear (specific materials and types),
+  jewelry and magic items, loot for head/ear/ring/hand/armor/glove/trouser/
+  boot slots, turn-based equipment swapping, goblin drops, stronger
+  monsters and new monster types at depth, stairs, options, and a versioned
+  checksummed save codec.
 - **Storage:** a VirtIO block driver with two alternating raw save slots,
   sequence numbers, and checksums. No filesystem is required.
 - **Tests:** host unit tests for game rules and save encoding, plus a headless
@@ -115,8 +117,8 @@ features implemented by the game:
 - `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
   diagonals). Walk into a monster to attack it.
 - `,`: pick up the item or gold under the player.
-- `i`: show the inventory/equipment screen (press `i` again or any other
-  command to close it).
+- `:`: describe what is on the current square without taking a turn.
+- `i`: toggle the inventory/equipment overlay on the right side.
 - `e`, then an item letter: equip carried gear.
 - `T`, then an equipment letter: unequip gear.
 - `q`: quaff a healing potion.
@@ -126,9 +128,11 @@ features implemented by the game:
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
   keyboards, where `>` needs Shift).
 - `S` / `L`: save / load through the platform save slot.
-- `O`: options (`F` font, `G` graphical tiles, `C` color, `K` keymap: `no`
-  default or `en`, `O` close). Changed options are stored on disk separately
-  from game saves and reloaded on the next boot.
+- `O`: show inventory plus the options overlay on the right side (`F` font,
+  `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `O`
+  close options). Changed options are stored on disk separately from game
+  saves and reloaded on the next boot.
+- `Esc`: close the inventory and options overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, and
   `#de` also descends; `#d` alone reports ambiguity. Ctrl-C also asks for

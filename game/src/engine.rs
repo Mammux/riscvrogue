@@ -46,6 +46,11 @@ impl<'a, C: Console + ?Sized> BTerm<'a, C> {
         self.set_sgr(0);
     }
 
+    /// Move the cursor to a zero-based screen cell (for side-panel overlays).
+    pub fn goto(&mut self, row: usize, col: usize) {
+        crate::cprint!(self.console, "\x1b[{};{}H", row + 1, col + 1);
+    }
+
     /// Send a private font-select escape understood by the kernel's
     /// framebuffer console parser.
     pub fn set_font(&mut self, font_index: u8) {
