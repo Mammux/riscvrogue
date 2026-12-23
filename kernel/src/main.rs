@@ -29,6 +29,7 @@ use linked_list_allocator::LockedHeap;
 mod console;
 mod fdt;
 mod gfx_console;
+mod paging;
 mod plic;
 mod sbi;
 mod timer;
@@ -62,14 +63,46 @@ global_asm!(
     _start:
         // Secondary harts must not share the boot stack or clear `.bss`.
         bnez    a0, park
-        la      sp, __stack_top
-        // Clear frame pointer so backtraces terminate cleanly.
-        mv      fp, zero
-        // a0 = hartid, a1 = dtb – forward both to kmain.
-        call    kmain
+        // Before paging is enabled, use the physical alias of the boot stack.
+        lla     sp, __stack_top
+
+        // Build the minimal Sv39 root table used during the transition:
+        //   VPN2 0   -> PA 0x00000000, 1 GiB, RW (MMIO)
+        //   VPN2 2   -> PA 0x80000000, 1 GiB, RWX (identity boot/RAM)
+        //   VPN2 510 -> PA 0x80000000, 1 GiB, RWX (high kernel alias)
+        lla     t0, boot_root
+        sd      zero, 0(t0)
+        li      t1, 0x00000000000000c7
+        sd      t1, 0(t0)
+        li      t1, 0x00000000200000cf
+        sd      t1, 16(t0)
+        li      t2, 4080
+        add     t2, t0, t2
+        sd      t1, 0(t2)
+        lla     t2, __stack_top
+        lla     t3, kmain
+
+        srli    t0, t0, 12
+        li      t1, 0x8000000000000000
+        or      t0, t0, t1
+        csrw    satp, t0
+        sfence.vma
+
+        // Switch to the high-half stack and virtual entry point.
+        li      t1, -1
+        slli    t1, t1, 32
+        add     sp, t2, t1
+        add     t0, t3, t1
+        jr      t0
     park:
         wfi
         j       park
+
+    .section .data.boot, "aw", @progbits
+    .align 12
+    .globl boot_root
+    boot_root:
+        .zero 4096
     "#
 );
 
@@ -90,6 +123,8 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     }
 
     let mut sbi_console = SbiConsole::new();
+    paging::init_frames(dtb);
+    let mapped = paging::init();
     let platform = fdt::probe(dtb);
     timer::set_frequency(platform.timebase_hz);
     timer::init();
@@ -97,6 +132,7 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     cprintln!(&mut sbi_console, "\n[riscvrogue] kernel booted");
     cprintln!(&mut sbi_console, "[riscvrogue]   hartid = {}", hartid);
     cprintln!(&mut sbi_console, "[riscvrogue]   dtb    = {:#x}", dtb);
+    cprintln!(&mut sbi_console, "[riscvrogue] Sv39 online: {} kernel pages, {} free frames", mapped, paging::frame_count());
     if platform.from_fdt {
         cprintln!(&mut sbi_console, "[riscvrogue] device tree parsed");
     } else {

@@ -1,48 +1,53 @@
 /*
  * Linker script for the riscvrogue kernel on the QEMU `virt` machine.
  *
- * The QEMU `virt` board loads ELF kernels passed via `-kernel` at
- * 0x8020_0000 when OpenSBI is used as the firmware (OpenSBI itself
- * lives at 0x8000_0000 and jumps to 0x8020_0000 in S-mode).
- *
- * This script is intentionally minimal – once we grow a real MMU /
- * paging layer we will likely split this into multiple regions.
+ * The kernel is linked in the higher half at 0xffffffff80200000 and loaded
+ * at 0x80200000. A tiny boot stub installs an Sv39 page table that maps both
+ * the low identity region (for boot and DMA/MMIO) and the high kernel image
+ * before jumping to the high virtual entry point.
  */
 
 OUTPUT_ARCH("riscv")
 ENTRY(_start)
 
-MEMORY
-{
-    RAM (rwx) : ORIGIN = 0x80200000, LENGTH = 126M
-}
+KERNEL_VMA = 0xffffffff80200000;
+KERNEL_LMA = 0x80200000;
+KERNEL_OFFSET = KERNEL_VMA - KERNEL_LMA;
 
 PHDRS
 {
-    text PT_LOAD;
-    rodata PT_LOAD;
-    data PT_LOAD;
-    bss PT_LOAD;
+    text PT_LOAD FLAGS(5);
+    rodata PT_LOAD FLAGS(4);
+    data PT_LOAD FLAGS(6);
 }
 
 SECTIONS
 {
-    . = ORIGIN(RAM);
+    . = KERNEL_VMA;
 
-    .text : ALIGN(4K) {
+    .text : AT(ADDR(.text) - KERNEL_OFFSET) {
+        __text_start = .;
         KEEP(*(.text.init))
         *(.text .text.*)
-    } >RAM :text
+        . = ALIGN(4K);
+        __text_end = .;
+    } :text
 
-    .rodata : ALIGN(4K) {
+    .rodata : AT(ADDR(.rodata) - KERNEL_OFFSET) {
+        __rodata_start = .;
         *(.rodata .rodata.*)
         *(.srodata .srodata.*)
-    } >RAM :rodata
+        . = ALIGN(4K);
+        __rodata_end = .;
+    } :rodata
 
-    .data : ALIGN(4K) {
+    .data : AT(ADDR(.data) - KERNEL_OFFSET) {
+        __data_start = .;
+        *(.data.boot)
         *(.data .data.*)
         *(.sdata .sdata.*)
-    } >RAM :data
+        . = ALIGN(4K);
+    } :data
 
     .bss : ALIGN(4K) {
         __bss_start = .;
@@ -50,17 +55,20 @@ SECTIONS
         *(.sbss .sbss.*)
         . = ALIGN(8);
         __bss_end = .;
-    } >RAM :bss
+        . = ALIGN(4K);
+    } :data
 
-    /*
-     * Reserve a chunk of RAM for the boot stack and the kernel heap.
-     * These symbols are consumed by `main.rs` and the early boot code.
-     */
+    /* Stack with an unmapped guard page on either side. */
     . = ALIGN(4K);
+    __stack_guard_bottom = .;
+    . += 4K;
     __stack_bottom = .;
     . += 64K;
     __stack_top = .;
+    __stack_guard_top = .;
+    . += 4K;
 
+    /* Kernel heap, mapped read/write and non-executable. */
     . = ALIGN(4K);
     __heap_start = .;
     . += 4M;

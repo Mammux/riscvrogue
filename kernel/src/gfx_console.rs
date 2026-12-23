@@ -61,7 +61,7 @@ unsafe impl Hal for KernelHal {
         let ptr = unsafe { core::ptr::addr_of_mut!(DMA_POOL.0).cast::<u8>().add(start) };
         unsafe { core::ptr::write_bytes(ptr, 0, bytes) };
         let vaddr = NonNull::new(ptr).expect("dma pointer is null");
-        let paddr = vaddr.as_ptr() as u64;
+        let paddr = (vaddr.as_ptr() as usize - crate::paging::KERNEL_OFFSET) as u64;
         (paddr, vaddr)
     }
 
@@ -74,7 +74,7 @@ unsafe impl Hal for KernelHal {
     }
 
     unsafe fn share(buffer: NonNull<[u8]>, _direction: BufferDirection) -> PhysAddr {
-        buffer.as_ptr() as *mut u8 as u64
+        (buffer.as_ptr() as *mut u8 as usize - crate::paging::KERNEL_OFFSET) as u64
     }
 
     unsafe fn unshare(_paddr: PhysAddr, _buffer: NonNull<[u8]>, _direction: BufferDirection) {}
