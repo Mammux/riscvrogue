@@ -32,6 +32,9 @@ runner = [
     "-smp", "1",
     "-m", "128M",
     "-bios", "default",
+    # Open the guest full-screen and scale it to fit the display. Without
+    # this the 640x400 framebuffer starts in a tiny window on Retina Macs.
+    "-display", "cocoa,zoom-to-fit=on,full-screen=on",
     "-device", "virtio-gpu-device",
     "-device", "virtio-keyboard-device",
     "-chardev", "stdio,id=char0,mux=on,signal=off",
