@@ -128,7 +128,7 @@ features implemented by the game:
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
   keyboards, where `>` needs Shift).
 - `S` / `L`: save / load through the platform save slot.
-- `O`: show inventory plus the options overlay on the right side (`F` font,
+- `O`: show the options overlay on the right side (`F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `O`
   close options). Changed options are stored on disk separately from game
   saves and reloaded on the next boot.

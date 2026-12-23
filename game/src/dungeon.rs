@@ -1525,7 +1525,6 @@ impl GameState for DungeonState {
                     }
                     GameKey::Options => {
                         self.options.menu_open = true;
-                        self.options.inventory_open = true;
                     }
                     GameKey::Move { dx, dy } => {
                         let nx = self.px as i32 + dx;
