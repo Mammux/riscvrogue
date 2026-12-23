@@ -1513,14 +1513,35 @@ impl DungeonState {
         ctx.cls();
         // Keep the top row clear of rounded display corners.
         ctx.put_char(b'\n');
+        ctx.set_sgr(91);
         ctx.print(" You are dead.\n\n");
+        ctx.reset_style();
+        let max_hp = compact_count(self.max_hp().max(0) as u64);
         crate::cprint!(
             ctx.console_mut(),
-            " Final stats -> HP: {}  STR: {}  Gold: {}  Depth: {}\n\n",
-            self.hit_points,
-            self.strength,
-            self.money,
-            self.depth
+            " {} level {}   Depth {}   Turns {}\n",
+            self.class.label(),
+            compact_count(self.level as u64),
+            compact_count(self.depth as u64),
+            compact_count(self.turn)
+        );
+        crate::cprint!(
+            ctx.console_mut(),
+            " HP 0/{}   AC {}   XP {}   Gold {}\n",
+            max_hp,
+            compact_count(self.armor_class().max(0) as u64),
+            compact_count(self.xp.max(0) as u64),
+            compact_count(self.money as u64)
+        );
+        crate::cprint!(
+            ctx.console_mut(),
+            " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {}\n\n",
+            compact_count(self.strength.max(0) as u64),
+            compact_count(self.dexterity.max(0) as u64),
+            compact_count(self.constitution.max(0) as u64),
+            compact_count(self.intelligence.max(0) as u64),
+            compact_count(self.wisdom.max(0) as u64),
+            compact_count(self.charisma.max(0) as u64)
         );
         ctx.print(" Press SPACE to leave the game.\n");
     }
@@ -3849,6 +3870,42 @@ mod tests {
             "{text:?}"
         );
         assert!(!text.iter().any(|m| m.contains("dagger slays")), "{text:?}");
+    }
+
+    struct CaptureConsole {
+        out: Vec<u8>,
+    }
+
+    impl Console for CaptureConsole {
+        fn write_byte(&mut self, byte: u8) {
+            self.out.push(byte);
+        }
+        fn poll_byte(&mut self) -> Option<u8> {
+            None
+        }
+    }
+
+    #[test]
+    fn death_screen_shows_zero_over_max_hp_and_character_stats() {
+        let mut state = DungeonState::new_with_seed(94);
+        state.select_class(CharacterClass::Warrior);
+        state.hit_points = 0;
+        state.money = 17;
+        state.xp = 9;
+        let mut console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            state.render_dead(&mut ctx);
+        }
+        let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+        let max_hp = state.max_hp();
+        assert!(text.contains(&alloc::format!("HP 0/{}", max_hp)), "{text}");
+        assert!(text.contains("Warrior level 1"), "{text}");
+        assert!(text.contains("AC "), "{text}");
+        assert!(text.contains("XP 9"), "{text}");
+        assert!(text.contains("Gold 17"), "{text}");
+        assert!(text.contains("STR "), "{text}");
+        assert!(text.contains("CHA "), "{text}");
     }
 
 }
