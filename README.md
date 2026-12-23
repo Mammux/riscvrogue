@@ -185,6 +185,13 @@ The weapon's ability adds `ability / 3` to damage. Warriors use `STR / 2`,
 Rogues use `DEX / 2` with finesse weapons, and Paladins add `WIS / 10` to any
 weapon. Character level adds `(level - 1) / 2` damage.
 
+Wielding weapons in both hands gives two attacks per round. If both weapons
+are light (rusty dagger, rapier, goblin sword) both attacks are at full
+damage; otherwise both attacks take a 25% damage penalty. Attack messages are
+kept short but name the weapon and whether it was an offhand attack, for
+example `Your iron longsword slashes the goblin.` or `Your offhand rusty
+dagger stabs the rat.` Unarmed attacks use `You punch ...`.
+
 Armor Class starts at 10, adds the AC value of equipped armor, shields,
 helmets, gloves, trousers, boots, and magic rings, and adds a dexterity bonus.
 The dexterity bonus is capped by the heaviest armor worn: light armor caps it
@@ -195,6 +202,13 @@ attacks miss more often. There is no separate flat damage reduction.
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.
+Starting ability scores are rolled slightly randomly: the class's primary stat
+(STR for Warriors, DEX for Rogues, WIS for Paladins) is 12–15, and the other
+five stats are 8–11. Some equipment grants attribute bonuses while worn:
+Silver Ring +1 DEX, Gold Ring +1 CON, Ruby Ring +1 WIS/CHA, Ring of Power
++2 STR and +1 CON/WIS/CHA, Helm of Insight +1 INT/WIS, Ruby Earring +1 CHA,
+Gauntlets of Strength +2 STR, and Elven Boots +1 DEX.
+
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level
 adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
