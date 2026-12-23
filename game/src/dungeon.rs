@@ -950,7 +950,6 @@ impl DungeonState {
         let Some(prompt) = self.item_prompt.take() else {
             return;
         };
-        let before = self.messages.len();
         self.begin_action();
         let Some(ch) = Self::command_char(key) else {
             self.set_message("Cancelled.");
@@ -993,9 +992,6 @@ impl DungeonState {
                     self.set_message("No carried item with that letter.");
                 }
             }
-        }
-        if self.messages.len() == before {
-            self.set_message("Cancelled.");
         }
     }
 
@@ -3803,6 +3799,24 @@ mod tests {
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (8, 6));
         assert_eq!(state.turn, 3);
+    }
+
+    #[test]
+    fn equipping_with_full_message_history_does_not_report_cancelled() {
+        let mut state = DungeonState::new_with_seed(92);
+        state.monsters.clear();
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.inventory.push(ItemKind::IronLongsword);
+        for _ in 0..MESSAGE_HISTORY {
+            state.set_message("old message");
+        }
+        state.item_prompt = Some(ItemPrompt::Equip);
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        let last = state.messages.last().unwrap();
+        let text = core::str::from_utf8(last).unwrap();
+        assert!(text.contains("You equip the iron longsword"), "{text}");
+        assert!(!text.contains("Cancelled"), "{text}");
     }
 
 }
