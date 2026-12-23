@@ -10,10 +10,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::trap;
 
-/// Interval between timer interrupts. This acts as the maximum wake-up
-/// latency while input devices are still polled.
-const TICK_INTERVAL_MS: u64 = 5;
-
 static FREQUENCY_HZ: AtomicU64 = AtomicU64::new(10_000_000);
 static TICKS: AtomicU64 = AtomicU64::new(0);
 static TICK_INTERVAL_CYCLES: AtomicU64 = AtomicU64::new(50_000);

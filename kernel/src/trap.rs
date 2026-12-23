@@ -103,7 +103,7 @@ extern "C" {
 pub fn init() {
     unsafe {
         // Direct mode, four-byte aligned entry point.
-        core::arch::asm!("csrw stvec, {}", in(reg) trap_entry as usize, options(nomem, nostack));
+        core::arch::asm!("csrw stvec, {}", in(reg) trap_entry as *const () as usize, options(nomem, nostack));
     }
 }
 

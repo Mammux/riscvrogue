@@ -2,213 +2,172 @@
 
 A minimal, bare-metal operating system for **RISC-V 64** written in **Rust**,
 whose one and only job is to host a small **text-mode roguelike** — also
-written in Rust. The project's initial target is the QEMU `virt` machine; the
-long-term goal is to boot the same kernel on real RISC-V hardware (e.g. a
-VisionFive 2, a Milk-V Duo/Mars, or a SiFive HiFive board) with as few
-platform-specific changes as possible.
+written in Rust. The project targets the QEMU `virt` machine. Real-board
+bring-up remains future work, but the kernel now discovers its platform from
+the device tree and isolates board-specific addresses behind drivers.
 
-> Status: **early prototype.** The kernel boots, initializes a VirtIO GPU
-> framebuffer and VirtIO keyboard device, then runs the roguelike in QEMU's
-> graphical window. SBI serial is kept as a debug/fallback console.
+> Status: **playable prototype.** The kernel boots in S-mode on OpenSBI,
+> parses the device tree, enables Sv39 paging in the higher half, handles
+> timer and PLIC external interrupts, drives a VirtIO GPU + keyboard or an
+> NS16550 UART, and can persist saves on a VirtIO block device.
 
-## Goals
+## What is implemented
 
-- **Just enough OS to host a game.** No general-purpose userspace, no POSIX.
-  The kernel gives the game a `Console` (bytes in, bytes out), a heap, a
-  deterministic RNG, and a notion of time. That's it.
-- **Rust all the way down.** Kernel, drivers, and game share a single Cargo
-  workspace and a common set of abstractions.
-- **Portable between QEMU and real boards.** Board-specific code is isolated
-  behind traits; bringing up a new board should mean writing a new UART
-  driver and a new memory map, not rewriting the kernel.
-- **Lean on the ecosystem.** Existing, well-maintained crates (`riscv`,
-  `sbi-rt`, `linked_list_allocator`, `spin`, `rand_xoshiro`, …) are preferred
-  over hand-rolled equivalents unless there is a clear reason not to.
+- **Runtime:** trap entry/exit, timer interrupts through the SBI timer
+  extension, a monotonic millisecond clock, and a non-blocking game loop with
+  idle `wfi` waits. Secondary harts are parked before touching shared state.
+- **Device tree:** a bounded FDT parser discovers RAM, timebase frequency,
+  PLIC/UART addresses, and UART interrupt routing.
+- **Console and input:** NS16550 UART output plus interrupt-driven receive via
+  the PLIC. VirtIO GPU framebuffer and VirtIO keyboard remain available; the
+  UART is the fallback console. Input bytes and key events feed the same
+  console interface.
+- **Memory:** physical frame allocation from discovered RAM, a higher-half
+  kernel (`0xffffffff80200000`, loaded at `0x80200000`), Sv39 page tables with
+  W^X kernel mappings, non-executable data/heap, and guard pages around the
+  kernel stack. Device DMA uses the low identity map.
+- **Game:** seeded procedural dungeons, field-of-view and explored tiles,
+  turn-based monster AI, multiple monster kinds, items, healing potions,
+  equipment, stairs and deeper levels, options, and a versioned checksummed
+  save codec.
+- **Storage:** a VirtIO block driver with two alternating raw save slots,
+  sequence numbers, and checksums. No filesystem is required.
+- **Tests:** host unit tests for game rules and save encoding, plus a headless
+  QEMU boot-and-quit smoke test.
 
 ## Non-goals (for now)
 
-- Multi-user / multi-process support.
-- Loading ELF binaries from disk. The game is linked into the kernel image.
-- A full filesystem or TCP/IP stack.
-- Security boundaries between the game and the kernel.
+- Multi-user / multi-process support and U-mode isolation. The game remains
+  linked into the kernel; it does not have a separate address space.
+- Loading ELF binaries from disk.
+- A general-purpose filesystem, networking, or POSIX layer.
 
 ## Repository layout
 
 ```
 riscvrogue/
-├── Cargo.toml            # Cargo workspace root
-├── rust-toolchain.toml   # pins nightly + adds the riscv64 target
-├── .cargo/config.toml    # default build target, linker args, QEMU runner
-├── kernel/               # bare-metal S-mode kernel
-│   ├── Cargo.toml
-│   ├── linker.ld         # memory map for the QEMU `virt` machine
+├── Cargo.toml
+├── rust-toolchain.toml
+├── .cargo/config.toml
+├── .github/workflows/ci.yml
+├── scripts/
+│   ├── test-host.sh        # host-side game/save tests
+│   └── smoke-qemu.sh       # headless boot + quit check
+├── kernel/
+│   ├── linker.ld           # high-half VMA, low physical load addresses
 │   └── src/
-│       ├── main.rs       # _start shim + kmain + panic handler
-│       ├── sbi.rs        # thin wrappers over OpenSBI
-│       ├── console.rs    # SBI-backed Console implementation
-│       └── gfx_console.rs# VirtIO GPU+input framebuffer Console
-└── game/                 # no_std roguelike library
-    ├── Cargo.toml
-    └── src/
-   ├── lib.rs        # demo game + exports (`prelude`)
-   ├── engine.rs     # bracket-like API (`BTerm`, `GameState`, loop)
-   ├── input.rs      # key decoding into game actions
-        ├── io.rs         # `Console` trait (the kernel/game contract)
-        └── map.rs        # demo map
+│       ├── main.rs         # boot paging stub + kmain + panic handler
+│       ├── fdt.rs          # device-tree discovery
+│       ├── trap.rs         # trap entry/dispatch
+│       ├── timer.rs        # SBI timer + `time` CSR clock
+│       ├── plic.rs         # PLIC S-mode context
+│       ├── uart.rs         # interrupt-driven NS16550 driver
+│       ├── gfx_console.rs  # VirtIO GPU + keyboard framebuffer console
+│       ├── storage.rs      # VirtIO block + two-slot save store
+│       ├── paging.rs       # frame allocator + Sv39 W^X mappings
+│       ├── console.rs      # early SBI console
+│       └── sbi.rs          # SBI helpers
+└── game/
+    ├── src/
+    │   ├── lib.rs
+    │   ├── engine.rs       # BTerm, GameState, event/deadline loop
+    │   ├── dungeon.rs      # world, turns, combat, items, levels
+    │   ├── save.rs         # versioned checksummed save codec
+    │   ├── rng.rs          # serializable deterministic RNG
+    │   ├── input.rs
+    │   ├── io.rs           # Console trait and output macros
+    │   └── map.rs
+    └── Cargo.toml
 ```
 
-## `game` API style
+## Building and running
 
-The `game` crate now exposes a tiny **bracket-like** API while staying
-`no_std`:
+Prerequisites: a recent Rust nightly (pinned by `rust-toolchain.toml`) and
+`qemu-system-riscv64`.
 
-- `game::engine::BTerm` – console context (`cls`, `print`, `put_char`, `key`).
-- `game::engine::GameState` – trait with `tick(&mut self, &mut BTerm)`.
-- `game::engine::main_loop` – runs a `GameState` until `TickResult::Quit`.
-- `game::dungeon::DungeonState` – procedural rooms-and-corridors sample state.
-- `game::prelude` – convenient re-exports for new game states.
-
-The current walking demo is implemented through this API, so you can replace
-`DemoState` with your own state machine incrementally.
-
-There are now two entrypoints from the `game` crate:
-
-- `game::run` – original fixed demo map.
-- `game::run_dungeon` – procedural dungeon sample state.
-- `game::run_dungeon_with_seed` – same dungeon mode with explicit RNG seed.
-
-The kernel currently calls `game::run_dungeon_with_seed` by default, using a
-boot-time hardware counter mixed with `hartid`/`dtb` for per-boot variation.
-
-## How it boots
-
-1. QEMU loads **OpenSBI** (its default `-bios`) at `0x8000_0000`.
-2. OpenSBI sets up M-mode, drops to S-mode, and jumps to our kernel at
-   `0x8020_0000` — the address baked into [`kernel/linker.ld`](kernel/linker.ld).
-3. The assembly shim in `kernel/src/main.rs` (`_start`) points `sp` at the
-   boot stack reserved by the linker script and calls `kmain`.
-4. `kmain` zeroes `.bss`, initialises the heap with
-   [`linked_list_allocator`](https://crates.io/crates/linked_list_allocator),
-   prints a banner on SBI serial, then probes VirtIO-MMIO for GPU + keyboard.
-5. If VirtIO init succeeds, `game::run` receives a framebuffer-backed
-   `Console`: ANSI bytes are interpreted by a tiny in-kernel parser and drawn
-   via `embedded-graphics` + IBM437 glyphs into a `640x400` ARGB framebuffer.
-6. Keyboard input is read from `virtio-input` evdev events and translated to
-   ASCII for the game loop.
-7. If VirtIO init fails, the kernel falls back to the SBI serial console.
-8. When the player quits, the kernel asks OpenSBI to shut the machine down
-   via the System Reset extension.
-
-## Crates used
-
-| Crate | Why |
-| ----- | --- |
-| [`sbi-rt`](https://crates.io/crates/sbi-rt) | Talk to OpenSBI (console, shutdown, timers). |
-| [`riscv`](https://crates.io/crates/riscv) | Safe wrappers around RISC-V CSRs and instructions (used as traps/timers are added). |
-| [`linked_list_allocator`](https://crates.io/crates/linked_list_allocator) | Kernel heap. |
-| [`spin`](https://crates.io/crates/spin) | `no_std` mutexes / lazy statics. |
-| [`virtio-drivers`](https://crates.io/crates/virtio-drivers) | VirtIO MMIO transports + GPU/input drivers. |
-| [`embedded-graphics`](https://crates.io/crates/embedded-graphics) | Rendering text glyphs into the framebuffer. |
-| [`ibm437`](https://crates.io/crates/ibm437) | 8x8 CP437 bitmap font used by the text console. |
-| [`rand_core`](https://crates.io/crates/rand_core) + [`rand_xoshiro`](https://crates.io/crates/rand_xoshiro) | Deterministic PRNG for dungeon generation. |
-
-More will be added as the kernel grows (`fdt` for device-tree parsing,
-`uart_16550` or a custom driver for real UARTs, interrupt/PLIC support,
-paging, etc.).
-
-## Prerequisites
-
-- A recent **Rust nightly** (managed automatically by
-  [`rust-toolchain.toml`](rust-toolchain.toml)). `rustup` will install it on
-  first build.
-- **QEMU** with RISC-V support: `qemu-system-riscv64` on your `PATH`.
-  - Windows: grab it from <https://www.qemu.org/download/#windows> or install
-    via `choco install qemu` / `scoop install qemu`.
-  - macOS: `brew install qemu`.
-  - Linux: your distro's `qemu-system-misc` / `qemu-system-riscv64` package.
-
-No external cross-compiler is required — everything goes through `rustc` and
-LLVM's built-in RISC-V backend.
-
-## Build & run
-
-From the workspace root:
-
-```powershell
-# Build kernel + game for riscv64gc-unknown-none-elf
+```sh
 cargo build -p kernel
-
-# Build and launch in QEMU (uses the runner in .cargo/config.toml)
 cargo run -p kernel
 ```
 
-You should see:
+The default QEMU runner opens the graphical window with VirtIO GPU and
+keyboard. Without those devices the kernel falls back to the UART console on
+the serial port.
 
-- A QEMU graphical window that renders the roguelike map.
-- SBI debug lines in the launching terminal, similar to:
+### Persistent saves
 
-```
-[riscvrogue] kernel booted
-[riscvrogue]   hartid = 0
-[riscvrogue]   dtb    = 0x...
-[riscvrogue] framebuffer console online
-[riscvrogue] starting game...
-```
+Storage is optional. To attach an 8 MiB save disk, create a raw image and pass
+a block device to QEMU:
 
-Controls:
-
-- Click the QEMU window once so it captures keyboard focus.
-- `h` / `j` / `k` / `l` **or arrow keys** — cardinal movement.
-- Numeric keypad movement is enabled, including diagonals:
-   - `7`/`9` = up-left/up-right, `1`/`3` = down-left/down-right
-   - `8`/`2` = up/down, `4`/`6` = left/right
-- `O` — open/close in-game options menu.
-   - `F` cycles fonts (`IBM437 8x8 regular`, `IBM437 8x8 bold`, `IBM437 9x14 regular`).
-   - `G` toggles graphical tiles for walls/corridors/floors.
-   - `C` toggles color on/off.
-- `q` — quit. The kernel then powers the VM off via SBI.
-
-To exit QEMU at any time use `Ctrl-A` then `x`. To toggle into the QEMU
-monitor use `Ctrl-A` then `c` (and the same shortcut to toggle back).
-
-> Input now comes from `virtio-keyboard-device` in the QEMU window, not from
-> host terminal stdin. The terminal serial console remains for logs, monitor,
-> and panic output.
-
-## Debugging with GDB
-
-```powershell
-# Terminal 1: launch QEMU paused, waiting for a debugger on :1234
-qemu-system-riscv64 -machine virt -cpu rv64 -smp 1 -m 128M -nographic `
-   -bios default -device virtio-gpu-device -device virtio-keyboard-device `
-   -serial mon:stdio -s -S `
-    -kernel target/riscv64gc-unknown-none-elf/debug/kernel
-
-# Terminal 2:
-riscv64-unknown-elf-gdb target/riscv64gc-unknown-none-elf/debug/kernel `
-    -ex "target remote :1234" -ex "break kmain" -ex "continue"
+```sh
+truncate -s 8M target/riscvrogue-disk.img
+qemu-system-riscv64 -machine virt -cpu rv64 -smp 1 -m 128M -bios default \
+  -device virtio-gpu-device -device virtio-keyboard-device \
+  -drive if=none,id=drv0,format=raw,file=target/riscvrogue-disk.img \
+  -device virtio-blk-device,drive=drv0 \
+  -serial mon:stdio -kernel target/riscv64gc-unknown-none-elf/debug/kernel
 ```
 
-`rust-gdb` works too if you have a RISC-V-aware GDB behind it.
+The kernel writes the smaller sequence-number slot and commits its header
+after the payload. On boot it chooses the newest slot whose checksum matches.
+Without a block device, `S` simply reports that storage is unavailable.
+
+## Controls
+
+- `h` / `j` / `k` / `l` or arrow keys: move; numpad diagonals work too.
+- Walk into a monster to attack it.
+- `g`: pick up an item under the player.
+- `i`: drink a healing potion.
+- `>` while standing on stairs: descend to the next level.
+- `S` / `L`: save / load through the platform save slot.
+- `O`: options (`F` font, `G` graphical tiles, `C` color, `O` close).
+- `q`: quit and power off via SBI.
+
+## Testing
+
+```sh
+./scripts/test-host.sh   # game rules + save codec on the host toolchain
+./scripts/smoke-qemu.sh  # boots headless QEMU and verifies a clean quit
+```
+
+The QEMU script checks that paging, device-tree parsing, UART, and shutdown
+all completed.
+
+## Boot overview
+
+1. OpenSBI loads the ELF at physical `0x80200000` and enters `_start` in
+   S-mode with `a0 = hartid`, `a1 = dtb`.
+2. Secondary harts park immediately. The boot hart builds a coarse Sv39 table
+   (low MMIO identity, low RAM identity, high kernel alias), enables paging,
+   and jumps to `kmain` at its high virtual address.
+3. `kmain` discovers RAM and devices from the FDT, builds detailed W^X page
+   tables from the frame allocator, and enables timer and external interrupts.
+4. The UART driver takes over serial I/O. VirtIO GPU/keyboard and block
+   storage are probed; the game runs until `q`, then SBI powers the machine
+   off.
 
 ## Roadmap
 
-Rough order of planned work:
+Completed on QEMU `virt`:
 
-1. **Traps & timers.** Install a real trap vector, handle illegal-instruction
-   and timer interrupts, and expose a monotonic clock to the game.
-2. **Real UART driver.** Replace the SBI legacy console with a direct
-   `uart_16550` (or board-specific) driver. Add input interrupts instead of
-   polling.
-3. **Device tree.** Parse the FDT that OpenSBI hands us in `a1` so the
-   kernel can discover memory, UART, and PLIC addresses at runtime.
-4. **Paging.** Turn on Sv39, map the kernel into the higher half, and give
-   the game its own address space.
-5. **Better game.** Procedurally generated dungeons, monsters, items, line
-   of sight, save files (once we have any kind of storage).
-6. **Real hardware bring-up.** Start with something well-documented like a
-   VisionFive 2 or HiFive Unmatched: new memory map, new UART, confirm
-   OpenSBI is still our firmware target.
+- [x] Traps, timer interrupts, and a monotonic clock.
+- [x] Non-blocking game loop and input events.
+- [x] Device-tree discovery of memory, timer, UART, and PLIC.
+- [x] Real NS16550 UART output and interrupt-driven input.
+- [x] Sv39 paging, higher-half kernel, W^X mappings, guard pages, and frame
+      allocation.
+- [x] Save-game codec and crash-safe raw storage on VirtIO block.
+- [x] Expanded game: turns, monsters, items, levels, and persistence.
+
+Still planned:
+
+- [ ] **Real hardware bring-up.** Pick one well-documented board (for example
+      VisionFive 2 or HiFive Unmatched), add a board memory map and UART,
+      and confirm OpenSBI as the firmware target. Graphical output via a
+      board framebuffer and removable storage are separate follow-ups.
+- [ ] Optional U-mode isolation for the game. This would require a syscall
+      ABI and copy-in/copy-out and is intentionally outside the current
+      single-address-space design.
 
 ## License
 

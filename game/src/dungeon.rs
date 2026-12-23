@@ -144,7 +144,7 @@ impl DungeonState {
 
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
-        let (tiles, rooms, stairs) = generate_level(seed, 1);
+        let (tiles, rooms, _stairs) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let monsters = spawn_monsters(&rooms, 1, &mut rng);
         let items = spawn_items(&rooms, &mut rng);
@@ -196,7 +196,10 @@ impl DungeonState {
                     return false;
                 }
                 self.inventory.push(item.kind);
-                self.set_message("You pick up a healing potion.");
+                let mut msg = alloc::string::String::from("You pick up a ");
+                msg.push_str(item.kind.name());
+                msg.push('.');
+                self.set_message(&msg);
             }
         }
         true

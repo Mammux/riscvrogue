@@ -113,9 +113,6 @@ pub fn init() -> bool {
     }
 }
 
-pub fn available() -> bool {
-    STORAGE.lock().device.is_some()
-}
 
 fn checksum(bytes: &[u8]) -> u32 {
     let mut hash = 0x811c_9dc5u32;

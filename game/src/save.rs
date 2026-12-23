@@ -1,7 +1,6 @@
 //! Versioned, checksummed save-game codec. Storage is deliberately not part
 //! of this module so the format can be tested on any host.
 
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{

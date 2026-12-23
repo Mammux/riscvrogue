@@ -29,13 +29,6 @@ impl GameRng {
         z ^ (z >> 31)
     }
 
-    pub fn range(&mut self, min: i32, max_exclusive: i32) -> i32 {
-        if max_exclusive <= min {
-            return min;
-        }
-        let span = (max_exclusive - min) as u64;
-        min + (self.next_u64() % span) as i32
-    }
 }
 
 impl RngCore for GameRng {

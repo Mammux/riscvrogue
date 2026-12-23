@@ -70,9 +70,6 @@ fn update_platform(f: impl FnOnce(&mut Platform)) {
     DISCOVERED.store(true, Ordering::Release);
 }
 
-pub fn discovered() -> bool {
-    DISCOVERED.load(Ordering::Acquire)
-}
 
 const FDT_MAGIC: u32 = 0xd00d_feed;
 const FDT_BEGIN_NODE: u32 = 1;

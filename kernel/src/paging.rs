@@ -56,7 +56,7 @@ pub fn init_frames(dtb: usize) {
         extern "C" {
             static mut __heap_end: u8;
         }
-        unsafe { addr_of_mut!(__heap_end) as usize }
+        addr_of_mut!(__heap_end) as usize
     };
     let mut start = align_up(heap_end.saturating_sub(KERNEL_OFFSET));
     let mut end = align_down(region.base + region.size);
