@@ -25,6 +25,8 @@ pub mod dungeon;
 pub mod engine;
 pub mod input;
 mod map;
+mod rng;
+pub mod save;
 
 use dungeon::DungeonState;
 use engine::{BTerm, GameState, TickResult, main_loop};

@@ -14,7 +14,6 @@ path = "src/lib.rs"
 # start generating dungeons. Pulled in eagerly so the dependency graph
 # is stable from the start.
 rand_core = { version = "0.6", default-features = false }
-rand_xoshiro = { version = "0.6", default-features = false }
 
 [features]
 default = []

@@ -44,6 +44,16 @@ pub trait Console {
         core::hint::spin_loop();
     }
 
+    /// Optional persistent save slot supplied by the platform.
+    fn save_slot(&mut self, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    /// Load the most recent valid save slot, if storage is available.
+    fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        None
+    }
+
     /// Convenience: write a whole string.
     fn write_str(&mut self, s: &str) {
         for &b in s.as_bytes() {

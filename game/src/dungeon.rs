@@ -1,37 +1,108 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use rand_core::{RngCore, SeedableRng};
-use rand_xoshiro::Xoshiro256PlusPlus;
+use rand_core::RngCore;
 
 use crate::engine::{BTerm, GameState, TickResult};
 use crate::input::GameKey;
 use crate::io::Console;
+use crate::rng::GameRng;
 
-const W: usize = 60;
-const H: usize = 30;
+pub(crate) const W: usize = 60;
+pub(crate) const H: usize = 30;
 
-#[derive(Clone, Copy)]
-pub struct Monster {
-    x: usize,
-    y: usize,
-    hp: i32,
-    attack: i32,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum MonsterKind {
+    Rat = 0,
+    Goblin = 1,
+    Orc = 2,
 }
 
-impl Monster {
-    fn new(x: usize, y: usize) -> Self {
-        Self {
-            x,
-            y,
-            hp: 5,
-            attack: 2,
+pub(crate) struct MonsterDef {
+    pub(crate) glyph: u8,
+    pub(crate) color: u8,
+    pub(crate) hp: i32,
+    pub(crate) attack: i32,
+    pub(crate) xp: i32,
+    pub(crate) name: &'static str,
+}
+
+pub(crate) const MONSTERS: [MonsterDef; 3] = [
+    MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, xp: 4, name: "rat" },
+    MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, xp: 10, name: "goblin" },
+    MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, xp: 20, name: "orc" },
+];
+
+impl MonsterKind {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Rat),
+            1 => Some(Self::Goblin),
+            2 => Some(Self::Orc),
+            _ => None,
         }
     }
 
-    fn is_alive(&self) -> bool {
+    pub(crate) fn def(self) -> &'static MonsterDef {
+        &MONSTERS[self as usize]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum ItemKind {
+    Potion = 0,
+    Sword = 1,
+}
+
+impl ItemKind {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Potion),
+            1 => Some(Self::Sword),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn glyph(self) -> u8 {
+        match self {
+            ItemKind::Potion => b'!',
+            ItemKind::Sword => b'/',
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ItemKind::Potion => "healing potion",
+            ItemKind::Sword => "fine sword",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Monster {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) hp: i32,
+    pub(crate) kind: MonsterKind,
+}
+
+impl Monster {
+    fn new(kind: MonsterKind, x: usize, y: usize) -> Self {
+        Self { x, y, hp: kind.def().hp, kind }
+    }
+
+    pub(crate) fn is_alive(&self) -> bool {
         self.hp > 0
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Item {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) kind: ItemKind,
 }
 const GRID_W: usize = 3;
 const GRID_H: usize = 3;
@@ -44,18 +115,26 @@ const TILE_WALL: u8 = b'#';
 const TILE_ROOM: u8 = b'.';
 const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
+const TILE_STAIRS: u8 = b'>';
 
 pub struct DungeonState {
-    tiles: Vec<u8>,
-    explored: Vec<bool>,
-    px: usize,
-    py: usize,
-    hit_points: i32,
-    strength: i32,
-    xp: i32,
-    monsters: Vec<Monster>,
-    options: DisplayOptions,
-    font_dirty: bool,
+    pub(crate) tiles: Vec<u8>,
+    pub(crate) explored: Vec<bool>,
+    pub(crate) px: usize,
+    pub(crate) py: usize,
+    pub(crate) hit_points: i32,
+    pub(crate) strength: i32,
+    pub(crate) xp: i32,
+    pub(crate) monsters: Vec<Monster>,
+    pub(crate) options: DisplayOptions,
+    pub(crate) font_dirty: bool,
+    pub(crate) seed: u64,
+    pub(crate) depth: u32,
+    pub(crate) turn: u64,
+    pub(crate) rng: GameRng,
+    pub(crate) items: Vec<Item>,
+    pub(crate) inventory: Vec<ItemKind>,
+    pub(crate) message: Vec<u8>,
 }
 
 impl DungeonState {
@@ -64,31 +143,90 @@ impl DungeonState {
     }
 
     pub fn new_with_seed(seed: u64) -> Self {
-        let mut tiles = vec![TILE_ROCK; W * H];
-        let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-        let rooms = generate_nethackish_rooms(&mut tiles, &mut rng);
-
-        add_walls_around_open_tiles(&mut tiles);
-
-        let (px, py) = rooms
-            .first()
-            .map(Room::center)
-            .unwrap_or((2, 2));
-
-        let monsters = spawn_monsters(&rooms, &mut rng);
+        let mut rng = GameRng::new(seed);
+        let (tiles, rooms, stairs) = generate_level(seed, 1);
+        let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
+        let monsters = spawn_monsters(&rooms, 1, &mut rng);
+        let items = spawn_items(&rooms, &mut rng);
 
         Self {
             tiles,
             explored: vec![false; W * H],
             px: px as usize,
             py: py as usize,
-            hit_points: 20,
+            hit_points: 24,
             strength: 10,
             xp: 0,
             monsters,
             options: DisplayOptions::default(),
             font_dirty: true,
+            seed,
+            depth: 1,
+            turn: 0,
+            rng,
+            items,
+            inventory: Vec::new(),
+            message: b"Welcome to the dungeon.".to_vec(),
         }
+    }
+
+    pub(crate) fn stairs_pos(&self) -> Option<(usize, usize)> {
+        self.tiles.iter().position(|&t| t == TILE_STAIRS).map(|i| (i % W, i / W))
+    }
+
+    fn set_message(&mut self, text: &str) {
+        self.message.clear();
+        self.message.extend_from_slice(text.as_bytes());
+    }
+
+    fn pick_item_at_player(&mut self) -> bool {
+        let Some(index) = self.items.iter().position(|i| i.x == self.px && i.y == self.py) else {
+            return false;
+        };
+        let item = self.items.remove(index);
+        match item.kind {
+            ItemKind::Sword => {
+                self.strength += 2;
+                self.set_message("You wield the fine sword (+2 STR).");
+            }
+            ItemKind::Potion => {
+                if self.inventory.len() >= 8 {
+                    self.items.push(item);
+                    self.set_message("Your pack is full.");
+                    return false;
+                }
+                self.inventory.push(item.kind);
+                self.set_message("You pick up a healing potion.");
+            }
+        }
+        true
+    }
+
+    fn quaff_potion(&mut self) -> bool {
+        let Some(index) = self.inventory.iter().position(|k| *k == ItemKind::Potion) else {
+            self.set_message("You have no potions.");
+            return false;
+        };
+        self.inventory.remove(index);
+        self.hit_points = (self.hit_points + 8).min(24 + (self.depth as i32 - 1) * 4);
+        self.set_message("You feel better.");
+        true
+    }
+
+    fn descend(&mut self) {
+        self.depth += 1;
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
+        let (tiles, rooms, _stairs) = generate_level(self.seed, self.depth);
+        let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
+        let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
+        self.tiles = tiles;
+        self.explored = vec![false; W * H];
+        self.monsters = spawn_monsters(&rooms, self.depth, &mut rng);
+        self.items = spawn_items(&rooms, &mut rng);
+        self.px = px as usize;
+        self.py = py as usize;
+        self.turn = 0;
+        self.set_message("You descend deeper into the dungeon.");
     }
 
     fn tile(&self, x: usize, y: usize) -> u8 {
@@ -101,7 +239,7 @@ impl DungeonState {
         }
         matches!(
             self.tiles[(y as usize) * W + (x as usize)],
-            TILE_ROOM | TILE_CORRIDOR | TILE_DOOR
+            TILE_ROOM | TILE_CORRIDOR | TILE_DOOR | TILE_STAIRS
         )
     }
 
@@ -122,8 +260,11 @@ impl DungeonState {
 
                 if x == self.px && y == self.py {
                     self.draw_tile(ctx, b'@', 93);
-                } else if let Some(_monster) = self.monsters.iter().find(|m| m.x == x && m.y == y && m.is_alive()) {
-                    self.draw_tile(ctx, b'M', 91);
+                } else if let Some(monster) = self.monsters.iter().find(|m| m.x == x && m.y == y && m.is_alive()) {
+                    let def = monster.kind.def();
+                    self.draw_tile(ctx, def.glyph, def.color);
+                } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
+                    self.draw_tile(ctx, item.kind.glyph(), 93);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -131,18 +272,23 @@ impl DungeonState {
             ctx.put_char(b'\n');
         }
 
-        ctx.print("\nMove: h/j/k/l, arrows, keypad 1-9   Quit: q\n");
+        ctx.print("\nMove: h/j/k/l, arrows, keypad 1-9  g:get  i:quaff  >:stairs  S:save  L:load\n");
         let seconds = ctx.now_ms() / 1000;
         crate::cprint!(
             ctx.console_mut(),
-            "HP: {}  STR: {}  XP: {}  TIME: {:02}:{:02}\n",
+            "HP: {}/{}  STR: {}  XP: {}  Depth: {}  Turns: {}  Potions: {}  TIME: {:02}:{:02}\n",
             self.hit_points,
+            24 + (self.depth as i32 - 1) * 4,
             self.strength,
             self.xp,
+            self.depth,
+            self.turn,
+            self.inventory.iter().filter(|k| **k == ItemKind::Potion).count(),
             seconds / 60,
             seconds % 60
         );
-        ctx.print("Press O for options");
+        ctx.print(core::str::from_utf8(&self.message).unwrap_or(""));
+        ctx.print("  [O: options]");
 
         if self.options.menu_open {
             ctx.print("\n=== Options ===\n");
@@ -183,6 +329,7 @@ impl DungeonState {
                     self.draw_tile(ctx, 0xFA, color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, 0xFE, 93),
+                TILE_STAIRS => self.draw_tile(ctx, b'>', 93),
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
                     self.draw_tile(ctx, glyph, 96)
@@ -198,6 +345,7 @@ impl DungeonState {
                     self.draw_tile(ctx, b'.', color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 93),
+                TILE_STAIRS => self.draw_tile(ctx, b'>', 93),
                 TILE_CORRIDOR => {
                     self.draw_tile(ctx, b',', 96)
                 }
@@ -364,15 +512,83 @@ impl DungeonState {
         if monster_index >= self.monsters.len() {
             return;
         }
-
         let damage = (self.strength / 2).max(1);
+        let kind = self.monsters[monster_index].kind;
         self.monsters[monster_index].hp -= damage;
-
         if self.monsters[monster_index].hp <= 0 {
-            self.xp += 10;
+            self.xp += kind.def().xp;
+            let mut msg = alloc::string::String::from("You slay a ");
+            msg.push_str(kind.def().name);
+            msg.push('.');
+            self.set_message(&msg);
         } else {
-            let counter_damage = self.monsters[monster_index].attack;
-            self.apply_damage(counter_damage);
+            let name = kind.def().name;
+            let mut msg = alloc::string::String::from("You hit the ");
+            msg.push_str(name);
+            msg.push('.');
+            self.set_message(&msg);
+        }
+    }
+
+    fn monster_turn(&mut self, index: usize) {
+        if index >= self.monsters.len() || !self.monsters[index].is_alive() {
+            return;
+        }
+        let (mx, my, kind) = {
+            let m = &self.monsters[index];
+            (m.x as i32, m.y as i32, m.kind)
+        };
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let dx = px - mx;
+        let dy = py - my;
+        if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
+            self.apply_damage(kind.def().attack);
+            let name = kind.def().name;
+            let mut msg = alloc::string::String::from("The ");
+            msg.push_str(name);
+            msg.push_str(" hits you.");
+            self.set_message(&msg);
+            return;
+        }
+        if dx.abs().max(dy.abs()) > 8 || !self.has_line_of_sight(mx, my, px, py) {
+            return;
+        }
+        let mut candidates = [(0i32, 0i32); 2];
+        if dx.abs() >= dy.abs() {
+            candidates[0] = (dx.signum(), 0);
+            candidates[1] = (0, dy.signum());
+        } else {
+            candidates[0] = (0, dy.signum());
+            candidates[1] = (dx.signum(), 0);
+        }
+        for (sx, sy) in candidates {
+            if sx == 0 && sy == 0 {
+                continue;
+            }
+            let nx = mx + sx;
+            let ny = my + sy;
+            if nx == px && ny == py {
+                continue;
+            }
+            if self.is_walkable(nx, ny)
+                && self.find_monster_at(nx as usize, ny as usize).is_none()
+            {
+                self.monsters[index].x = nx as usize;
+                self.monsters[index].y = ny as usize;
+                return;
+            }
+        }
+    }
+
+    fn end_turn(&mut self) {
+        self.turn += 1;
+        for index in 0..self.monsters.len() {
+            self.monster_turn(index);
+            if self.is_dead() {
+                self.set_message("You die in the dungeon.");
+                break;
+            }
         }
     }
 
@@ -450,22 +666,71 @@ impl GameState for DungeonState {
                 let nx = self.px as i32 + dx;
                 let ny = self.py as i32 + dy;
                 if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
-                    TickResult::Continue
-                } else {
-                    let nx_usize = nx as usize;
-                    let ny_usize = ny as usize;
-
-                    if let Some(monster_index) = self.find_monster_at(nx_usize, ny_usize) {
-                        self.attack_monster(monster_index);
-                    } else if self.is_walkable(nx, ny) {
-                        self.px = nx_usize;
-                        self.py = ny_usize;
-                    }
-                    TickResult::Continue
+                    return TickResult::Continue;
                 }
+                let nx_usize = nx as usize;
+                let ny_usize = ny as usize;
+                if let Some(monster_index) = self.find_monster_at(nx_usize, ny_usize) {
+                    self.attack_monster(monster_index);
+                } else if self.is_walkable(nx, ny) {
+                    self.px = nx_usize;
+                    self.py = ny_usize;
+                } else {
+                    return TickResult::Continue;
+                }
+                self.end_turn();
+                TickResult::Continue
             }
-            GameKey::Char(_) => TickResult::Continue,
-            GameKey::Unknown => TickResult::Continue,
+            GameKey::Char(b'g') => {
+                if self.pick_item_at_player() {
+                    self.end_turn();
+                }
+                TickResult::Continue
+            }
+            GameKey::Char(b'i') => {
+                if self.quaff_potion() {
+                    self.end_turn();
+                }
+                TickResult::Continue
+            }
+            GameKey::Char(b'>') => {
+                if let Some((sx, sy)) = self.stairs_pos() {
+                    if self.px == sx && self.py == sy {
+                        self.descend();
+                    } else {
+                        self.set_message("There are no stairs here.");
+                    }
+                }
+                TickResult::Continue
+            }
+            GameKey::Char(b'S') => {
+                let bytes = crate::save::encode(self);
+                if ctx.console_mut().save_slot(&bytes) {
+                    self.set_message("Game saved.");
+                } else {
+                    self.set_message("No writable save storage found.");
+                }
+                TickResult::Continue
+            }
+            GameKey::Char(b'L') => {
+                if let Some(bytes) = ctx.console_mut().load_slot() {
+                    match crate::save::decode(&bytes) {
+                        Some(loaded) => {
+                            let options = self.options;
+                            let font_dirty = self.font_dirty;
+                            *self = loaded;
+                            self.options = options;
+                            self.font_dirty = font_dirty;
+                            self.set_message("Game loaded.");
+                        }
+                        None => self.set_message("Save data is corrupt."),
+                    }
+                } else {
+                    self.set_message("No save data found.");
+                }
+                TickResult::Continue
+            }
+            GameKey::Char(_) | GameKey::Unknown => TickResult::Continue,
         }
     }
 
@@ -479,7 +744,7 @@ impl GameState for DungeonState {
 }
 
 #[derive(Clone, Copy)]
-struct DisplayOptions {
+pub(crate) struct DisplayOptions {
     font: FontChoice,
     graphical_tiles: bool,
     color: bool,
@@ -611,18 +876,72 @@ impl Room {
     }
 }
 
-fn spawn_monsters<R: RngCore>(rooms: &[Room], rng: &mut R) -> Vec<Monster> {
-    let mut monsters = Vec::new();
+fn generate_level(seed: u64, depth: u32) -> (Vec<u8>, Vec<Room>, (usize, usize)) {
+    let mut tiles = vec![TILE_ROCK; W * H];
+    let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
+    let rooms = generate_nethackish_rooms(&mut tiles, &mut rng);
+    add_walls_around_open_tiles(&mut tiles);
+    let (sx, sy) = rooms.last().map(Room::center).unwrap_or((2, 2));
+    let sx = sx.clamp(1, W as i32 - 2) as usize;
+    let sy = sy.clamp(1, H as i32 - 2) as usize;
+    if rooms.len() > 1 {
+        tiles[sy * W + sx] = TILE_STAIRS;
+    }
+    (tiles, rooms, (sx, sy))
+}
 
-    for room in rooms.iter() {
-        if (rng.next_u32() % 100) < 60 {
+fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Monster> {
+    let mut monsters: Vec<Monster> = Vec::new();
+    let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
+    for (room_index, room) in rooms.iter().enumerate() {
+        if room_index == 0 || (rng.next_u32() % 100) >= 60 {
+            continue;
+        }
+        for _ in 0..4 {
             let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
             let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-            monsters.push(Monster::new(x, y));
+            if (x as i32, y as i32) == spawn || (x == spawn.0 as usize && y == spawn.1 as usize) {
+                continue;
+            }
+            if monsters.iter().any(|m| m.x == x && m.y == y) {
+                continue;
+            }
+            let roll = rng.next_u32() % 100;
+            let kind = if depth >= 3 && roll < 25 {
+                MonsterKind::Orc
+            } else if depth >= 2 && roll < 55 {
+                MonsterKind::Goblin
+            } else {
+                MonsterKind::Rat
+            };
+            monsters.push(Monster::new(kind, x, y));
+            break;
         }
     }
-
     monsters
+}
+
+fn spawn_items<R: RngCore>(rooms: &[Room], rng: &mut R) -> Vec<Item> {
+    let mut items = Vec::new();
+    for (index, room) in rooms.iter().enumerate() {
+        if index == 0 {
+            continue;
+        }
+        if rng.next_u32() % 100 < 45 {
+            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
+            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+            items.push(Item { x, y, kind: ItemKind::Potion });
+        }
+    }
+    if rooms.len() > 2 && rng.next_u32() % 100 < 70 {
+        let room = &rooms[1];
+        let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
+        let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+        if !items.iter().any(|i| i.x == x && i.y == y) {
+            items.push(Item { x, y, kind: ItemKind::Sword });
+        }
+    }
+    items
 }
 
 fn generate_nethackish_rooms<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> {
@@ -987,4 +1306,47 @@ fn add_walls_around_open_tiles(tiles: &mut [u8]) {
 fn rand_range_i32<R: RngCore>(rng: &mut R, min: i32, max: i32) -> i32 {
     let span = (max - min) as u32;
     min + (rng.next_u32() % span) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generation_is_deterministic_and_has_stairs() {
+        let a = DungeonState::new_with_seed(42);
+        let b = DungeonState::new_with_seed(42);
+        assert_eq!(a.tiles, b.tiles);
+        assert_eq!(a.monsters.len(), b.monsters.len());
+        assert!(a.tiles.contains(&TILE_STAIRS));
+        assert!(a.is_walkable(a.px as i32, a.py as i32));
+        assert!(a.monsters.iter().all(|m| m.x < W && m.y < H));
+    }
+
+    #[test]
+    fn adjacent_monster_attacks_and_turn_advances() {
+        let mut state = DungeonState::new_with_seed(7);
+        state.px = 10;
+        state.py = 10;
+        state.monsters.clear();
+        state.items.clear();
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, kind: MonsterKind::Goblin });
+        let hp = state.hit_points;
+        state.end_turn();
+        assert_eq!(state.turn, 1);
+        assert_eq!(state.hit_points, hp - MonsterKind::Goblin.def().attack);
+    }
+
+    #[test]
+    fn descending_preserves_player_stats() {
+        let mut state = DungeonState::new_with_seed(3);
+        state.hit_points = 11;
+        state.strength = 14;
+        state.inventory.push(ItemKind::Potion);
+        state.descend();
+        assert_eq!(state.depth, 2);
+        assert_eq!(state.hit_points, 11);
+        assert_eq!(state.strength, 14);
+        assert_eq!(state.inventory, vec![ItemKind::Potion]);
+    }
 }

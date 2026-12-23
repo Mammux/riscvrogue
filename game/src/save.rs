@@ -1,0 +1,259 @@
+//! Versioned, checksummed save-game codec. Storage is deliberately not part
+//! of this module so the format can be tested on any host.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use crate::dungeon::{
+    DungeonState, Item, ItemKind, Monster, MonsterKind, DisplayOptions, H, W,
+};
+use crate::rng::GameRng;
+
+const MAGIC: &[u8; 4] = b"RSRV";
+const VERSION: u16 = 1;
+const HEADER_LEN: usize = 18;
+const MAX_PAYLOAD: usize = 128 * 1024;
+
+fn checksum(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for &byte in bytes {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn push_u16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+fn push_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+fn push_u64(out: &mut Vec<u8>, value: u64) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+fn push_i32(out: &mut Vec<u8>, value: i32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+pub fn encode(state: &DungeonState) -> Vec<u8> {
+    let mut payload = Vec::new();
+    push_u64(&mut payload, state.seed);
+    push_u32(&mut payload, state.depth);
+    push_u64(&mut payload, state.turn);
+    payload.push(state.px as u8);
+    payload.push(state.py as u8);
+    push_i32(&mut payload, state.hit_points);
+    push_i32(&mut payload, state.strength);
+    push_i32(&mut payload, state.xp);
+    push_u64(&mut payload, state.rng.state());
+    push_u16(&mut payload, state.tiles.len() as u16);
+    payload.extend_from_slice(&state.tiles);
+    push_u16(&mut payload, state.explored.len() as u16);
+    payload.extend(state.explored.iter().map(|&e| e as u8));
+    push_u16(&mut payload, state.monsters.len() as u16);
+    for monster in &state.monsters {
+        payload.push(monster.kind as u8);
+        payload.push(monster.x as u8);
+        payload.push(monster.y as u8);
+        push_i32(&mut payload, monster.hp);
+    }
+    push_u16(&mut payload, state.items.len() as u16);
+    for item in &state.items {
+        payload.push(item.kind as u8);
+        payload.push(item.x as u8);
+        payload.push(item.y as u8);
+    }
+    push_u16(&mut payload, state.inventory.len() as u16);
+    payload.extend(state.inventory.iter().map(|kind| *kind as u8));
+    payload.extend_from_slice(&state.message);
+
+    let mut out = Vec::with_capacity(HEADER_LEN + payload.len());
+    out.extend_from_slice(MAGIC);
+    push_u16(&mut out, VERSION);
+    push_u32(&mut out, payload.len() as u32);
+    push_u64(&mut out, checksum(&payload));
+    out.extend_from_slice(&payload);
+    out
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(len)?;
+        let slice = self.bytes.get(self.pos..end)?;
+        self.pos = end;
+        Some(slice)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Option<u16> {
+        let b = self.take(2)?;
+        Some(u16::from_le_bytes([b[0], b[1]]))
+    }
+    fn u32(&mut self) -> Option<u32> {
+        let b = self.take(4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+    fn u64(&mut self) -> Option<u64> {
+        let b = self.take(8)?;
+        let mut a = [0u8; 8];
+        a.copy_from_slice(b);
+        Some(u64::from_le_bytes(a))
+    }
+    fn i32(&mut self) -> Option<i32> {
+        Some(self.u32()? as i32)
+    }
+    fn remaining(&self) -> usize {
+        self.bytes.len().saturating_sub(self.pos)
+    }
+}
+
+pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
+    let mut r = Reader { bytes, pos: 0 };
+    if r.take(4)? != MAGIC || r.u16()? != VERSION {
+        return None;
+    }
+    let len = r.u32()? as usize;
+    let expected = r.u64()?;
+    if len > MAX_PAYLOAD || len != r.remaining() {
+        return None;
+    }
+    let payload = r.take(len)?;
+    if checksum(payload) != expected {
+        return None;
+    }
+
+    let mut r = Reader { bytes: payload, pos: 0 };
+    let seed = r.u64()?;
+    let depth = r.u32()?;
+    if depth == 0 {
+        return None;
+    }
+    let turn = r.u64()?;
+    let px = r.u8()? as usize;
+    let py = r.u8()? as usize;
+    if px >= W || py >= H {
+        return None;
+    }
+    let hit_points = r.i32()?;
+    let strength = r.i32()?;
+    let xp = r.i32()?;
+    let rng = GameRng::from_state(r.u64()?);
+
+    let tile_len = r.u16()? as usize;
+    if tile_len != W * H {
+        return None;
+    }
+    let tiles = r.take(tile_len)?.to_vec();
+    let explored_len = r.u16()? as usize;
+    if explored_len != W * H {
+        return None;
+    }
+    let explored = r.take(explored_len)?.iter().map(|&b| b != 0).collect();
+
+    let monster_len = r.u16()? as usize;
+    if monster_len > W * H {
+        return None;
+    }
+    let mut monsters = Vec::with_capacity(monster_len);
+    for _ in 0..monster_len {
+        let kind = MonsterKind::from_u8(r.u8()?)?;
+        let x = r.u8()? as usize;
+        let y = r.u8()? as usize;
+        if x >= W || y >= H {
+            return None;
+        }
+        let hp = r.i32()?;
+        monsters.push(Monster { x, y, hp, kind });
+    }
+
+    let item_len = r.u16()? as usize;
+    if item_len > W * H {
+        return None;
+    }
+    let mut items = Vec::with_capacity(item_len);
+    for _ in 0..item_len {
+        let kind = ItemKind::from_u8(r.u8()?)?;
+        let x = r.u8()? as usize;
+        let y = r.u8()? as usize;
+        if x >= W || y >= H {
+            return None;
+        }
+        items.push(Item { x, y, kind });
+    }
+
+    let inv_len = r.u16()? as usize;
+    if inv_len > 8 {
+        return None;
+    }
+    let mut inventory = Vec::with_capacity(inv_len);
+    for _ in 0..inv_len {
+        inventory.push(ItemKind::from_u8(r.u8()?)?);
+    }
+    let message = r.take(r.remaining())?.to_vec();
+
+    Some(DungeonState {
+        tiles,
+        explored,
+        px,
+        py,
+        hit_points,
+        strength,
+        xp,
+        monsters,
+        options: DisplayOptions::default(),
+        font_dirty: true,
+        seed,
+        depth,
+        turn,
+        rng,
+        items,
+        inventory,
+        message,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_preserves_world() {
+        let mut state = DungeonState::new_with_seed(0x1234);
+        state.hit_points = 13;
+        state.px = 5;
+        state.py = 6;
+        state.inventory.push(ItemKind::Potion);
+        state.rng.next_u64();
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.seed, state.seed);
+        assert_eq!(loaded.depth, state.depth);
+        assert_eq!(loaded.turn, state.turn);
+        assert_eq!((loaded.px, loaded.py), (5, 6));
+        assert_eq!(loaded.hit_points, 13);
+        assert_eq!(loaded.rng.state(), state.rng.state());
+        assert_eq!(loaded.tiles, state.tiles);
+        assert_eq!(loaded.monsters.len(), state.monsters.len());
+        assert_eq!(loaded.inventory, state.inventory);
+        assert_eq!(encode(&loaded), bytes);
+    }
+
+    #[test]
+    fn rejects_corruption_and_truncation() {
+        let state = DungeonState::new_with_seed(9);
+        let bytes = encode(&state);
+        let mut bad = bytes.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 0x55;
+        assert!(decode(&bad).is_none());
+        assert!(decode(&bytes[..bytes.len() - 3]).is_none());
+        assert!(decode(b"not a save").is_none());
+    }
+}
