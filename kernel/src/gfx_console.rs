@@ -664,13 +664,47 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         27 => if shift { b'}' } else { b']' },
         39 => if shift { b':' } else { b';' },
         40 => if shift { b'"' } else { b'\'' },
-        41 => if shift { b'~' } else { b'`' },
+        // Grave/ISO key. QEMU's Cocoa backend may report the Norwegian
+        // < / > key as either the ISO keycode (86) or grave (41), so the
+        // Norwegian layout maps both to < / >.
+        41 => if us {
+            if shift { b'~' } else { b'`' }
+        } else if shift {
+            b'>'
+        } else {
+            b'<'
+        },
         43 => if shift { b'|' } else { b'\\' },
-        51 => if shift { b'<' } else { b',' },
-        52 => if shift { b'>' } else { b'.' },
+        51 => if us {
+            if shift { b'<' } else { b',' }
+        } else if shift {
+            b';'
+        } else {
+            b','
+        },
+        52 => if us {
+            if shift { b'>' } else { b'.' }
+        } else if shift {
+            b':'
+        } else {
+            b'.'
+        },
+        53 => if us {
+            if shift { b'?' } else { b'/' }
+        } else if shift {
+            b'_'
+        } else {
+            b'-'
+        },
         // ISO key between left Shift and Z: < / > on a Norwegian layout.
-        86 => if shift { b'>' } else { b'<' },
-        28 => b'\n',
+        86 => if us {
+            if shift { b'|' } else { b'\\' }
+        } else if shift {
+            b'>'
+        } else {
+            b'<'
+        },
+        28 | 96 => b'\n', // Return and keypad Enter
         14 => 0x08, // Backspace, used while editing extended commands.
         57 => b' ',
 
@@ -701,7 +735,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
     // The game's byte-oriented console supports ASCII plus backspace;
     // ignore symbols outside that range (e.g. the currency sign on the
     // Norwegian number row).
-    if !(key == 0x08 || (0x20..=0x7e).contains(&key)) {
+    if !(key == 0x08 || key == b'\n' || (0x20..=0x7e).contains(&key)) {
         return None;
     }
     Some(key)
