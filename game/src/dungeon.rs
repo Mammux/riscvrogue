@@ -825,6 +825,65 @@ impl DungeonState {
         )
     }
 
+    fn format_hud(&self) -> alloc::string::String {
+        let hp = compact_count(self.hit_points.max(0) as u64);
+        let max_hp = compact_count((24 + (self.depth as i32 - 1) * 4).max(0) as u64);
+        let strength = compact_count(self.strength.max(0) as u64);
+        let xp = compact_count(self.xp.max(0) as u64);
+        let depth = compact_count(self.depth as u64);
+        let turn = compact_count(self.turn);
+        let gold = compact_count(self.money as u64);
+        let potions = compact_count(
+            self.inventory
+                .iter()
+                .filter(|k| **k == ItemKind::Potion)
+                .count() as u64,
+        );
+
+        // Use the roomy layout when it fits the 80-column frame; otherwise
+        // progressively shorten labels and separators. All numbers use the
+        // same compact units (1k, 1M, 1B, ...).
+        let full = alloc::format!(
+            " HP {}/{}  |  STR {}  |  XP {}  |  Depth {}  |  Turn {}  |  Gold {}  |  Potions {}",
+            hp,
+            max_hp,
+            strength,
+            xp,
+            depth,
+            turn,
+            gold,
+            potions
+        );
+        if full.len() <= 79 {
+            return full;
+        }
+        let medium = alloc::format!(
+            " HP {}/{} | STR {} | XP {} | Depth {} | Turn {} | Gold {} | Potions {}",
+            hp,
+            max_hp,
+            strength,
+            xp,
+            depth,
+            turn,
+            gold,
+            potions
+        );
+        if medium.len() <= 79 {
+            return medium;
+        }
+        alloc::format!(
+            " HP {}/{} STR {} XP {} D{} T{} ${} P{}",
+            hp,
+            max_hp,
+            strength,
+            xp,
+            depth,
+            turn,
+            gold,
+            potions
+        )
+    }
+
     fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
         ctx.cls();
         // Leave the top row blank so text stays clear of rounded/scaled
@@ -873,18 +932,9 @@ impl DungeonState {
 
         ctx.put_char(b'\n');
         ctx.set_sgr(96);
-        crate::cprint!(
-            ctx.console_mut(),
-            " HP {}/{}  |  STR {}  |  XP {}  |  Depth {}  |  Turn {}  |  Gold {}  |  Potions {}\n",
-            self.hit_points,
-            24 + (self.depth as i32 - 1) * 4,
-            self.strength,
-            self.xp,
-            self.depth,
-            self.turn,
-            self.money,
-            self.inventory.iter().filter(|k| **k == ItemKind::Potion).count()
-        );
+        let hud = self.format_hud();
+        ctx.print(&hud);
+        ctx.put_char(b'\n');
         ctx.set_sgr(90);
         ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,   Inv i   Quaff q   Drop d   Wait .\n");
         ctx.print(" Equip e   Unequip T   Stairs >   Save S   Load L   Options O   Quit #quit");
@@ -1931,6 +1981,27 @@ pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind 
     }
 }
 
+/// Format non-negative counts compactly: 999, 1k (1000-1999), 2k, ...,
+/// 1M (1,000,000-1,999,999), and so on through B, T, and E.
+pub(crate) fn compact_count(value: u64) -> alloc::string::String {
+    const UNITS: [(u64, &str); 5] = [
+        (1_000_000_000_000_000_000, "E"),
+        (1_000_000_000_000_000, "P"),
+        (1_000_000_000_000, "T"),
+        (1_000_000_000, "B"),
+        (1_000_000, "M"),
+    ];
+    if value < 1000 {
+        return alloc::format!("{}", value);
+    }
+    for &(divisor, suffix) in &UNITS {
+        if value >= divisor {
+            return alloc::format!("{}{}", value / divisor, suffix);
+        }
+    }
+    alloc::format!("{}k", value / 1000)
+}
+
 fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item> {
     let mut items = Vec::new();
     for (index, room) in rooms.iter().enumerate() {
@@ -2509,6 +2580,39 @@ mod tests {
         assert_eq!(state.turn, 4);
         let last = state.messages.last().unwrap();
         assert!(core::str::from_utf8(last).unwrap().contains("9 gold"));
+    }
+
+    #[test]
+    fn hud_numbers_use_compact_units_and_never_wrap() {
+        assert_eq!(compact_count(0), "0");
+        assert_eq!(compact_count(999), "999");
+        assert_eq!(compact_count(1000), "1k");
+        assert_eq!(compact_count(1999), "1k");
+        assert_eq!(compact_count(2000), "2k");
+        assert_eq!(compact_count(999_999), "999k");
+        assert_eq!(compact_count(1_000_000), "1M");
+        assert_eq!(compact_count(1_999_999), "1M");
+        assert_eq!(compact_count(2_000_000), "2M");
+        assert_eq!(compact_count(1_234_567_890), "1B");
+
+        let mut state = DungeonState::new_with_seed(31);
+        state.turn = 123_456;
+        state.money = 1_500_000;
+        state.xp = 2500;
+        let hud = state.format_hud();
+        assert!(hud.contains("1M"), "{hud}");
+        assert!(hud.contains("123k"), "{hud}");
+        assert!(hud.contains("2k"), "{hud}");
+        assert!(hud.len() <= 79, "HUD overflowed: {hud}");
+
+        state.turn = u64::MAX;
+        state.money = u32::MAX;
+        state.xp = i32::MAX;
+        state.hit_points = i32::MAX;
+        state.strength = i32::MAX;
+        state.depth = u32::MAX;
+        let hud = state.format_hud();
+        assert!(hud.len() <= 79, "extreme HUD overflowed: {hud}");
     }
 
 }
