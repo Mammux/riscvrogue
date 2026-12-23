@@ -29,9 +29,11 @@ use linked_list_allocator::LockedHeap;
 mod console;
 mod fdt;
 mod gfx_console;
+mod plic;
 mod sbi;
 mod timer;
 mod trap;
+mod uart;
 
 use console::SbiConsole;
 use game::io::Console;
@@ -110,19 +112,23 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     let dungeon_seed = boot_seed(hartid, dtb);
     cprintln!(&mut sbi_console, "[riscvrogue]   seed   = {:#x}", dungeon_seed);
 
+    uart::init();
+    let mut uart_console = uart::UartConsole::new();
+    cprintln!(&mut uart_console, "[riscvrogue] UART console online");
+
     let mut gfx_console = match gfx_console::FramebufferConsole::new() {
         Ok(console) => {
-            cprintln!(&mut sbi_console, "[riscvrogue] framebuffer console online");
+            cprintln!(&mut uart_console, "[riscvrogue] framebuffer console online");
             Some(console)
         }
         Err(error) => {
-            cprintln!(&mut sbi_console, "[riscvrogue] framebuffer init failed: {}", error);
-            cprintln!(&mut sbi_console, "[riscvrogue] falling back to SBI serial console");
+            cprintln!(&mut uart_console, "[riscvrogue] framebuffer init failed: {}", error);
+            cprintln!(&mut uart_console, "[riscvrogue] falling back to UART serial console");
             None
         }
     };
 
-    cprintln!(&mut sbi_console, "[riscvrogue] starting game...\n");
+    cprintln!(&mut uart_console, "[riscvrogue] starting game...\n");
 
     // Hand off to the roguelike. It runs forever; when the player
     // chooses to quit we shut the machine down via SBI.
@@ -130,11 +136,11 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
         let console: &mut dyn Console = console;
         game::run_dungeon_with_seed(console, dungeon_seed);
     } else {
-        let console: &mut dyn Console = &mut sbi_console;
+        let console: &mut dyn Console = &mut uart_console;
         game::run_dungeon_with_seed(console, dungeon_seed);
     }
 
-    cprintln!(&mut sbi_console, "\n[riscvrogue] game exited, shutting down");
+    cprintln!(&mut uart_console, "\n[riscvrogue] game exited, shutting down");
     sbi::shutdown();
 }
 

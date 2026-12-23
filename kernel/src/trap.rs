@@ -8,10 +8,11 @@ use core::arch::global_asm;
 use crate::console::SbiConsole;
 use crate::sbi;
 use crate::timer;
-use game::io::Console;
+use crate::{fdt, plic, uart};
 
 const INTERRUPT_BIT: usize = 1 << (usize::BITS as usize - 1);
 const SUPERVISOR_TIMER_INTERRUPT: usize = 5;
+const SUPERVISOR_EXTERNAL_INTERRUPT: usize = 9;
 
 global_asm!(
     r#"
@@ -112,6 +113,19 @@ extern "C" fn rust_trap_handler(cause: usize, sepc: usize, tval: usize) -> usize
         let code = cause & !INTERRUPT_BIT;
         if code == SUPERVISOR_TIMER_INTERRUPT {
             timer::on_timer_interrupt();
+            return sepc;
+        }
+        if code == SUPERVISOR_EXTERNAL_INTERRUPT {
+            loop {
+                let irq = plic::claim();
+                if irq == 0 {
+                    break;
+                }
+                if irq == fdt::platform().uart_irq {
+                    uart::handle_interrupt();
+                }
+                plic::complete(irq);
+            }
             return sepc;
         }
         fatal("unexpected interrupt", cause, sepc, tval);
