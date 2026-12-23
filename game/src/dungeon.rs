@@ -448,26 +448,29 @@ impl DungeonState {
                 if dx * dx + dy * dy > LOS_RADIUS * LOS_RADIUS {
                     continue;
                 }
-                if self.has_line_of_sight(px, py, x, y) {
-                    visible[(y as usize) * W + (x as usize)] = true;
+                let index = (y as usize) * W + x as usize;
+                // Open squares are lit directly. Walls are handled afterwards
+                // only when they border a visible open square.
+                if !is_opaque(self.tiles[index]) && self.has_line_of_sight(px, py, x, y) {
+                    visible[index] = true;
                 }
             }
         }
 
         visible[self.py * W + self.px] = true;
 
-        // Reveal walls that border any visible square. A single Bresenham ray
-        // to a wall can clip an intervening corner even when the floor in
-        // front of that wall is already in view; expanding one step onto
-        // opaque neighbours makes room and corridor corners appear naturally.
+        // Reveal walls that border a visible open square (floor, corridor,
+        // door, or stairs). Never expand from another wall: otherwise a wall
+        // at the edge of sight can expose a whole panel of walls with no
+        // visible floor or hallway next to it.
         let mut reveal = Vec::new();
         for y in 0..H {
             for x in 0..W {
                 let index = y * W + x;
-                if visible[index] || !is_opaque(self.tiles[index]) {
+                if self.tiles[index] != TILE_WALL {
                     continue;
                 }
-                let mut borders_visible = false;
+                let mut borders_visible_open = false;
                 for dy in -1..=1 {
                     for dx in -1..=1 {
                         if dx == 0 && dy == 0 {
@@ -475,17 +478,15 @@ impl DungeonState {
                         }
                         let nx = x as i32 + dx;
                         let ny = y as i32 + dy;
-                        if nx >= 0
-                            && ny >= 0
-                            && nx < W as i32
-                            && ny < H as i32
-                            && visible[(ny as usize) * W + nx as usize]
-                        {
-                            borders_visible = true;
+                        if nx >= 0 && ny >= 0 && nx < W as i32 && ny < H as i32 {
+                            let neighbour = (ny as usize) * W + nx as usize;
+                            if visible[neighbour] && !is_opaque(self.tiles[neighbour]) {
+                                borders_visible_open = true;
+                            }
                         }
                     }
                 }
-                if borders_visible {
+                if borders_visible_open {
                     reveal.push(index);
                 }
             }
@@ -1659,6 +1660,22 @@ mod tests {
         let visible = state.compute_visibility();
         assert!(visible[5 * W + 7]);
         assert!(visible[4 * W + 7], "corner wall should be visible with the floor beside it");
+    }
+
+    #[test]
+    fn walls_do_not_reveal_further_walls_without_visible_open_square() {
+        let mut state = DungeonState::new_with_seed(6);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.px = 5;
+        state.py = 5;
+        state.tiles[5 * W + 5] = TILE_ROOM;
+        state.tiles[5 * W + 6] = TILE_ROOM;
+        state.tiles[5 * W + 7] = TILE_WALL;
+        state.tiles[5 * W + 8] = TILE_WALL;
+        state.monsters.clear();
+        let visible = state.compute_visibility();
+        assert!(visible[5 * W + 7], "wall beside visible floor is visible");
+        assert!(!visible[5 * W + 8], "wall behind that wall must stay hidden");
     }
 
 }
