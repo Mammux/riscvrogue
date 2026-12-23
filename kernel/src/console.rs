@@ -1,18 +1,16 @@
 //! A minimal text console backed by the SBI legacy console extension.
-//!
-//! The console implements [`game::io::Console`]; the game crate
-//! provides a blanket `core::fmt::Write` adapter for any `&mut C`
-//! where `C: Console`, so `write!` / `writeln!` work both in the
-//! kernel and in the game.
 
-use crate::sbi;
+use crate::{sbi, timer};
 
-/// Console that talks to the firmware via SBI.
-pub struct SbiConsole;
+/// Console that talks to the firmware via SBI. Used for early boot output and
+/// as the serial fallback before a direct UART driver is available.
+pub struct SbiConsole {
+    pending: Option<u8>,
+}
 
 impl SbiConsole {
     pub const fn new() -> Self {
-        Self
+        Self { pending: None }
     }
 }
 
@@ -24,17 +22,22 @@ impl game::io::Console for SbiConsole {
         sbi::putchar(byte);
     }
 
-    fn read_byte_blocking(&mut self) -> u8 {
-        // Busy-poll the SBI legacy console. We *could* use `wfi`
-        // here, but without a properly programmed PLIC + trap
-        // handler the hart would never be woken up for UART RX
-        // interrupts, so we just spin for now. This will be revisited
-        // once the kernel grows a real trap/irq subsystem.
-        loop {
-            if let Some(b) = sbi::getchar() {
-                return b;
-            }
-            core::hint::spin_loop();
+    fn poll_byte(&mut self) -> Option<u8> {
+        self.pending.take().or_else(sbi::getchar)
+    }
+
+    fn has_input(&mut self) -> bool {
+        if self.pending.is_none() {
+            self.pending = sbi::getchar();
         }
+        self.pending.is_some()
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        timer::now_ms()
+    }
+
+    fn wait_until(&mut self, deadline_ms: Option<u64>) {
+        timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
     }
 }

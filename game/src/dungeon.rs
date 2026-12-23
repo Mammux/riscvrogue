@@ -132,7 +132,16 @@ impl DungeonState {
         }
 
         ctx.print("\nMove: h/j/k/l, arrows, keypad 1-9   Quit: q\n");
-        crate::cprint!(ctx.console_mut(), "HP: {}  STR: {}  XP: {}\n", self.hit_points, self.strength, self.xp);
+        let seconds = ctx.now_ms() / 1000;
+        crate::cprint!(
+            ctx.console_mut(),
+            "HP: {}  STR: {}  XP: {}  TIME: {:02}:{:02}\n",
+            self.hit_points,
+            self.strength,
+            self.xp,
+            seconds / 60,
+            seconds % 60
+        );
         ctx.print("Press O for options");
 
         if self.options.menu_open {
@@ -410,8 +419,8 @@ impl GameState for DungeonState {
 
         if self.is_dead() {
             self.render_dead(ctx);
-            return match ctx.key() {
-                GameKey::Char(b' ') => TickResult::Quit,
+            return match ctx.poll_key() {
+                Some(GameKey::Char(b' ')) => TickResult::Quit,
                 _ => TickResult::Continue,
             };
         }
@@ -420,7 +429,9 @@ impl GameState for DungeonState {
         self.update_explored(&visibility);
         self.render(ctx, &visibility);
 
-        let key = ctx.key();
+        let Some(key) = ctx.poll_key() else {
+            return TickResult::Continue;
+        };
 
         if self.options.menu_open {
             return self.on_options_key(key, ctx);
@@ -455,6 +466,14 @@ impl GameState for DungeonState {
             }
             GameKey::Char(_) => TickResult::Continue,
             GameKey::Unknown => TickResult::Continue,
+        }
+    }
+
+    fn next_deadline(&self, now_ms: u64) -> Option<u64> {
+        if self.is_dead() || self.options.menu_open {
+            None
+        } else {
+            Some(now_ms.saturating_add(1000 - now_ms % 1000))
         }
     }
 }

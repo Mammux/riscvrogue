@@ -57,7 +57,10 @@ impl GameState for DemoState {
         render(ctx, &self.map, self.px, self.py);
         cprintln!(ctx.console_mut(), "Move: h/j/k/l, arrows, keypad 1-9   Quit: q");
 
-        match ctx.key() {
+        let Some(key) = ctx.poll_key() else {
+            return TickResult::Continue;
+        };
+        match key {
             GameKey::Quit => {
                 cprintln!(ctx.console_mut(), "\nThanks for playing!");
                 TickResult::Quit

@@ -29,6 +29,8 @@ use linked_list_allocator::LockedHeap;
 mod console;
 mod gfx_console;
 mod sbi;
+mod timer;
+mod trap;
 
 use console::SbiConsole;
 use game::io::Console;
@@ -55,13 +57,16 @@ global_asm!(
     .section .text.init, "ax"
     .globl _start
     _start:
+        // Secondary harts must not share the boot stack or clear `.bss`.
+        bnez    a0, park
         la      sp, __stack_top
         // Clear frame pointer so backtraces terminate cleanly.
         mv      fp, zero
         // a0 = hartid, a1 = dtb – forward both to kmain.
         call    kmain
-    1:  wfi
-        j       1b
+    park:
+        wfi
+        j       park
     "#
 );
 
@@ -82,6 +87,7 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     }
 
     let mut sbi_console = SbiConsole::new();
+    timer::init();
 
     cprintln!(&mut sbi_console, "\n[riscvrogue] kernel booted");
     cprintln!(&mut sbi_console, "[riscvrogue]   hartid = {}", hartid);

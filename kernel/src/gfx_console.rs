@@ -377,18 +377,29 @@ impl game::io::Console for FramebufferConsole {
         self.feed_ansi(byte);
     }
 
-    fn read_byte_blocking(&mut self) -> u8 {
+    fn poll_byte(&mut self) -> Option<u8> {
+        self.poll_input();
+        self.dequeue_key()
+    }
+
+    fn has_input(&mut self) -> bool {
+        self.poll_input();
+        self.key_head != self.key_tail
+    }
+
+    fn needs_polling(&self) -> bool {
+        true
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        crate::timer::now_ms()
+    }
+
+    fn wait_until(&mut self, deadline_ms: Option<u64>) {
         if self.dirty {
             self.flush();
         }
-
-        loop {
-            self.poll_input();
-            if let Some(key) = self.dequeue_key() {
-                return key;
-            }
-            core::hint::spin_loop();
-        }
+        crate::timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
     }
 }
 
