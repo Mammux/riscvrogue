@@ -54,13 +54,101 @@ impl MonsterKind {
 pub enum ItemKind {
     Potion = 0,
     Sword = 1,
+    Gold = 2,
+    Shield = 3,
+    Helmet = 4,
+    Earring = 5,
+    Armor = 6,
+    Ring = 7,
+    Gloves = 8,
+    Trousers = 9,
+    Boots = 10,
+    GoblinSword = 11,
+    GoblinArmor = 12,
 }
+
+pub(crate) const SLOT_COUNT: usize = 11;
+pub(crate) const MAX_CARRY: usize = 12;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum GearSlot {
+    LeftHand = 0,
+    RightHand = 1,
+    Head = 2,
+    LeftEarring = 3,
+    RightEarring = 4,
+    Armor = 5,
+    LeftRing = 6,
+    RightRing = 7,
+    Gloves = 8,
+    Trousers = 9,
+    Boots = 10,
+}
+
+pub(crate) const ALL_SLOTS: [GearSlot; SLOT_COUNT] = [
+    GearSlot::LeftHand,
+    GearSlot::RightHand,
+    GearSlot::Head,
+    GearSlot::LeftEarring,
+    GearSlot::RightEarring,
+    GearSlot::Armor,
+    GearSlot::LeftRing,
+    GearSlot::RightRing,
+    GearSlot::Gloves,
+    GearSlot::Trousers,
+    GearSlot::Boots,
+];
+
+impl GearSlot {
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            GearSlot::LeftHand => "left hand",
+            GearSlot::RightHand => "right hand",
+            GearSlot::Head => "head",
+            GearSlot::LeftEarring => "left earring",
+            GearSlot::RightEarring => "right earring",
+            GearSlot::Armor => "armor",
+            GearSlot::LeftRing => "left ring",
+            GearSlot::RightRing => "right ring",
+            GearSlot::Gloves => "gloves",
+            GearSlot::Trousers => "trousers",
+            GearSlot::Boots => "boots",
+        }
+    }
+}
+
+static WEAPON_SLOTS: [GearSlot; 2] = [GearSlot::RightHand, GearSlot::LeftHand];
+static EAR_SLOTS: [GearSlot; 2] = [GearSlot::LeftEarring, GearSlot::RightEarring];
+static RING_SLOTS: [GearSlot; 2] = [GearSlot::LeftRing, GearSlot::RightRing];
+static LEFT_HAND_ONLY: [GearSlot; 1] = [GearSlot::LeftHand];
+static HEAD_ONLY: [GearSlot; 1] = [GearSlot::Head];
+static ARMOR_ONLY: [GearSlot; 1] = [GearSlot::Armor];
+static GLOVES_ONLY: [GearSlot; 1] = [GearSlot::Gloves];
+static TROUSERS_ONLY: [GearSlot; 1] = [GearSlot::Trousers];
+static BOOTS_ONLY: [GearSlot; 1] = [GearSlot::Boots];
+static NO_SLOTS: [GearSlot; 0] = [];
 
 impl ItemKind {
     pub(crate) fn from_u8(value: u8) -> Option<Self> {
         match value {
             0 => Some(Self::Potion),
             1 => Some(Self::Sword),
+            2 => Some(Self::Gold),
+            3 => Some(Self::Shield),
+            4 => Some(Self::Helmet),
+            5 => Some(Self::Earring),
+            6 => Some(Self::Armor),
+            7 => Some(Self::Ring),
+            8 => Some(Self::Gloves),
+            9 => Some(Self::Trousers),
+            10 => Some(Self::Boots),
+            11 => Some(Self::GoblinSword),
+            12 => Some(Self::GoblinArmor),
             _ => None,
         }
     }
@@ -68,7 +156,21 @@ impl ItemKind {
     pub(crate) fn glyph(self) -> u8 {
         match self {
             ItemKind::Potion => b'!',
-            ItemKind::Sword => b'/',
+            ItemKind::Gold => b'$',
+            ItemKind::Sword | ItemKind::GoblinSword | ItemKind::Shield => b')',
+            ItemKind::Helmet => b'^',
+            ItemKind::Earring | ItemKind::Ring => b'=',
+            ItemKind::Armor | ItemKind::GoblinArmor => b'[',
+            ItemKind::Gloves | ItemKind::Trousers | ItemKind::Boots => b']',
+        }
+    }
+
+    pub(crate) fn color(self) -> u8 {
+        match self {
+            ItemKind::Gold => 93,
+            ItemKind::Potion => 95,
+            ItemKind::GoblinSword | ItemKind::GoblinArmor => 92,
+            _ => 97,
         }
     }
 
@@ -76,6 +178,44 @@ impl ItemKind {
         match self {
             ItemKind::Potion => "healing potion",
             ItemKind::Sword => "fine sword",
+            ItemKind::Gold => "gold",
+            ItemKind::Shield => "shield",
+            ItemKind::Helmet => "helmet",
+            ItemKind::Earring => "earring",
+            ItemKind::Armor => "leather armor",
+            ItemKind::Ring => "ring",
+            ItemKind::Gloves => "gloves",
+            ItemKind::Trousers => "trousers",
+            ItemKind::Boots => "boots",
+            ItemKind::GoblinSword => "goblin sword",
+            ItemKind::GoblinArmor => "goblin armor",
+        }
+    }
+
+    pub(crate) fn is_gear(self) -> bool {
+        !self.slots().is_empty()
+    }
+
+    pub(crate) fn slots(self) -> &'static [GearSlot] {
+        match self {
+            ItemKind::Sword | ItemKind::GoblinSword => &WEAPON_SLOTS,
+            ItemKind::Shield => &LEFT_HAND_ONLY,
+            ItemKind::Helmet => &HEAD_ONLY,
+            ItemKind::Earring => &EAR_SLOTS,
+            ItemKind::Armor | ItemKind::GoblinArmor => &ARMOR_ONLY,
+            ItemKind::Ring => &RING_SLOTS,
+            ItemKind::Gloves => &GLOVES_ONLY,
+            ItemKind::Trousers => &TROUSERS_ONLY,
+            ItemKind::Boots => &BOOTS_ONLY,
+            ItemKind::Potion | ItemKind::Gold => &NO_SLOTS,
+        }
+    }
+
+    pub(crate) fn strength_bonus(self) -> i32 {
+        match self {
+            ItemKind::Sword => 2,
+            ItemKind::GoblinSword => 1,
+            _ => 0,
         }
     }
 }
@@ -103,6 +243,7 @@ pub(crate) struct Item {
     pub(crate) x: usize,
     pub(crate) y: usize,
     pub(crate) kind: ItemKind,
+    pub(crate) amount: u16,
 }
 const GRID_W: usize = 3;
 const GRID_H: usize = 3;
@@ -118,6 +259,12 @@ const TILE_ROOM: u8 = b'.';
 const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
 const TILE_STAIRS: u8 = b'>';
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ItemPrompt {
+    Equip,
+    Unequip,
+}
 
 pub struct DungeonState {
     pub(crate) tiles: Vec<u8>,
@@ -137,6 +284,9 @@ pub struct DungeonState {
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
     pub(crate) inventory: Vec<ItemKind>,
+    pub(crate) equipment: [Option<ItemKind>; SLOT_COUNT],
+    pub(crate) money: u32,
+    pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
     pub(crate) command_buf: Vec<u8>,
@@ -153,7 +303,7 @@ impl DungeonState {
         let (tiles, rooms, _stairs) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let monsters = spawn_monsters(&rooms, 1, &mut rng);
-        let items = spawn_items(&rooms, &mut rng);
+        let items = spawn_items(&rooms, 1, &mut rng);
 
         Self {
             tiles,
@@ -173,6 +323,9 @@ impl DungeonState {
             rng,
             items,
             inventory: Vec::new(),
+            equipment: [None; SLOT_COUNT],
+            money: 0,
+            item_prompt: None,
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
             command_buf: Vec::new(),
@@ -210,25 +363,24 @@ impl DungeonState {
             return false;
         };
         let item = self.items.remove(index);
-        match item.kind {
-            ItemKind::Sword => {
-                self.strength += 2;
-                self.inventory.push(ItemKind::Sword);
-                self.set_message("You wield the fine sword (+2 STR).");
-            }
-            ItemKind::Potion => {
-                if self.inventory.len() >= 8 {
-                    self.items.push(item);
-                    self.set_message("Your pack is full.");
-                    return false;
-                }
-                self.inventory.push(item.kind);
-                let mut msg = alloc::string::String::from("You pick up a ");
-                msg.push_str(item.kind.name());
-                msg.push('.');
-                self.set_message(&msg);
-            }
+        if item.kind == ItemKind::Gold {
+            let amount = item.amount.max(1) as u32;
+            self.money = self.money.saturating_add(amount);
+            let mut msg = alloc::string::String::from("You pick up ");
+            msg.push_str(&alloc::format!("{} gold.", amount));
+            self.set_message(&msg);
+            return true;
         }
+        if self.inventory.len() >= MAX_CARRY {
+            self.items.push(item);
+            self.set_message("Your pack is full.");
+            return false;
+        }
+        self.inventory.push(item.kind);
+        let mut msg = alloc::string::String::from("You pick up a ");
+        msg.push_str(item.kind.name());
+        msg.push('.');
+        self.set_message(&msg);
         true
     }
 
@@ -238,9 +390,126 @@ impl DungeonState {
             return false;
         };
         self.inventory.remove(index);
-        self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion });
+        self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0 });
         self.set_message("You drop a healing potion.");
         true
+    }
+
+    fn occupied_slots(&self) -> Vec<usize> {
+        let mut occupied = Vec::new();
+        for slot in ALL_SLOTS {
+            if self.equipment[slot.index()].is_some() {
+                occupied.push(slot.index());
+            }
+        }
+        occupied
+    }
+
+    fn carried_index_for_letter(&self, letter: u8) -> Option<usize> {
+        if !(b'a'..=b'z').contains(&letter) {
+            return None;
+        }
+        let index = (letter - b'a') as usize;
+        if index < self.inventory.len() {
+            Some(index)
+        } else {
+            None
+        }
+    }
+
+    fn slot_for_letter(&self, letter: u8) -> Option<usize> {
+        if !(b'a'..=b'z').contains(&letter) {
+            return None;
+        }
+        let index = (letter - b'a') as usize;
+        if index < self.inventory.len() {
+            return None;
+        }
+        self.occupied_slots().get(index - self.inventory.len()).copied()
+    }
+
+    fn equip_carried(&mut self, inventory_index: usize) -> bool {
+        let Some(&kind) = self.inventory.get(inventory_index) else {
+            return false;
+        };
+        let candidates = kind.slots();
+        if candidates.is_empty() {
+            self.set_message("That item cannot be equipped.");
+            return false;
+        }
+        let mut target = candidates[0];
+        for &slot in candidates {
+            if self.equipment[slot.index()].is_none() {
+                target = slot;
+                break;
+            }
+        }
+        self.inventory.remove(inventory_index);
+        let previous = self.equipment[target.index()].replace(kind);
+        if let Some(old) = previous {
+            self.strength -= old.strength_bonus();
+            self.inventory.push(old);
+        }
+        self.strength += kind.strength_bonus();
+        let mut msg = alloc::string::String::from("You equip the ");
+        msg.push_str(kind.name());
+        msg.push_str(" (");
+        msg.push_str(target.label());
+        msg.push_str(").");
+        self.set_message(&msg);
+        true
+    }
+
+    fn unequip_slot(&mut self, slot_index: usize) -> bool {
+        let Some(kind) = self.equipment.get(slot_index).copied().flatten() else {
+            return false;
+        };
+        if self.inventory.len() >= MAX_CARRY {
+            self.set_message("Your pack is full.");
+            return false;
+        }
+        self.equipment[slot_index] = None;
+        self.inventory.push(kind);
+        self.strength -= kind.strength_bonus();
+        let mut msg = alloc::string::String::from("You remove the ");
+        msg.push_str(kind.name());
+        msg.push('.');
+        self.set_message(&msg);
+        true
+    }
+
+    fn handle_item_prompt(&mut self, key: GameKey) {
+        let Some(prompt) = self.item_prompt.take() else {
+            return;
+        };
+        let before = self.messages.len();
+        self.begin_action();
+        let Some(ch) = Self::command_char(key) else {
+            self.set_message("Cancelled.");
+            return;
+        };
+        let letter = ch.to_ascii_lowercase();
+        match prompt {
+            ItemPrompt::Equip => match self.carried_index_for_letter(letter) {
+                Some(index) => {
+                    if self.equip_carried(index) {
+                        self.end_turn();
+                    }
+                }
+                None => self.set_message("No such carried item."),
+            },
+            ItemPrompt::Unequip => match self.slot_for_letter(letter) {
+                Some(slot) => {
+                    if self.unequip_slot(slot) {
+                        self.end_turn();
+                    }
+                }
+                None => self.set_message("No gear with that letter."),
+            },
+        }
+        if self.messages.len() == before {
+            self.set_message("Cancelled.");
+        }
     }
 
     fn quaff_potion(&mut self) -> bool {
@@ -263,7 +532,7 @@ impl DungeonState {
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.monsters = spawn_monsters(&rooms, self.depth, &mut rng);
-        self.items = spawn_items(&rooms, &mut rng);
+        self.items = spawn_items(&rooms, self.depth, &mut rng);
         self.px = px as usize;
         self.py = py as usize;
         self.turn = 0;
@@ -321,7 +590,8 @@ impl DungeonState {
                     let def = monster.kind.def();
                     self.draw_tile(ctx, def.glyph, def.color);
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
-                    self.draw_tile(ctx, item.kind.glyph(), 93);
+                    let color = item.kind.color();
+                    self.draw_tile(ctx, item.kind.glyph(), color);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -333,20 +603,21 @@ impl DungeonState {
         ctx.set_sgr(96);
         crate::cprint!(
             ctx.console_mut(),
-            " HP {}/{}  |  STR {}  |  XP {}  |  Depth {}  |  Turn {}  |  Potions {}\n",
+            " HP {}/{}  |  STR {}  |  XP {}  |  Depth {}  |  Turn {}  |  Gold {}  |  Potions {}\n",
             self.hit_points,
             24 + (self.depth as i32 - 1) * 4,
             self.strength,
             self.xp,
             self.depth,
             self.turn,
+            self.money,
             self.inventory.iter().filter(|k| **k == ItemKind::Potion).count()
         );
         ctx.set_sgr(90);
         ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,   Inv i   Quaff q   Drop d   Wait .\n");
-        ctx.print(" Stairs > (#down)   Save S   Load L   Options O   Quit #quit");
+        ctx.print(" Equip e   Unequip T   Stairs >   Save S   Load L   Options O   Quit #quit");
         ctx.reset_style();
-        if self.options.inventory_open {
+        if self.options.menu_open {
             ctx.print("\n=== Inventory ===\n");
             let sword = self.inventory.iter().any(|k| *k == ItemKind::Sword);
             let potions = self.inventory.iter().filter(|k| **k == ItemKind::Potion).count();
@@ -394,11 +665,77 @@ impl DungeonState {
         }
     }
 
+    fn render_inventory<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        ctx.print(" Inventory\n");
+        ctx.reset_style();
+        crate::cprint!(ctx.console_mut(), " Gold: {}\n\n", self.money);
+
+        let mut letter = b'a';
+        ctx.set_sgr(93);
+        ctx.print(" Carried:\n");
+        ctx.reset_style();
+        if self.inventory.is_empty() {
+            ctx.print("   (nothing carried)\n");
+        }
+        for &kind in &self.inventory {
+            crate::cprint!(ctx.console_mut(), "   {} - {}\n", letter as char, kind.name());
+            letter += 1;
+        }
+
+        ctx.put_char(b'\n');
+        ctx.set_sgr(93);
+        ctx.print(" Equipped:\n");
+        ctx.reset_style();
+        let occupied = self.occupied_slots();
+        if occupied.is_empty() {
+            ctx.print("   (nothing equipped)\n");
+        }
+        for slot_index in occupied {
+            if let Some(kind) = self.equipment[slot_index] {
+                let label = ALL_SLOTS
+                    .iter()
+                    .find(|slot| slot.index() == slot_index)
+                    .map(|slot| slot.label())
+                    .unwrap_or("slot");
+                crate::cprint!(
+                    ctx.console_mut(),
+                    "   {} - {}: {}\n",
+                    letter as char,
+                    label,
+                    kind.name()
+                );
+                letter += 1;
+            }
+        }
+
+        ctx.put_char(b'\n');
+        ctx.set_sgr(90);
+        match self.item_prompt {
+            Some(ItemPrompt::Equip) => ctx.print(" Equip which carried item? [a-z]  (other key cancels)\n"),
+            Some(ItemPrompt::Unequip) => ctx.print(" Unequip which equipped item? [a-z]  (other key cancels)\n"),
+            None => ctx.print(" e: equip   T: unequip   i: close\n"),
+        }
+        ctx.reset_style();
+        ctx.print(core::str::from_utf8(self.messages.last().map(Vec::as_slice).unwrap_or(b"")).unwrap_or(""));
+    }
+
     fn render_dead<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
         ctx.cls();
-        ctx.print("You are dead.\n\n");
-        crate::cprint!(ctx.console_mut(), "Final stats -> HP: {}  STR: {}\n\n", self.hit_points, self.strength);
-        ctx.print("Press SPACE to leave the game.\n");
+        // Keep the top row clear of rounded display corners.
+        ctx.put_char(b'\n');
+        ctx.print(" You are dead.\n\n");
+        crate::cprint!(
+            ctx.console_mut(),
+            " Final stats -> HP: {}  STR: {}  Gold: {}  Depth: {}\n\n",
+            self.hit_points,
+            self.strength,
+            self.money,
+            self.depth
+        );
+        ctx.print(" Press SPACE to leave the game.\n");
     }
 
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
@@ -674,9 +1011,13 @@ impl DungeonState {
     }
 
     fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
-        let visibility = self.compute_visibility();
-        self.update_explored(&visibility);
-        self.render(ctx, &visibility);
+        if self.options.inventory_open {
+            self.render_inventory(ctx);
+        } else {
+            let visibility = self.compute_visibility();
+            self.update_explored(&visibility);
+            self.render(ctx, &visibility);
+        }
     }
 
     pub fn load_persisted_options<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
@@ -719,12 +1060,24 @@ impl DungeonState {
         }
         let damage = (self.strength / 2).max(1);
         let kind = self.monsters[monster_index].kind;
+        let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
         self.monsters[monster_index].hp -= damage;
         if self.monsters[monster_index].hp <= 0 {
             self.xp += kind.def().xp;
             let mut msg = alloc::string::String::from("You slay a ");
             msg.push_str(kind.def().name);
             msg.push('.');
+            if kind == MonsterKind::Goblin && self.rng.next_u32() % 100 < 45 {
+                let drop = if self.rng.next_u32() % 2 == 0 {
+                    ItemKind::GoblinSword
+                } else {
+                    ItemKind::GoblinArmor
+                };
+                self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
+                msg.push_str(" It drops a ");
+                msg.push_str(drop.name());
+                msg.push('.');
+            }
             self.set_message(&msg);
         } else {
             let name = kind.def().name;
@@ -879,6 +1232,8 @@ impl GameState for DungeonState {
                         self.replace_message("Quit cancelled.");
                     }
                 }
+            } else if self.item_prompt.is_some() {
+                self.handle_item_prompt(key);
             } else if !self.command_buf.is_empty() || matches!(key, GameKey::Char(b'#')) {
                 self.handle_command_key(key);
             } else if matches!(key, GameKey::Quit) {
@@ -891,7 +1246,10 @@ impl GameState for DungeonState {
             } else {
                 let before = self.messages.len();
                 self.begin_action();
-                if !matches!(key, GameKey::Char(b'i')) {
+                if !matches!(
+                    key,
+                    GameKey::Char(b'i') | GameKey::Char(b'e') | GameKey::Char(b'T')
+                ) {
                     self.options.inventory_open = false;
                 }
                 let mut reloaded = false;
@@ -926,6 +1284,19 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'i') => {
                         self.options.inventory_open = !self.options.inventory_open;
+                        if !self.options.inventory_open {
+                            self.item_prompt = None;
+                        }
+                    }
+                    GameKey::Char(b'e') => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Equip);
+                        self.replace_message("Equip which carried item? [a-z]");
+                    }
+                    GameKey::Char(b'T') => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Unequip);
+                        self.replace_message("Unequip which equipped item? [a-z]");
                     }
                     GameKey::Char(b'q') => {
                         if self.quaff_potion() {
@@ -1219,25 +1590,53 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Mo
     monsters
 }
 
-fn spawn_items<R: RngCore>(rooms: &[Room], rng: &mut R) -> Vec<Item> {
+fn place_item<R: RngCore>(items: &mut Vec<Item>, room: &Room, rng: &mut R, kind: ItemKind, amount: u16) -> bool {
+    for _ in 0..8 {
+        let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
+        let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+        if !items.iter().any(|i| i.x == x && i.y == y) {
+            items.push(Item { x, y, kind, amount });
+            return true;
+        }
+    }
+    false
+}
+
+const GEAR_LOOT: [ItemKind; 9] = [
+    ItemKind::Sword,
+    ItemKind::Shield,
+    ItemKind::Helmet,
+    ItemKind::Earring,
+    ItemKind::Armor,
+    ItemKind::Ring,
+    ItemKind::Gloves,
+    ItemKind::Trousers,
+    ItemKind::Boots,
+];
+
+fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item> {
     let mut items = Vec::new();
     for (index, room) in rooms.iter().enumerate() {
         if index == 0 {
             continue;
         }
+        if rng.next_u32() % 100 < 35 {
+            place_item(&mut items, room, rng, ItemKind::Potion, 0);
+        }
+        if rng.next_u32() % 100 < 40 {
+            let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
+            place_item(&mut items, room, rng, ItemKind::Gold, amount);
+        }
         if rng.next_u32() % 100 < 45 {
-            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
-            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-            items.push(Item { x, y, kind: ItemKind::Potion });
+            let kind = GEAR_LOOT[(rng.next_u32() as usize) % GEAR_LOOT.len()];
+            place_item(&mut items, room, rng, kind, 0);
         }
     }
-    if rooms.len() > 2 && rng.next_u32() % 100 < 70 {
+    if rooms.len() > 1 {
+        // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
-        let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
-        let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-        if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind: ItemKind::Sword });
-        }
+        let kind = GEAR_LOOT[(rng.next_u32() as usize) % GEAR_LOOT.len()];
+        place_item(&mut items, room, rng, kind, 0);
     }
     items
 }
@@ -1667,15 +2066,55 @@ mod tests {
     }
 
     #[test]
-    fn picked_up_sword_is_wielded_and_listed_in_inventory() {
+    fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Sword });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Sword, amount: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
-        assert_eq!(state.strength, strength + 2);
+        assert_eq!(state.strength, strength);
         assert!(state.inventory.contains(&ItemKind::Sword));
         assert!(state.items.is_empty());
+        let index = state.inventory.iter().position(|k| *k == ItemKind::Sword).unwrap();
+        assert!(state.equip_carried(index));
+        assert_eq!(state.strength, strength + 2);
+        assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(ItemKind::Sword));
+        assert!(state.inventory.is_empty());
+        assert!(state.unequip_slot(GearSlot::RightHand.index()));
+        assert_eq!(state.strength, strength);
+        assert!(state.inventory.contains(&ItemKind::Sword));
+    }
+
+    #[test]
+    fn gold_is_picked_up_into_money_not_inventory() {
+        let mut state = DungeonState::new_with_seed(12);
+        state.items.clear();
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17 });
+        state.inventory.clear();
+        state.money = 3;
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.money, 20);
+        assert!(state.inventory.is_empty());
+    }
+
+    #[test]
+    fn levels_contain_gold_and_gear_for_every_slot() {
+        let mut seen = alloc::collections::BTreeSet::new();
+        for seed in 0..80u64 {
+            let state = DungeonState::new_with_seed(seed);
+            for item in &state.items {
+                seen.insert(item.kind as u8);
+            }
+        }
+        assert!(seen.contains(&(ItemKind::Gold as u8)));
+        for kind in GEAR_LOOT {
+            assert!(seen.contains(&(kind as u8)), "missing loot for {:?}", kind);
+        }
+        for kind in GEAR_LOOT {
+            assert!(kind.is_gear());
+            assert!(!kind.slots().is_empty());
+        }
+        assert_eq!(GEAR_LOOT.len(), 9);
     }
 
     #[test]

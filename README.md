@@ -27,9 +27,10 @@ the device tree and isolates board-specific addresses behind drivers.
   W^X kernel mappings, non-executable data/heap, and guard pages around the
   kernel stack. Device DMA uses the low identity map.
 - **Game:** seeded procedural dungeons, field-of-view and explored tiles,
-  turn-based monster AI, multiple monster kinds, items, healing potions,
-  equipment, stairs and deeper levels, options, and a versioned checksummed
-  save codec.
+  turn-based monster AI, multiple monster kinds, items, gold, healing
+  potions, loot for head/ear/ring/hand/armor/glove/trouser/boot slots,
+  turn-based equipment swapping, goblin weapon/armor drops, stairs and
+  deeper levels, options, and a versioned checksummed save codec.
 - **Storage:** a VirtIO block driver with two alternating raw save slots,
   sequence numbers, and checksums. No filesystem is required.
 - **Tests:** host unit tests for game rules and save encoding, plus a headless
@@ -113,8 +114,11 @@ features implemented by the game:
 
 - `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
   diagonals). Walk into a monster to attack it.
-- `,`: pick up the item under the player.
-- `i`: show inventory (press `i` again or any other command to close it).
+- `,`: pick up the item or gold under the player.
+- `i`: show the inventory/equipment screen (press `i` again or any other
+  command to close it).
+- `e`, then an item letter: equip carried gear.
+- `T`, then an equipment letter: unequip gear.
 - `q`: quaff a healing potion.
 - `d`: drop a healing potion.
 - `.`: wait one turn.

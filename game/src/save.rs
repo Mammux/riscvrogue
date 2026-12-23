@@ -5,12 +5,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    DisplayOptions, DungeonState, FontChoice, Item, ItemKind, Keymap, Monster, MonsterKind, H, W,
+    DisplayOptions, DungeonState, FontChoice, Item, ItemKind, Keymap, Monster, MonsterKind, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -46,6 +46,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_i32(&mut payload, state.hit_points);
     push_i32(&mut payload, state.strength);
     push_i32(&mut payload, state.xp);
+    push_u32(&mut payload, state.money);
     push_u64(&mut payload, state.rng.state());
     push_u16(&mut payload, state.tiles.len() as u16);
     payload.extend_from_slice(&state.tiles);
@@ -63,9 +64,22 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.kind as u8);
         payload.push(item.x as u8);
         payload.push(item.y as u8);
+        push_u16(&mut payload, item.amount);
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     payload.extend(state.inventory.iter().map(|kind| *kind as u8));
+    for slot in 0..SLOT_COUNT {
+        match state.equipment[slot] {
+            Some(kind) => {
+                payload.push(1);
+                payload.push(kind as u8);
+            }
+            None => {
+                payload.push(0);
+                payload.push(0);
+            }
+        }
+    }
     let start = state.message_shown.min(state.messages.len());
     let visible = &state.messages[start..];
     push_u16(&mut payload, visible.len().min(u16::MAX as usize) as u16);
@@ -151,6 +165,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let hit_points = r.i32()?;
     let strength = r.i32()?;
     let xp = r.i32()?;
+    let money = r.u32()?;
     let rng = GameRng::from_state(r.u64()?);
 
     let tile_len = r.u16()? as usize;
@@ -192,16 +207,25 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         if x >= W || y >= H {
             return None;
         }
-        items.push(Item { x, y, kind });
+        let amount = r.u16()?;
+        items.push(Item { x, y, kind, amount });
     }
 
     let inv_len = r.u16()? as usize;
-    if inv_len > 8 {
+    if inv_len > MAX_CARRY {
         return None;
     }
     let mut inventory = Vec::with_capacity(inv_len);
     for _ in 0..inv_len {
         inventory.push(ItemKind::from_u8(r.u8()?)?);
+    }
+    let mut equipment = [None; SLOT_COUNT];
+    for slot in &mut equipment {
+        let present = r.u8()?;
+        let kind = r.u8()?;
+        if present != 0 {
+            *slot = Some(ItemKind::from_u8(kind)?);
+        }
     }
     let message_count = r.u16()? as usize;
     if message_count > 64 {
@@ -234,6 +258,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         rng,
         items,
         inventory,
+        equipment,
+        money,
+        item_prompt: None,
         messages,
         message_shown: 0,
         command_buf: Vec::new(),
@@ -310,6 +337,9 @@ mod tests {
         state.px = 5;
         state.py = 6;
         state.inventory.push(ItemKind::Potion);
+        state.money = 42;
+        state.equipment[4] = Some(ItemKind::Helmet);
+        state.equipment[5] = Some(ItemKind::GoblinArmor);
         state.rng.next_u64();
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
@@ -322,6 +352,8 @@ mod tests {
         assert_eq!(loaded.tiles, state.tiles);
         assert_eq!(loaded.monsters.len(), state.monsters.len());
         assert_eq!(loaded.inventory, state.inventory);
+        assert_eq!(loaded.money, 42);
+        assert_eq!(loaded.equipment, state.equipment);
         assert_eq!(encode(&loaded), bytes);
     }
 
