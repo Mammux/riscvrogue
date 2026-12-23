@@ -938,6 +938,8 @@ impl DungeonState {
         ctx.set_sgr(90);
         ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,   Inv i   Quaff q   Drop d   Wait .\n");
         ctx.print(" Equip e   Unequip T   Stairs >   Save S   Load L   Options O   Quit #quit");
+        ctx.set_sgr(90);
+        ctx.print("\n Shift+arrows run until a junction, door, or visible monster");
         ctx.reset_style();
 
     }
@@ -1358,6 +1360,82 @@ impl DungeonState {
         self.hit_points = (self.hit_points - amount).max(0);
     }
 
+    fn monster_in_sight(&self) -> bool {
+        let px = self.px as i32;
+        let py = self.py as i32;
+        for monster in &self.monsters {
+            if !monster.is_alive() {
+                continue;
+            }
+            let mx = monster.x as i32;
+            let my = monster.y as i32;
+            if (mx - px).abs().max((my - py).abs()) <= LOS_RADIUS
+                && self.has_line_of_sight(px, py, mx, my)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn autorun(&mut self, mut dx: i32, mut dy: i32) {
+        // Dungeon tunnels are carved orthogonally. Following cardinal exits
+        // keeps a run going around corners and through T-junctions without
+        // treating a diagonally adjacent side tunnel as a fork.
+        const DIRECTIONS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let start = (self.px, self.py);
+        for _ in 0..256 {
+            let nx = self.px as i32 + dx;
+            let ny = self.py as i32 + dy;
+            if !self.is_walkable(nx, ny)
+                || self.find_monster_at(nx as usize, ny as usize).is_some()
+            {
+                break;
+            }
+            self.px = nx as usize;
+            self.py = ny as usize;
+            self.end_turn();
+            if self.is_dead() {
+                break;
+            }
+            // A door interrupts a run by entering it.
+            if self.tile(self.px, self.py) == TILE_DOOR {
+                break;
+            }
+            // Do not keep running blind once a monster is in view.
+            if self.monster_in_sight() {
+                break;
+            }
+            if (self.px, self.py) == start {
+                break;
+            }
+
+            let reverse = (-dx, -dy);
+            let mut onward = None;
+            let mut choices = 0;
+            for (ddx, ddy) in DIRECTIONS {
+                if (ddx, ddy) == reverse {
+                    continue;
+                }
+                let tx = self.px as i32 + ddx;
+                let ty = self.py as i32 + ddy;
+                if self.is_walkable(tx, ty) {
+                    choices += 1;
+                    onward = Some((ddx, ddy));
+                }
+            }
+            if choices != 1 {
+                break;
+            }
+            let (ndx, ndy) = onward.unwrap();
+            dx = ndx;
+            dy = ndy;
+        }
+    }
+
     fn attack_monster(&mut self, monster_index: usize) {
         if monster_index >= self.monsters.len() {
             return;
@@ -1591,6 +1669,9 @@ impl GameState for DungeonState {
                                 self.end_turn();
                             }
                         }
+                    }
+                    GameKey::Run { dx, dy } => {
+                        self.autorun(dx, dy);
                     }
                     GameKey::Char(b',') => {
                         if self.pick_item_at_player() {
@@ -2613,6 +2694,67 @@ mod tests {
         state.depth = u32::MAX;
         let hud = state.format_hud();
         assert!(hud.len() <= 79, "extreme HUD overflowed: {hud}");
+    }
+
+    #[test]
+    fn autorun_follows_corridors_and_stops_at_intersections_and_doors() {
+        let mut state = DungeonState::new_with_seed(41);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 5;
+        for x in 5..=10 {
+            state.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (10, 5));
+        assert_eq!(state.turn, 5);
+
+        // An open side branch stops the run at the junction.
+        let mut state = DungeonState::new_with_seed(41);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 5;
+        for x in 5..=10 {
+            state.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        state.tiles[4 * W + 8] = TILE_CORRIDOR;
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (8, 5));
+
+        // A corner redirects a run instead of ending it.
+        let mut state = DungeonState::new_with_seed(41);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 5;
+        for x in 5..=8 {
+            state.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        for y in 6..=8 {
+            state.tiles[y * W + 8] = TILE_CORRIDOR;
+        }
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (8, 8));
+
+        // Entering a door ends the run on the door square.
+        let mut state = DungeonState::new_with_seed(41);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 5;
+        for x in 5..=9 {
+            state.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        state.tiles[5 * W + 6] = TILE_DOOR;
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (6, 5));
+        assert_eq!(state.turn, 1);
     }
 
 }

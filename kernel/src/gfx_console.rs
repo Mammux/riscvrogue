@@ -709,11 +709,12 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         14 => 0x08, // Backspace, used while editing extended commands.
         57 => b' ',
 
-        // Arrow keys (Linux evdev KEY_LEFT/UP/RIGHT/DOWN).
-        105 => b'h',
-        103 => b'k',
-        106 => b'l',
-        108 => b'j',
+        // Arrow keys (Linux evdev KEY_LEFT/UP/RIGHT/DOWN). Shift+arrow is
+        // passed as a distinct control byte for the autorun command.
+        105 => if shift { 0x11 } else { b'h' },
+        103 => if shift { 0x13 } else { b'k' },
+        106 => if shift { 0x12 } else { b'l' },
+        108 => if shift { 0x14 } else { b'j' },
 
         // Numpad digits with NumLock on (KEY_KP1..KEY_KP9).
         79 => b'1',
@@ -736,7 +737,12 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
     // The game's byte-oriented console supports ASCII plus backspace;
     // ignore symbols outside that range (e.g. the currency sign on the
     // Norwegian number row).
-    if !(key == 0x08 || key == 0x1b || key == b'\n' || (0x20..=0x7e).contains(&key)) {
+    if !(key == 0x08
+        || key == 0x1b
+        || key == b'\n'
+        || (0x11..=0x14).contains(&key)
+        || (0x20..=0x7e).contains(&key))
+    {
         return None;
     }
     Some(key)

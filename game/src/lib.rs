@@ -76,7 +76,7 @@ impl GameState for DemoState {
                 }
                 TickResult::Continue
             }
-            GameKey::Options | GameKey::Char(_) => TickResult::Continue,
+            GameKey::Run { .. } | GameKey::Options | GameKey::Char(_) => TickResult::Continue,
             GameKey::Unknown => TickResult::Continue,
         }
     }
