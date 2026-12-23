@@ -10,7 +10,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 4;
+const VERSION: u16 = 5;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -47,6 +47,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_i32(&mut payload, state.strength);
     push_i32(&mut payload, state.xp);
     push_u32(&mut payload, state.money);
+    push_u16(&mut payload, state.potions);
     push_u64(&mut payload, state.rng.state());
     push_u16(&mut payload, state.tiles.len() as u16);
     payload.extend_from_slice(&state.tiles);
@@ -167,6 +168,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let strength = r.i32()?;
     let xp = r.i32()?;
     let money = r.u32()?;
+    let potions = r.u16()?;
     let rng = GameRng::from_state(r.u64()?);
 
     let tile_len = r.u16()? as usize;
@@ -260,6 +262,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         rng,
         items,
         inventory,
+        potions,
         equipment,
         money,
         item_prompt: None,
@@ -338,7 +341,7 @@ mod tests {
         state.hit_points = 13;
         state.px = 5;
         state.py = 6;
-        state.inventory.push(ItemKind::Potion);
+        state.potions = 3;
         state.money = 42;
         state.equipment[4] = Some(ItemKind::IronHelmet);
         state.equipment[5] = Some(ItemKind::GoblinArmor);
@@ -354,6 +357,7 @@ mod tests {
         assert_eq!(loaded.tiles, state.tiles);
         assert_eq!(loaded.monsters.len(), state.monsters.len());
         assert_eq!(loaded.inventory, state.inventory);
+        assert_eq!(loaded.potions, 3);
         assert_eq!(loaded.money, 42);
         assert_eq!(loaded.equipment, state.equipment);
         assert_eq!(encode(&loaded), bytes);

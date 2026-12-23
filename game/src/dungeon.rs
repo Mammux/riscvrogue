@@ -503,6 +503,7 @@ const TILE_STAIRS: u8 = b'>';
 pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
+    Drop,
 }
 
 pub struct DungeonState {
@@ -523,6 +524,7 @@ pub struct DungeonState {
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
     pub(crate) inventory: Vec<ItemKind>,
+    pub(crate) potions: u16,
     pub(crate) equipment: [Option<ItemKind>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
@@ -562,6 +564,7 @@ impl DungeonState {
             rng,
             items,
             inventory: Vec::new(),
+            potions: 0,
             equipment: [None; SLOT_COUNT],
             money: 0,
             item_prompt: None,
@@ -610,7 +613,17 @@ impl DungeonState {
             self.set_message(&msg);
             return true;
         }
-        if self.inventory.len() >= MAX_CARRY {
+        if item.kind == ItemKind::Potion {
+            if self.potions == 0 && self.carried_len() >= MAX_CARRY {
+                self.items.push(item);
+                self.set_message("Your pack is full.");
+                return false;
+            }
+            self.potions = self.potions.saturating_add(1);
+            self.set_message("You pick up a healing potion.");
+            return true;
+        }
+        if self.carried_len() >= MAX_CARRY {
             self.items.push(item);
             self.set_message("Your pack is full.");
             return false;
@@ -656,12 +669,28 @@ impl DungeonState {
         self.set_message(&msg);
     }
 
-    fn drop_item(&mut self) -> bool {
-        let Some(index) = self.inventory.iter().position(|k| *k == ItemKind::Potion) else {
-            self.set_message("You have nothing to drop.");
+    fn carried_len(&self) -> usize {
+        self.inventory.len() + usize::from(self.potions > 0)
+    }
+
+    fn drop_inventory_index(&mut self, index: usize) -> bool {
+        if index >= self.inventory.len() {
             return false;
-        };
-        self.inventory.remove(index);
+        }
+        let kind = self.inventory.remove(index);
+        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0 });
+        let mut msg = alloc::string::String::from("You drop the ");
+        msg.push_str(kind.name());
+        msg.push('.');
+        self.set_message(&msg);
+        true
+    }
+
+    fn drop_one_potion(&mut self) -> bool {
+        if self.potions == 0 {
+            return false;
+        }
+        self.potions -= 1;
         self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0 });
         self.set_message("You drop a healing potion.");
         true
@@ -694,10 +723,10 @@ impl DungeonState {
             return None;
         }
         let index = (letter - b'a') as usize;
-        if index < self.inventory.len() {
+        if index < self.carried_len() {
             return None;
         }
-        self.occupied_slots().get(index - self.inventory.len()).copied()
+        self.occupied_slots().get(index - self.carried_len()).copied()
     }
 
     fn equip_carried(&mut self, inventory_index: usize) -> bool {
@@ -736,7 +765,7 @@ impl DungeonState {
         let Some(kind) = self.equipment.get(slot_index).copied().flatten() else {
             return false;
         };
-        if self.inventory.len() >= MAX_CARRY {
+        if self.carried_len() >= MAX_CARRY {
             self.set_message("Your pack is full.");
             return false;
         }
@@ -778,6 +807,25 @@ impl DungeonState {
                 }
                 None => self.set_message("No gear with that letter."),
             },
+            ItemPrompt::Drop => {
+                let index = (letter.wrapping_sub(b'a')) as usize;
+                let dropped = if (b'a'..=b'z').contains(&letter) {
+                    if index < self.inventory.len() {
+                        self.drop_inventory_index(index)
+                    } else if index == self.inventory.len() && self.potions > 0 {
+                        self.drop_one_potion()
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if dropped {
+                    self.end_turn();
+                } else {
+                    self.set_message("No carried item with that letter.");
+                }
+            }
         }
         if self.messages.len() == before {
             self.set_message("Cancelled.");
@@ -785,11 +833,11 @@ impl DungeonState {
     }
 
     fn quaff_potion(&mut self) -> bool {
-        let Some(index) = self.inventory.iter().position(|k| *k == ItemKind::Potion) else {
+        if self.potions == 0 {
             self.set_message("You have no potions.");
             return false;
-        };
-        self.inventory.remove(index);
+        }
+        self.potions -= 1;
         self.hit_points = (self.hit_points + 8).min(24 + (self.depth as i32 - 1) * 4);
         self.set_message("You feel better.");
         true
@@ -833,12 +881,7 @@ impl DungeonState {
         let depth = compact_count(self.depth as u64);
         let turn = compact_count(self.turn);
         let gold = compact_count(self.money as u64);
-        let potions = compact_count(
-            self.inventory
-                .iter()
-                .filter(|k| **k == ItemKind::Potion)
-                .count() as u64,
-        );
+        let potions = compact_count(self.potions as u64);
 
         // Use the roomy layout when it fits the 80-column frame; otherwise
         // progressively shorten labels and separators. All numbers use the
@@ -974,6 +1017,18 @@ impl DungeonState {
                 row += 1;
                 letter += 1;
             }
+            if self.potions > 0 {
+                let text = alloc::format!(
+                    "{} - {} healing potion{}",
+                    letter as char,
+                    self.potions,
+                    if self.potions == 1 { "" } else { "s" }
+                );
+                ctx.goto(row, COL);
+                ctx.print(&text);
+                row += 1;
+                letter += 1;
+            }
             line(ctx, row, 93, "Equipped:");
             row += 1;
             let occupied = self.occupied_slots();
@@ -1003,6 +1058,7 @@ impl DungeonState {
                     match prompt {
                         ItemPrompt::Equip => "Equip which item? [a-z]",
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
+                        ItemPrompt::Drop => "Drop which item? [a-z]",
                     },
                 );
                 row += 1;
@@ -1712,9 +1768,9 @@ impl GameState for DungeonState {
                         }
                     }
                     GameKey::Char(b'd') => {
-                        if self.drop_item() {
-                            self.end_turn();
-                        }
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Drop);
+                        self.replace_message("Drop which carried item? [a-z]");
                     }
                     GameKey::Char(b'.') => {
                         self.set_message("You wait.");
@@ -2517,12 +2573,12 @@ mod tests {
         let mut state = DungeonState::new_with_seed(3);
         state.hit_points = 11;
         state.strength = 14;
-        state.inventory.push(ItemKind::Potion);
+        state.potions = 2;
         state.descend();
         assert_eq!(state.depth, 2);
         assert_eq!(state.hit_points, 11);
         assert_eq!(state.strength, 14);
-        assert_eq!(state.inventory, vec![ItemKind::Potion]);
+        assert_eq!(state.potions, 2);
     }
     #[test]
     fn long_message_batches_page_with_more() {
@@ -2807,6 +2863,37 @@ mod tests {
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (13, 6));
         assert!(state.explored[6 * W + 9]);
+    }
+
+    #[test]
+    fn potions_stack_in_one_slot_and_carried_gear_can_be_dropped() {
+        let mut state = DungeonState::new_with_seed(51);
+        state.items.clear();
+        state.inventory.clear();
+        state.potions = 0;
+        for _ in 0..3 {
+            state.items.push(Item {
+                x: state.px,
+                y: state.py,
+                kind: ItemKind::Potion,
+                amount: 0,
+            });
+            assert!(state.pick_item_at_player());
+        }
+        assert_eq!(state.potions, 3);
+        assert!(state.inventory.is_empty());
+        assert_eq!(state.carried_len(), 1);
+
+        state.inventory.push(ItemKind::SteelLongsword);
+        assert!(state.drop_inventory_index(0));
+        assert!(state.inventory.is_empty());
+        assert!(state
+            .items
+            .iter()
+            .any(|i| i.kind == ItemKind::SteelLongsword && i.x == state.px && i.y == state.py));
+
+        assert!(state.drop_one_potion());
+        assert_eq!(state.potions, 2);
     }
 
 }

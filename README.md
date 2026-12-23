@@ -127,7 +127,8 @@ features implemented by the game:
 - `e`, then an item letter: equip carried gear.
 - `T`, then an equipment letter: unequip gear.
 - `q`: quaff a healing potion.
-- `d`: drop a healing potion.
+- `d`, then an item letter: drop carried gear or one potion from the stack.
+  Potions stack in a single inventory slot.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
