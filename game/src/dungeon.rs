@@ -513,6 +513,11 @@ pub struct DungeonState {
     pub(crate) py: usize,
     pub(crate) hit_points: i32,
     pub(crate) strength: i32,
+    pub(crate) dexterity: i32,
+    pub(crate) constitution: i32,
+    pub(crate) intelligence: i32,
+    pub(crate) wisdom: i32,
+    pub(crate) charisma: i32,
     pub(crate) xp: i32,
     pub(crate) monsters: Vec<Monster>,
     pub(crate) options: DisplayOptions,
@@ -528,6 +533,7 @@ pub struct DungeonState {
     pub(crate) equipment: [Option<ItemKind>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
+    pub(crate) pickup_edit: Option<Vec<u8>>,
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
     pub(crate) command_buf: Vec<u8>,
@@ -553,6 +559,11 @@ impl DungeonState {
             py: py as usize,
             hit_points: 24,
             strength: 10,
+            dexterity: 10,
+            constitution: 10,
+            intelligence: 10,
+            wisdom: 10,
+            charisma: 10,
             xp: 0,
             monsters,
             options: DisplayOptions::default(),
@@ -568,6 +579,7 @@ impl DungeonState {
             equipment: [None; SLOT_COUNT],
             money: 0,
             item_prompt: None,
+            pickup_edit: None,
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
             command_buf: Vec::new(),
@@ -604,6 +616,33 @@ impl DungeonState {
         let Some(index) = self.items.iter().position(|i| i.x == self.px && i.y == self.py) else {
             return false;
         };
+        self.pick_item_at(index)
+    }
+
+    fn auto_pickup_at_player(&mut self) -> bool {
+        let setting = self.options.autopickup;
+        if setting == AutoPickup::Off {
+            return false;
+        }
+        let mut picked = false;
+        loop {
+            let Some(index) = self.items.iter().position(|i| {
+                i.x == self.px && i.y == self.py && setting.matches(i.kind.glyph())
+            }) else {
+                break;
+            };
+            if !self.pick_item_at(index) {
+                break;
+            }
+            picked = true;
+        }
+        picked
+    }
+
+    fn pick_item_at(&mut self, index: usize) -> bool {
+        if index >= self.items.len() {
+            return false;
+        }
         let item = self.items.remove(index);
         if item.kind == ItemKind::Gold {
             let amount = item.amount.max(1) as u32;
@@ -838,7 +877,8 @@ impl DungeonState {
             return false;
         }
         self.potions -= 1;
-        self.hit_points = (self.hit_points + 8).min(24 + (self.depth as i32 - 1) * 4);
+        let heal = 8 + (self.wisdom.max(0) / 2);
+        self.hit_points = (self.hit_points + heal).min(self.max_hp());
         self.set_message("You feel better.");
         true
     }
@@ -873,52 +913,56 @@ impl DungeonState {
         )
     }
 
+    fn max_hp(&self) -> i32 {
+        (4 + self.constitution.max(0) * 2 + (self.depth as i32 - 1) * 4).max(1)
+    }
+
     fn format_hud(&self) -> alloc::string::String {
         let hp = compact_count(self.hit_points.max(0) as u64);
-        let max_hp = compact_count((24 + (self.depth as i32 - 1) * 4).max(0) as u64);
+        let max_hp = compact_count(self.max_hp() as u64);
         let strength = compact_count(self.strength.max(0) as u64);
+        let dex = compact_count(self.dexterity.max(0) as u64);
+        let con = compact_count(self.constitution.max(0) as u64);
+        let int = compact_count(self.intelligence.max(0) as u64);
+        let wis = compact_count(self.wisdom.max(0) as u64);
+        let cha = compact_count(self.charisma.max(0) as u64);
         let xp = compact_count(self.xp.max(0) as u64);
         let depth = compact_count(self.depth as u64);
         let turn = compact_count(self.turn);
         let gold = compact_count(self.money as u64);
         let potions = compact_count(self.potions as u64);
 
-        // Use the roomy layout when it fits the 80-column frame; otherwise
-        // progressively shorten labels and separators. All numbers use the
-        // same compact units (1k, 1M, 1B, ...).
-        let full = alloc::format!(
-            " HP {}/{}  |  STR {}  |  XP {}  |  Depth {}  |  Turn {}  |  Gold {}  |  Potions {}",
+        // Keep all six D&D attributes on the status line. Tighter layouts are
+        // selected as values grow, so the line never wraps past 80 columns.
+        let roomy = alloc::format!(
+            " HP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | XP {} | D{} | T{} | ${} | P{}",
             hp,
             max_hp,
             strength,
+            dex,
+            con,
+            int,
+            wis,
+            cha,
             xp,
             depth,
             turn,
             gold,
             potions
         );
-        if full.len() <= 79 {
-            return full;
-        }
-        let medium = alloc::format!(
-            " HP {}/{} | STR {} | XP {} | Depth {} | Turn {} | Gold {} | Potions {}",
-            hp,
-            max_hp,
-            strength,
-            xp,
-            depth,
-            turn,
-            gold,
-            potions
-        );
-        if medium.len() <= 79 {
-            return medium;
+        if roomy.len() <= 79 {
+            return roomy;
         }
         alloc::format!(
-            " HP {}/{} STR {} XP {} D{} T{} ${} P{}",
+            " HP {}/{} S{} D{} C{} I{} W{} Ch{} XP{} L{} T{} ${} P{}",
             hp,
             max_hp,
             strength,
+            dex,
+            con,
+            int,
+            wis,
+            cha,
             xp,
             depth,
             turn,
@@ -978,13 +1022,7 @@ impl DungeonState {
         let hud = self.format_hud();
         ctx.print(&hud);
         ctx.put_char(b'\n');
-        ctx.set_sgr(90);
-        ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,   Inv i   Quaff q   Drop d   Wait .\n");
-        ctx.print(" Equip e   Unequip T   Stairs >   Save S   Load L   Options O   Quit #quit");
-        ctx.set_sgr(90);
-        ctx.print("\n Shift+arrows run until a junction, door, or visible monster");
         ctx.reset_style();
-
     }
 
     fn render_side_panel<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
@@ -996,6 +1034,30 @@ impl DungeonState {
             ctx.print(text);
             ctx.reset_style();
         };
+
+        if self.options.help_open {
+            line(ctx, row, 96, "HELP");
+            row += 1;
+            for text in [
+                "Move: hjkl/yubn/arrows/1-9",
+                "Run: Shift+arrows",
+                "Get: ,    Look: :",
+                "Inventory: i",
+                "Equip: e then letter",
+                "Unequip: T then letter",
+                "Drop: d then letter",
+                "Quaff: q   Wait: .",
+                "Stairs: > or #down Enter",
+                "Save: S   Load: L",
+                "Options: O   Help: ?",
+                "Quit: #quit Enter",
+                "Close overlays: Esc",
+            ] {
+                line(ctx, row, 97, text);
+                row += 1;
+            }
+            return;
+        }
 
         if self.options.inventory_open {
             line(ctx, row, 96, "INVENTORY");
@@ -1080,6 +1142,15 @@ impl DungeonState {
             row += 1;
             let keymap = alloc::format!("K Keymap: {}", self.options.keymap.label());
             line(ctx, row, 97, &keymap);
+            row += 1;
+            let pickup = match &self.pickup_edit {
+                Some(buf) => alloc::format!(
+                    "A Pickup: {}_",
+                    core::str::from_utf8(buf).unwrap_or("")
+                ),
+                None => alloc::format!("A Pickup: {}", self.options.autopickup.display()),
+            };
+            line(ctx, row, 97, &pickup);
             row += 1;
             line(ctx, row, 90, "O Close options");
         }
@@ -1304,6 +1375,34 @@ impl DungeonState {
         }
     }
 
+    fn handle_pickup_edit<C: Console + ?Sized>(&mut self, key: GameKey, ctx: &mut BTerm<'_, C>) {
+        let mut buf = self.pickup_edit.take().unwrap_or_default();
+        let Some(ch) = Self::command_char(key) else {
+            self.replace_message("Cancelled.");
+            return;
+        };
+        if ch == b'\n' || ch == b'\r' {
+            let setting = AutoPickup::from_text(&buf);
+            self.options.autopickup = setting;
+            let bytes = crate::save::encode_options(&self.options);
+            let _ = ctx.console_mut().save_options(&bytes);
+            let mut msg = alloc::string::String::from("Auto-pickup: ");
+            msg.push_str(&setting.display());
+            self.replace_message(&msg);
+            return;
+        }
+        if ch == 0x08 {
+            buf.pop();
+        } else if ch.is_ascii_graphic() && buf.len() < AUTOPICKUP_MAX {
+            buf.push(ch);
+        }
+        let mut prompt = b"Auto-pickup: ".to_vec();
+        prompt.extend_from_slice(&buf);
+        let text = core::str::from_utf8(&prompt).unwrap_or("Auto-pickup:");
+        self.replace_message(text);
+        self.pickup_edit = Some(buf);
+    }
+
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
         const COMMANDS: [&[u8]; 3] = [b"#quit", b"#down", b"#descend"];
@@ -1377,7 +1476,7 @@ impl DungeonState {
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
         self.render(ctx, &visibility);
-        if self.options.inventory_open || self.options.menu_open {
+        if self.options.inventory_open || self.options.menu_open || self.options.help_open {
             self.render_side_panel(ctx);
         }
     }
@@ -1453,6 +1552,7 @@ impl DungeonState {
             }
             self.px = nx as usize;
             self.py = ny as usize;
+            let _ = self.auto_pickup_at_player();
 
             // Reveal what the character passes through during the run, not
             // just the final square when the run finishes.
@@ -1467,14 +1567,19 @@ impl DungeonState {
             }
 
             let tile = self.tile(self.px, self.py);
+            // Entering a door always ends the run so the player can choose
+            // whether to go through it.
+            if tile == TILE_DOOR {
+                break;
+            }
             // In a room a run goes straight in the chosen direction until a
             // wall, door, or tunnel opening. Other room exits do not stop it.
             if tile == TILE_ROOM || tile == TILE_STAIRS {
                 continue;
             }
 
-            // Tunnel/door behaviour: doors do not end the run; follow a
-            // single continuing cardinal exit and stop at junctions.
+            // Tunnel behaviour: follow a single continuing cardinal exit and
+            // stop as soon as there is more than one onward choice.
             if self.monster_in_sight() {
                 break;
             }
@@ -1510,11 +1615,13 @@ impl DungeonState {
         let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
         self.monsters[monster_index].hp -= damage;
         if self.monsters[monster_index].hp <= 0 {
-            self.xp += kind.def().xp;
+            self.xp += (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
             let mut msg = alloc::string::String::from("You slay a ");
             msg.push_str(kind.def().name);
             msg.push('.');
-            if kind == MonsterKind::Goblin && self.rng.next_u32() % 100 < 45 {
+            if kind == MonsterKind::Goblin
+                && (self.rng.next_u32() % 100) < (45 + self.charisma.max(0) / 2).min(70) as u32
+            {
                 let drop = if self.rng.next_u32() % 2 == 0 {
                     ItemKind::GoblinSword
                 } else {
@@ -1525,7 +1632,7 @@ impl DungeonState {
                 msg.push_str(drop.name());
                 msg.push('.');
             }
-            let drop_chance = (8 + self.depth * 2).min(35);
+            let drop_chance = (8 + self.depth * 2 + (self.charisma.max(0) / 2) as u32).min(50);
             if self.rng.next_u32() % 100 < drop_chance {
                 let drop = random_gear_loot(self.depth, &mut self.rng);
                 self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
@@ -1553,12 +1660,20 @@ impl DungeonState {
         let dx = px - mx;
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
-            self.apply_damage(attack);
+            let mitigated = (attack - self.dexterity.max(0) / 6).max(0);
             let name = kind.def().name;
-            let mut msg = alloc::string::String::from("The ");
-            msg.push_str(name);
-            msg.push_str(" hits you.");
-            self.set_message(&msg);
+            if mitigated == 0 {
+                let mut msg = alloc::string::String::from("The ");
+                msg.push_str(name);
+                msg.push_str(" misses you.");
+                self.set_message(&msg);
+            } else {
+                self.apply_damage(mitigated);
+                let mut msg = alloc::string::String::from("The ");
+                msg.push_str(name);
+                msg.push_str(" hits you.");
+                self.set_message(&msg);
+            }
             return;
         }
         if dx.abs().max(dy.abs()) > 8 || !self.has_line_of_sight(mx, my, px, py) {
@@ -1635,6 +1750,11 @@ impl DungeonState {
                         self.options.keymap = self.options.keymap.next();
                         self.keymap_dirty = true;
                     }
+                    b'a' | b'A' => {
+                        self.pickup_edit = Some(self.options.autopickup.chars().to_vec());
+                        self.replace_message("Auto-pickup: All, off, or symbols; Enter to set");
+                        changed = false;
+                    }
                     _ => changed = false,
                 }
                 if changed {
@@ -1679,9 +1799,13 @@ impl GameState for DungeonState {
             if matches!(key, GameKey::Char(0x1b)) {
                 self.options.menu_open = false;
                 self.options.inventory_open = false;
+                self.options.help_open = false;
                 self.item_prompt = None;
+                self.pickup_edit = None;
                 self.command_buf.clear();
                 self.confirm_quit = false;
+            } else if self.pickup_edit.is_some() {
+                self.handle_pickup_edit(key, ctx);
             } else if self.confirm_quit {
                 match Self::command_char(key) {
                     Some(b'y') | Some(b'Y') => return TickResult::Quit,
@@ -1718,6 +1842,7 @@ impl GameState for DungeonState {
                     }
                     GameKey::Options => {
                         self.options.menu_open = true;
+                        self.options.help_open = false;
                     }
                     GameKey::Move { dx, dy } => {
                         let nx = self.px as i32 + dx;
@@ -1731,6 +1856,7 @@ impl GameState for DungeonState {
                             } else if self.is_walkable(nx, ny) {
                                 self.px = nx_usize;
                                 self.py = ny_usize;
+                                let _ = self.auto_pickup_at_player();
                                 self.end_turn();
                             }
                         }
@@ -1748,7 +1874,17 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'i') => {
                         self.options.inventory_open = !self.options.inventory_open;
-                        if !self.options.inventory_open {
+                        if self.options.inventory_open {
+                            self.options.help_open = false;
+                        } else {
+                            self.item_prompt = None;
+                        }
+                    }
+                    GameKey::Char(b'?') => {
+                        self.options.help_open = !self.options.help_open;
+                        if self.options.help_open {
+                            self.options.inventory_open = false;
+                            self.options.menu_open = false;
                             self.item_prompt = None;
                         }
                     }
@@ -1832,6 +1968,8 @@ pub(crate) struct DisplayOptions {
     pub(crate) menu_open: bool,
     pub(crate) inventory_open: bool,
     pub(crate) keymap: Keymap,
+    pub(crate) autopickup: AutoPickup,
+    pub(crate) help_open: bool,
 }
 
 impl Default for DisplayOptions {
@@ -1843,6 +1981,8 @@ impl Default for DisplayOptions {
             menu_open: false,
             inventory_open: false,
             keymap: Keymap::No,
+            autopickup: AutoPickup::Off,
+            help_open: false,
         }
     }
 }
@@ -1924,6 +2064,88 @@ impl Keymap {
             0 => Some(Self::No),
             1 => Some(Self::En),
             _ => None,
+        }
+    }
+}
+
+pub(crate) const AUTOPICKUP_MAX: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AutoPickup {
+    Off,
+    All,
+    Chars { chars: [u8; AUTOPICKUP_MAX], len: u8 },
+}
+
+impl AutoPickup {
+    pub(crate) fn from_text(bytes: &[u8]) -> Self {
+        if bytes.is_empty() {
+            return AutoPickup::Off;
+        }
+        if bytes.eq_ignore_ascii_case(b"all") {
+            return AutoPickup::All;
+        }
+        let mut chars = [0u8; AUTOPICKUP_MAX];
+        let mut len = 0usize;
+        for &byte in bytes {
+            if byte.is_ascii_graphic() && !chars[..len].contains(&byte) && len < AUTOPICKUP_MAX {
+                chars[len] = byte;
+                len += 1;
+            }
+        }
+        if len == 0 {
+            AutoPickup::Off
+        } else {
+            AutoPickup::Chars { chars, len: len as u8 }
+        }
+    }
+
+    pub(crate) fn from_parts(mode: u8, bytes: &[u8]) -> Option<Self> {
+        match mode {
+            0 => Some(AutoPickup::Off),
+            1 => Some(AutoPickup::All),
+            2 => {
+                if bytes.is_empty() || bytes.len() > AUTOPICKUP_MAX {
+                    return None;
+                }
+                let mut chars = [0u8; AUTOPICKUP_MAX];
+                chars[..bytes.len()].copy_from_slice(bytes);
+                Some(AutoPickup::Chars { chars, len: bytes.len() as u8 })
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn mode(self) -> u8 {
+        match self {
+            AutoPickup::Off => 0,
+            AutoPickup::All => 1,
+            AutoPickup::Chars { .. } => 2,
+        }
+    }
+
+    pub(crate) fn chars(&self) -> &[u8] {
+        match self {
+            AutoPickup::Chars { chars, len } => &chars[..*len as usize],
+            _ => &[],
+        }
+    }
+
+    fn matches(self, glyph: u8) -> bool {
+        match self {
+            AutoPickup::Off => false,
+            AutoPickup::All => true,
+            AutoPickup::Chars { chars, len } => chars[..len as usize].contains(&glyph),
+        }
+    }
+
+    fn display(self) -> alloc::string::String {
+        match self {
+            AutoPickup::Off => alloc::string::String::from("off"),
+            AutoPickup::All => alloc::string::String::from("All"),
+            AutoPickup::Chars { .. } => {
+                alloc::string::String::from_utf8_lossy(self.chars()).into_owned()
+            }
         }
     }
 }
@@ -2563,6 +2785,7 @@ mod tests {
         state.items.clear();
         state.monsters.push(Monster { x: 11, y: 10, hp: 4, attack: 2, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
+        state.dexterity = 0;
         state.end_turn();
         assert_eq!(state.turn, 1);
         assert_eq!(state.hit_points, hp - MonsterKind::Goblin.def().attack);
@@ -2806,8 +3029,7 @@ mod tests {
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (8, 8));
 
-        // A door does not interrupt the run: the character passes through
-        // and keeps following the tunnel beyond it.
+        // Entering a door ends the run on the door square.
         let mut state = DungeonState::new_with_seed(41);
         state.tiles = vec![TILE_ROCK; W * H];
         state.monsters.clear();
@@ -2819,8 +3041,8 @@ mod tests {
         }
         state.tiles[5 * W + 6] = TILE_DOOR;
         state.autorun(1, 0);
-        assert_eq!((state.px, state.py), (9, 5));
-        assert_eq!(state.turn, 4);
+        assert_eq!((state.px, state.py), (6, 5));
+        assert_eq!(state.turn, 1);
     }
 
     #[test]
@@ -2846,7 +3068,7 @@ mod tests {
             assert!(state.explored[6 * W + x], "square {x} was not revealed");
         }
 
-        // From a room, a door leads into the tunnel beyond it.
+        // From a room, a door still ends the run at the doorway.
         let mut state = DungeonState::new_with_seed(44);
         state.tiles = vec![TILE_ROCK; W * H];
         state.monsters.clear();
@@ -2861,7 +3083,7 @@ mod tests {
             state.tiles[6 * W + x] = TILE_CORRIDOR;
         }
         state.autorun(1, 0);
-        assert_eq!((state.px, state.py), (13, 6));
+        assert_eq!((state.px, state.py), (9, 6));
         assert!(state.explored[6 * W + 9]);
     }
 
@@ -2894,6 +3116,33 @@ mod tests {
 
         assert!(state.drop_one_potion());
         assert_eq!(state.potions, 2);
+    }
+
+    #[test]
+    fn autopickup_honours_all_and_symbol_sets() {
+        let mut state = DungeonState::new_with_seed(61);
+        state.items.clear();
+        state.inventory.clear();
+        state.potions = 0;
+        state.money = 0;
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0 });
+
+        state.options.autopickup = AutoPickup::from_text(b"$");
+        assert!(state.auto_pickup_at_player());
+        assert_eq!(state.money, 7);
+        assert_eq!(state.potions, 0);
+        assert!(state.inventory.is_empty());
+        assert_eq!(state.items.len(), 2);
+
+        state.options.autopickup = AutoPickup::from_text(b"all");
+        assert!(state.auto_pickup_at_player());
+        assert_eq!(state.potions, 1);
+        assert_eq!(state.inventory, vec![ItemKind::IronLongsword]);
+        assert!(state.items.is_empty());
+        assert_eq!(AutoPickup::from_text(b""), AutoPickup::Off);
+        assert_eq!(AutoPickup::from_text(b"All"), AutoPickup::All);
     }
 
 }

@@ -5,12 +5,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    DisplayOptions, DungeonState, FontChoice, Item, ItemKind, Keymap, Monster, MonsterKind, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, DisplayOptions, DungeonState, FontChoice, Item, ItemKind, Keymap, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 5;
+const VERSION: u16 = 6;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -45,6 +45,11 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.py as u8);
     push_i32(&mut payload, state.hit_points);
     push_i32(&mut payload, state.strength);
+    push_i32(&mut payload, state.dexterity);
+    push_i32(&mut payload, state.constitution);
+    push_i32(&mut payload, state.intelligence);
+    push_i32(&mut payload, state.wisdom);
+    push_i32(&mut payload, state.charisma);
     push_i32(&mut payload, state.xp);
     push_u32(&mut payload, state.money);
     push_u16(&mut payload, state.potions);
@@ -166,6 +171,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let hit_points = r.i32()?;
     let strength = r.i32()?;
+    let dexterity = r.i32()?;
+    let constitution = r.i32()?;
+    let intelligence = r.i32()?;
+    let wisdom = r.i32()?;
+    let charisma = r.i32()?;
     let xp = r.i32()?;
     let money = r.u32()?;
     let potions = r.u16()?;
@@ -251,6 +261,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         py,
         hit_points,
         strength,
+        dexterity,
+        constitution,
+        intelligence,
+        wisdom,
+        charisma,
         xp,
         monsters,
         options: DisplayOptions::default(),
@@ -266,6 +281,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         equipment,
         money,
         item_prompt: None,
+        pickup_edit: None,
         messages,
         message_shown: 0,
         command_buf: Vec::new(),
@@ -274,7 +290,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
 }
 
 const OPTIONS_MAGIC: &[u8; 4] = b"RSVO";
-const OPTIONS_VERSION: u8 = 1;
+const OPTIONS_VERSION: u8 = 2;
 
 /// Encode the persistent subset of display options (layout/menu state is
 /// deliberately omitted).
@@ -288,13 +304,17 @@ pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
         Keymap::No => 0,
         Keymap::En => 1,
     };
-    let body = vec![
+    let pickup_chars = options.autopickup.chars();
+    let mut body = vec![
         font,
         options.graphical_tiles as u8,
         options.color as u8,
         keymap,
+        options.autopickup.mode(),
+        pickup_chars.len() as u8,
     ];
-    let mut out = Vec::with_capacity(17);
+    body.extend_from_slice(pickup_chars);
+    let mut out = Vec::with_capacity(5 + body.len() + 8);
     out.extend_from_slice(OPTIONS_MAGIC);
     out.push(OPTIONS_VERSION);
     out.extend_from_slice(&body);
@@ -305,13 +325,13 @@ pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
 /// Decode persistent options into `options`, leaving transient menu state
 /// closed. Returns false and leaves the target untouched if invalid.
 pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool {
-    if bytes.len() != 17 || &bytes[..4] != OPTIONS_MAGIC || bytes[4] != OPTIONS_VERSION {
+    if bytes.len() < 19 || &bytes[..4] != OPTIONS_MAGIC || bytes[4] != OPTIONS_VERSION {
         return false;
     }
-    let body = &bytes[5..9];
+    let body = &bytes[5..bytes.len() - 8];
     let mut sum = [0u8; 8];
-    sum.copy_from_slice(&bytes[9..17]);
-    if checksum(body) != u64::from_le_bytes(sum) {
+    sum.copy_from_slice(&bytes[bytes.len() - 8..]);
+    if body.len() < 6 || checksum(body) != u64::from_le_bytes(sum) {
         return false;
     }
     let font = match FontChoice::from_u8(body[0]) {
@@ -322,12 +342,22 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
         Some(keymap) => keymap,
         None => return false,
     };
+    let pickup_len = body[5] as usize;
+    if pickup_len > AUTOPICKUP_MAX || body.len() != 6 + pickup_len {
+        return false;
+    }
+    let autopickup = match AutoPickup::from_parts(body[4], &body[6..]) {
+        Some(pickup) => pickup,
+        None => return false,
+    };
     options.font = font;
     options.graphical_tiles = body[1] != 0;
     options.color = body[2] != 0;
     options.keymap = keymap;
+    options.autopickup = autopickup;
     options.menu_open = false;
     options.inventory_open = false;
+    options.help_open = false;
     true
 }
 
@@ -343,6 +373,8 @@ mod tests {
         state.py = 6;
         state.potions = 3;
         state.money = 42;
+        state.wisdom = 15;
+        state.charisma = 13;
         state.equipment[4] = Some(ItemKind::IronHelmet);
         state.equipment[5] = Some(ItemKind::GoblinArmor);
         state.rng.next_u64();
@@ -359,6 +391,8 @@ mod tests {
         assert_eq!(loaded.inventory, state.inventory);
         assert_eq!(loaded.potions, 3);
         assert_eq!(loaded.money, 42);
+        assert_eq!(loaded.wisdom, 15);
+        assert_eq!(loaded.charisma, 13);
         assert_eq!(loaded.equipment, state.equipment);
         assert_eq!(encode(&loaded), bytes);
     }
@@ -380,11 +414,14 @@ mod tests {
         assert_eq!(options.keymap, Keymap::No);
         options.graphical_tiles = false;
         options.keymap = Keymap::En;
+        options.autopickup = AutoPickup::from_text(b"!$");
         let bytes = encode_options(&options);
         let mut loaded = DisplayOptions::default();
         assert!(decode_options(&bytes, &mut loaded));
         assert!(!loaded.graphical_tiles);
         assert_eq!(loaded.keymap, Keymap::En);
+        assert_eq!(loaded.autopickup, AutoPickup::from_text(b"!$"));
+        assert_eq!(loaded.autopickup.chars(), b"!$");
         let mut bad = bytes.clone();
         bad[6] ^= 1;
         let mut untouched = DisplayOptions::default();

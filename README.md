@@ -117,10 +117,10 @@ features implemented by the game:
 - `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
   diagonals). Walk into a monster to attack it.
 - Shift+arrow: run in that direction. In a room the character runs straight
-  until a wall, door, or tunnel opening. Through a door or corridor it follows
-  tunnels around corners, passes through doors, and stops at a junction with
-  multiple cardinal exits, before a monster, or when a monster comes into
-  view. Terrain passed during the run is revealed normally.
+  until a wall, door, or tunnel opening. In tunnels it follows corridors
+  around corners and stops at a junction with multiple cardinal exits,
+  immediately after entering a door, before a monster, or when a monster
+  comes into view. Terrain passed during the run is revealed normally.
 - `,`: pick up the item or gold under the player.
 - `:`: describe what is on the current square without taking a turn.
 - `i`: toggle the inventory/equipment overlay on the right side.
@@ -135,10 +135,13 @@ features implemented by the game:
   keyboards, where `>` needs Shift).
 - `S` / `L`: save / load through the platform save slot.
 - `O`: show the options overlay on the right side (`F` font,
-  `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `O`
-  close options). Changed options are stored on disk separately from game
-  saves and reloaded on the next boot.
-- `Esc`: close the inventory and options overlays and cancel prompts.
+  `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
+  auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
+  or item symbols such as `!$`; press Enter to apply. Changed options are
+  stored on disk separately from game saves and reloaded on the next boot.
+- `?`: show the help overlay listing all commands. Command hints are kept
+  out of the status area so the map and status line stay compact.
+- `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, and
   `#de` also descends; `#d` alone reports ambiguity. Ctrl-C also asks for
@@ -147,6 +150,19 @@ features implemented by the game:
 Status messages appear at the top of the screen. If one turn produces more
 than three lines, the rest wait behind `--more--`; press any key to page
 through them before issuing the next command.
+
+## Attributes and their effects
+
+The HUD tracks all six classic D&D ability scores:
+
+| Attribute | Game effect |
+| --- | --- |
+| Strength (STR) | Melee damage is `STR / 2`; magic weapons and gloves add to STR while equipped. |
+| Dexterity (DEX) | Reduces incoming monster damage by `DEX / 6` (a reduction to zero becomes a miss). |
+| Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(depth-1)`. |
+| Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
+| Wisdom (WIS) | Healing potions restore `8 + WIS/2` HP. |
+| Charisma (CHA) | Increases the chance that monsters drop loot. |
 
 ## Testing
 

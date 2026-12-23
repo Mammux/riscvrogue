@@ -612,7 +612,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         2 => if shift { b'!' } else { b'1' },
         3 => if shift { if us { b'@' } else { b'"' } } else { b'2' },
         4 => if shift { b'#' } else { b'3' },
-        5 => if shift { if us { b'$' } else { 0xA4 } } else { b'4' },
+        5 => if shift { b'$' } else { b'4' },
         6 => if shift { b'%' } else { b'5' },
         7 => if shift { if us { b'^' } else { b'&' } } else { b'6' },
         8 => if shift { if us { b'&' } else { b'/' } } else { b'7' },
