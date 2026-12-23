@@ -1114,30 +1114,30 @@ impl DungeonState {
         monster: &str,
     ) -> alloc::string::String {
         match weapon {
+            Some(kind) if killed => {
+                let mut text = alloc::format!("You slay the {} with your ", monster);
+                if offhand {
+                    text.push_str("offhand ");
+                }
+                text.push_str(kind.name());
+                text.push('.');
+                text
+            }
             Some(kind) => {
                 let mut text = alloc::string::String::from("Your ");
                 if offhand {
                     text.push_str("offhand ");
                 }
                 text.push_str(kind.name());
-                if killed {
-                    text.push_str(" slays the ");
-                } else {
-                    text.push(' ');
-                    text.push_str(kind.attack_verb());
-                    text.push_str(" the ");
-                }
+                text.push(' ');
+                text.push_str(kind.attack_verb());
+                text.push_str(" the ");
                 text.push_str(monster);
                 text.push('.');
                 text
             }
-            None => {
-                if killed {
-                    alloc::format!("You strike down the {}.", monster)
-                } else {
-                    alloc::format!("You punch the {}.", monster)
-                }
-            }
+            None if killed => alloc::format!("You strike down the {}.", monster),
+            None => alloc::format!("You punch the {}.", monster),
         }
     }
 
@@ -3817,6 +3817,38 @@ mod tests {
         let text = core::str::from_utf8(last).unwrap();
         assert!(text.contains("You equip the iron longsword"), "{text}");
         assert!(!text.contains("Cancelled"), "{text}");
+    }
+
+    #[test]
+    fn killing_blows_name_weapon_in_a_natural_sentence() {
+        let mut state = DungeonState::new_with_seed(93);
+        state.class = CharacterClass::Warrior;
+        state.level = 1;
+        state.strength = 10;
+        state.dexterity = 10;
+        state.wisdom = 10;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::RustyDagger);
+        state.messages.clear();
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 1,
+            attack: 0,
+            kind: MonsterKind::Rat,
+        });
+        state.attack_monster(0);
+        let text: Vec<alloc::string::String> = state
+            .messages
+            .iter()
+            .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+            .collect();
+        assert!(
+            text.iter().any(|m| m == "You slay the rat with your rusty dagger."),
+            "{text:?}"
+        );
+        assert!(!text.iter().any(|m| m.contains("dagger slays")), "{text:?}");
     }
 
 }
