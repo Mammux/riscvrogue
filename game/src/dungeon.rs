@@ -644,97 +644,94 @@ impl GameState for DungeonState {
             };
         }
 
+        // Consume and apply input before drawing. The console flushes its
+        // framebuffer when the engine goes idle, so drawing before handling
+        // the key would leave the result invisible until the next wake-up.
+        if let Some(key) = ctx.poll_key() {
+            if self.options.menu_open {
+                if matches!(self.on_options_key(key, ctx), TickResult::Quit) {
+                    return TickResult::Quit;
+                }
+            } else {
+                match key {
+                    GameKey::Quit => {
+                        ctx.print("\nLeaving dungeon...\n");
+                        return TickResult::Quit;
+                    }
+                    GameKey::Options => {
+                        self.options.menu_open = true;
+                    }
+                    GameKey::Move { dx, dy } => {
+                        let nx = self.px as i32 + dx;
+                        let ny = self.py as i32 + dy;
+                        if nx >= 0 && ny >= 0 && nx < W as i32 && ny < H as i32 {
+                            let nx_usize = nx as usize;
+                            let ny_usize = ny as usize;
+                            if let Some(monster_index) = self.find_monster_at(nx_usize, ny_usize) {
+                                self.attack_monster(monster_index);
+                                self.end_turn();
+                            } else if self.is_walkable(nx, ny) {
+                                self.px = nx_usize;
+                                self.py = ny_usize;
+                                self.end_turn();
+                            }
+                        }
+                    }
+                    GameKey::Char(b'g') => {
+                        if self.pick_item_at_player() {
+                            self.end_turn();
+                        }
+                    }
+                    GameKey::Char(b'i') => {
+                        if self.quaff_potion() {
+                            self.end_turn();
+                        }
+                    }
+                    GameKey::Char(b'>') => {
+                        if let Some((sx, sy)) = self.stairs_pos() {
+                            if self.px == sx && self.py == sy {
+                                self.descend();
+                            } else {
+                                self.set_message("There are no stairs here.");
+                            }
+                        }
+                    }
+                    GameKey::Char(b'S') => {
+                        let bytes = crate::save::encode(self);
+                        if ctx.console_mut().save_slot(&bytes) {
+                            self.set_message("Game saved.");
+                        } else {
+                            self.set_message("No writable save storage found.");
+                        }
+                    }
+                    GameKey::Char(b'L') => {
+                        if let Some(bytes) = ctx.console_mut().load_slot() {
+                            match crate::save::decode(&bytes) {
+                                Some(loaded) => {
+                                    let options = self.options;
+                                    let font_dirty = self.font_dirty;
+                                    *self = loaded;
+                                    self.options = options;
+                                    self.font_dirty = font_dirty;
+                                    self.set_message("Game loaded.");
+                                }
+                                None => self.set_message("Save data is corrupt."),
+                            }
+                        } else {
+                            self.set_message("No save data found.");
+                        }
+                    }
+                    GameKey::Char(_) | GameKey::Unknown => {}
+                }
+            }
+            // A menu key may have changed the font or tile style.
+            self.apply_options(ctx);
+        }
+
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
         self.render(ctx, &visibility);
-
-        let Some(key) = ctx.poll_key() else {
-            return TickResult::Continue;
-        };
-
-        if self.options.menu_open {
-            return self.on_options_key(key, ctx);
-        }
-
-        match key {
-            GameKey::Quit => {
-                ctx.print("\nLeaving dungeon...\n");
-                TickResult::Quit
-            }
-            GameKey::Options => {
-                self.options.menu_open = true;
-                TickResult::Continue
-            }
-            GameKey::Move { dx, dy } => {
-                let nx = self.px as i32 + dx;
-                let ny = self.py as i32 + dy;
-                if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
-                    return TickResult::Continue;
-                }
-                let nx_usize = nx as usize;
-                let ny_usize = ny as usize;
-                if let Some(monster_index) = self.find_monster_at(nx_usize, ny_usize) {
-                    self.attack_monster(monster_index);
-                } else if self.is_walkable(nx, ny) {
-                    self.px = nx_usize;
-                    self.py = ny_usize;
-                } else {
-                    return TickResult::Continue;
-                }
-                self.end_turn();
-                TickResult::Continue
-            }
-            GameKey::Char(b'g') => {
-                if self.pick_item_at_player() {
-                    self.end_turn();
-                }
-                TickResult::Continue
-            }
-            GameKey::Char(b'i') => {
-                if self.quaff_potion() {
-                    self.end_turn();
-                }
-                TickResult::Continue
-            }
-            GameKey::Char(b'>') => {
-                if let Some((sx, sy)) = self.stairs_pos() {
-                    if self.px == sx && self.py == sy {
-                        self.descend();
-                    } else {
-                        self.set_message("There are no stairs here.");
-                    }
-                }
-                TickResult::Continue
-            }
-            GameKey::Char(b'S') => {
-                let bytes = crate::save::encode(self);
-                if ctx.console_mut().save_slot(&bytes) {
-                    self.set_message("Game saved.");
-                } else {
-                    self.set_message("No writable save storage found.");
-                }
-                TickResult::Continue
-            }
-            GameKey::Char(b'L') => {
-                if let Some(bytes) = ctx.console_mut().load_slot() {
-                    match crate::save::decode(&bytes) {
-                        Some(loaded) => {
-                            let options = self.options;
-                            let font_dirty = self.font_dirty;
-                            *self = loaded;
-                            self.options = options;
-                            self.font_dirty = font_dirty;
-                            self.set_message("Game loaded.");
-                        }
-                        None => self.set_message("Save data is corrupt."),
-                    }
-                } else {
-                    self.set_message("No save data found.");
-                }
-                TickResult::Continue
-            }
-            GameKey::Char(_) | GameKey::Unknown => TickResult::Continue,
-        }
+        TickResult::Continue
     }
 
     fn next_deadline(&self, now_ms: u64) -> Option<u64> {
