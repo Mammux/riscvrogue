@@ -1,7 +1,7 @@
 use core::convert::Infallible;
 use core::fmt;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use spin::Mutex;
 
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{OriginDimensions, Size};
@@ -17,8 +17,12 @@ use virtio_drivers::transport::Transport;
 use virtio_drivers::transport::mmio::{MmioTransport, VirtIOHeader};
 use virtio_drivers::{BufferDirection, Hal, PhysAddr, PAGE_SIZE};
 
-const WIDTH: u32 = 640;
-const HEIGHT: u32 = 400;
+const WIDTH_8X8: u32 = 640;
+const HEIGHT_8X8: u32 = 400;
+// 80 columns x 40 rows, matching the 8x8 layout's usable grid while using
+// the larger 9x14 glyphs.
+const WIDTH_9X14: u32 = 720;
+const HEIGHT_9X14: u32 = 560;
 
 const DEFAULT_FG: Rgb888 = Rgb888::new(0xee, 0xee, 0xee);
 const DEFAULT_BG: Rgb888 = Rgb888::new(0x14, 0x14, 0x18);
@@ -40,12 +44,21 @@ const KEY_LEFTSHIFT: u16 = 42;
 const KEY_RIGHTSHIFT: u16 = 54;
 
 const DMA_POOL_SIZE: usize = 2 * 1024 * 1024;
+const DMA_BLOCKS: usize = DMA_POOL_SIZE / PAGE_SIZE;
 
 #[repr(align(4096))]
 struct DmaPool([u8; DMA_POOL_SIZE]);
 
-static DMA_NEXT: AtomicUsize = AtomicUsize::new(0);
+static DMA_USED: Mutex<[bool; DMA_BLOCKS]> = Mutex::new([false; DMA_BLOCKS]);
 static mut DMA_POOL: DmaPool = DmaPool([0; DMA_POOL_SIZE]);
+
+fn dma_pool_vaddr() -> usize {
+    unsafe { core::ptr::addr_of_mut!(DMA_POOL.0) as *mut u8 as usize }
+}
+
+fn dma_pool_paddr() -> usize {
+    dma_pool_vaddr() - crate::paging::KERNEL_OFFSET
+}
 
 struct KernelHal;
 
@@ -54,18 +67,47 @@ unsafe impl Hal for KernelHal {
         pages: usize,
         _direction: BufferDirection,
     ) -> (PhysAddr, NonNull<u8>) {
-        let bytes = pages * PAGE_SIZE;
-        let start = DMA_NEXT.fetch_add(bytes, Ordering::SeqCst);
-        assert!(start + bytes <= DMA_POOL_SIZE, "virtio DMA pool exhausted");
+        assert!(pages > 0 && pages <= DMA_BLOCKS, "invalid DMA allocation");
+        let mut used = DMA_USED.lock();
+        let mut run = 0usize;
+        let mut start = None;
+        for (index, &is_used) in used.iter().enumerate() {
+            if is_used {
+                run = 0;
+            } else {
+                run += 1;
+                if run == pages {
+                    start = Some(index + 1 - pages);
+                    break;
+                }
+            }
+        }
+        let start = start.expect("virtio DMA pool exhausted");
+        for block in &mut used[start..start + pages] {
+            *block = true;
+        }
+        drop(used);
 
-        let ptr = unsafe { core::ptr::addr_of_mut!(DMA_POOL.0).cast::<u8>().add(start) };
+        let offset = start * PAGE_SIZE;
+        let bytes = pages * PAGE_SIZE;
+        let ptr = (dma_pool_vaddr() + offset) as *mut u8;
         unsafe { core::ptr::write_bytes(ptr, 0, bytes) };
         let vaddr = NonNull::new(ptr).expect("dma pointer is null");
-        let paddr = (vaddr.as_ptr() as usize - crate::paging::KERNEL_OFFSET) as u64;
-        (paddr, vaddr)
+        ( (dma_pool_paddr() + offset) as u64, vaddr )
     }
 
-    unsafe fn dma_dealloc(_paddr: PhysAddr, _vaddr: NonNull<u8>, _pages: usize) -> i32 {
+    unsafe fn dma_dealloc(paddr: PhysAddr, _vaddr: NonNull<u8>, pages: usize) -> i32 {
+        let base = dma_pool_paddr();
+        let paddr = paddr as usize;
+        if paddr >= base && pages > 0 {
+            let start = (paddr - base) / PAGE_SIZE;
+            if start + pages <= DMA_BLOCKS {
+                let mut used = DMA_USED.lock();
+                for block in &mut used[start..start + pages] {
+                    *block = false;
+                }
+            }
+        }
         0
     }
 
@@ -113,6 +155,8 @@ pub struct FramebufferConsole {
     input: Input,
     fb_ptr: NonNull<u8>,
     fb_len: usize,
+    width: u32,
+    height: u32,
     ansi_state: AnsiState,
     cursor_x: usize,
     cursor_y: usize,
@@ -138,8 +182,9 @@ impl FramebufferConsole {
         let input = VirtIOInput::<KernelHal, _>::new(input_transport)
             .map_err(|_| GraphicsInitError::Driver)?;
 
+        let (width, height) = Self::resolution_for(FontMode::Regular8x8);
         let fb = gpu
-            .change_resolution(WIDTH, HEIGHT)
+            .change_resolution(width, height)
             .map_err(|_| GraphicsInitError::Driver)?;
         let fb_ptr = NonNull::new(fb.as_mut_ptr()).ok_or(GraphicsInitError::Driver)?;
         let fb_len = fb.len();
@@ -149,6 +194,8 @@ impl FramebufferConsole {
             input,
             fb_ptr,
             fb_len,
+            width,
+            height,
             ansi_state: AnsiState::Ground,
             cursor_x: 0,
             cursor_y: 0,
@@ -195,10 +242,10 @@ impl FramebufferConsole {
     }
 
     fn scroll_up(&mut self) {
-        let stride = (WIDTH as usize) * 4;
+        let stride = (self.width as usize) * 4;
         let (_, cell_h) = self.cell_size();
         let row_bytes = stride * (cell_h as usize);
-        let visible_bytes = stride * (HEIGHT as usize);
+        let visible_bytes = stride * (self.height as usize);
         let bg = self.background;
         let fb = self.framebuffer_mut();
 
@@ -239,8 +286,8 @@ impl FramebufferConsole {
             .build();
 
         let mut surface = FramebufferSurface {
-            width: WIDTH,
-            height: HEIGHT,
+            width: self.width,
+            height: self.height,
             fb: self.framebuffer_mut(),
         };
 
@@ -306,12 +353,19 @@ impl FramebufferConsole {
 
     fn cols(&self) -> usize {
         let (cell_w, _) = self.cell_size();
-        (WIDTH / cell_w) as usize
+        (self.width / cell_w) as usize
     }
 
     fn rows(&self) -> usize {
         let (_, cell_h) = self.cell_size();
-        (HEIGHT / cell_h) as usize
+        (self.height / cell_h) as usize
+    }
+
+    fn resolution_for(mode: FontMode) -> (u32, u32) {
+        match mode {
+            FontMode::Regular9x14 => (WIDTH_9X14, HEIGHT_9X14),
+            FontMode::Regular8x8 | FontMode::Bold8x8 => (WIDTH_8X8, HEIGHT_8X8),
+        }
     }
 
     fn cell_size(&self) -> (u32, u32) {
@@ -330,12 +384,27 @@ impl FramebufferConsole {
     }
 
     fn set_font_mode(&mut self, mode: FontMode) {
-        if self.font_mode != mode {
-            self.font_mode = mode;
-            self.cursor_x = 0;
-            self.cursor_y = 0;
-            self.clear_screen();
+        if self.font_mode == mode {
+            return;
         }
+        let (width, height) = Self::resolution_for(mode);
+        if width != self.width || height != self.height {
+            let new_fb = match self.gpu.change_resolution(width, height) {
+                Ok(fb) => (fb.as_mut_ptr(), fb.len()),
+                Err(_) => return,
+            };
+            let Some(ptr) = NonNull::new(new_fb.0) else {
+                return;
+            };
+            self.fb_ptr = ptr;
+            self.fb_len = new_fb.1;
+            self.width = width;
+            self.height = height;
+        }
+        self.font_mode = mode;
+        self.cursor_x = 0;
+        self.cursor_y = 0;
+        self.clear_screen();
     }
 
     fn apply_sgr(&mut self, params: &[u16; 4], count: usize) {

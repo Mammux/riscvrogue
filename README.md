@@ -20,7 +20,8 @@ the device tree and isolates board-specific addresses behind drivers.
   PLIC/UART addresses, and UART interrupt routing.
 - **Console and input:** NS16550 UART output plus interrupt-driven receive via
   the PLIC. VirtIO GPU framebuffer and VirtIO keyboard remain available; the
-  UART is the fallback console. Input bytes and key events feed the same
+  UART is the fallback console. Selecting the 9x14 font switches the VirtIO
+  framebuffer to 720x560 so the full 80x40 layout still fits. Input bytes and key events feed the same
   console interface.
 - **Memory:** physical frame allocation from discovered RAM, a higher-half
   kernel (`0xffffffff80200000`, loaded at `0x80200000`), Sv39 page tables with
