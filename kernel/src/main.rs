@@ -27,6 +27,7 @@ use core::panic::PanicInfo;
 use linked_list_allocator::LockedHeap;
 
 mod console;
+mod fdt;
 mod gfx_console;
 mod sbi;
 mod timer;
@@ -87,11 +88,24 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     }
 
     let mut sbi_console = SbiConsole::new();
+    let platform = fdt::probe(dtb);
+    timer::set_frequency(platform.timebase_hz);
     timer::init();
 
     cprintln!(&mut sbi_console, "\n[riscvrogue] kernel booted");
     cprintln!(&mut sbi_console, "[riscvrogue]   hartid = {}", hartid);
     cprintln!(&mut sbi_console, "[riscvrogue]   dtb    = {:#x}", dtb);
+    if platform.from_fdt {
+        cprintln!(&mut sbi_console, "[riscvrogue] device tree parsed");
+    } else {
+        cprintln!(&mut sbi_console, "[riscvrogue] device tree unavailable, using QEMU virt defaults");
+    }
+    for region in &platform.memory[..platform.memory_count] {
+        cprintln!(&mut sbi_console, "[riscvrogue]   ram    = {:#x}..{:#x}", region.base, region.base + region.size);
+    }
+    cprintln!(&mut sbi_console, "[riscvrogue]   timer  = {} Hz", platform.timebase_hz);
+    cprintln!(&mut sbi_console, "[riscvrogue]   uart   = {:#x} irq {}", platform.uart_base, platform.uart_irq);
+    cprintln!(&mut sbi_console, "[riscvrogue]   plic   = {:#x}", platform.plic_base);
 
     let dungeon_seed = boot_seed(hartid, dtb);
     cprintln!(&mut sbi_console, "[riscvrogue]   seed   = {:#x}", dungeon_seed);
