@@ -1397,22 +1397,31 @@ impl DungeonState {
             }
             self.px = nx as usize;
             self.py = ny as usize;
+
+            // Reveal what the character passes through during the run, not
+            // just the final square when the run finishes.
+            let visibility = self.compute_visibility();
+            self.update_explored(&visibility);
             self.end_turn();
             if self.is_dead() {
-                break;
-            }
-            // A door interrupts a run by entering it.
-            if self.tile(self.px, self.py) == TILE_DOOR {
-                break;
-            }
-            // Do not keep running blind once a monster is in view.
-            if self.monster_in_sight() {
                 break;
             }
             if (self.px, self.py) == start {
                 break;
             }
 
+            let tile = self.tile(self.px, self.py);
+            // In a room a run goes straight in the chosen direction until a
+            // wall, door, or tunnel opening. Other room exits do not stop it.
+            if tile == TILE_ROOM || tile == TILE_STAIRS {
+                continue;
+            }
+
+            // Tunnel/door behaviour: doors do not end the run; follow a
+            // single continuing cardinal exit and stop at junctions.
+            if self.monster_in_sight() {
+                break;
+            }
             let reverse = (-dx, -dy);
             let mut onward = None;
             let mut choices = 0;
@@ -2741,7 +2750,8 @@ mod tests {
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (8, 8));
 
-        // Entering a door ends the run on the door square.
+        // A door does not interrupt the run: the character passes through
+        // and keeps following the tunnel beyond it.
         let mut state = DungeonState::new_with_seed(41);
         state.tiles = vec![TILE_ROCK; W * H];
         state.monsters.clear();
@@ -2753,8 +2763,50 @@ mod tests {
         }
         state.tiles[5 * W + 6] = TILE_DOOR;
         state.autorun(1, 0);
-        assert_eq!((state.px, state.py), (6, 5));
-        assert_eq!(state.turn, 1);
+        assert_eq!((state.px, state.py), (9, 5));
+        assert_eq!(state.turn, 4);
+    }
+
+    #[test]
+    fn autorun_crosses_rooms_straight_and_reveals_fog_along_the_way() {
+        let mut state = DungeonState::new_with_seed(43);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 6;
+        for y in 5..=9 {
+            for x in 5..=12 {
+                state.tiles[y * W + x] = TILE_ROOM;
+            }
+        }
+        state.explored = vec![false; W * H];
+        state.autorun(1, 0);
+        // Straight across the room until the wall, despite many side exits.
+        assert_eq!((state.px, state.py), (12, 6));
+        assert_eq!(state.turn, 7);
+        // Every square on the path was revealed during the run.
+        for x in 5..=12 {
+            assert!(state.explored[6 * W + x], "square {x} was not revealed");
+        }
+
+        // From a room, a door leads into the tunnel beyond it.
+        let mut state = DungeonState::new_with_seed(44);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 6;
+        for x in 5..=8 {
+            state.tiles[6 * W + x] = TILE_ROOM;
+        }
+        state.tiles[6 * W + 9] = TILE_DOOR;
+        for x in 10..=13 {
+            state.tiles[6 * W + x] = TILE_CORRIDOR;
+        }
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (13, 6));
+        assert!(state.explored[6 * W + 9]);
     }
 
 }

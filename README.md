@@ -116,9 +116,11 @@ features implemented by the game:
 
 - `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
   diagonals). Walk into a monster to attack it.
-- Shift+arrow: run in that direction. A run follows corridors around
-  corners and stops at a junction with multiple cardinal exits, after
-  entering a door, before a monster, or when a monster comes into view.
+- Shift+arrow: run in that direction. In a room the character runs straight
+  until a wall, door, or tunnel opening. Through a door or corridor it follows
+  tunnels around corners, passes through doors, and stops at a junction with
+  multiple cardinal exits, before a monster, or when a monster comes into
+  view. Terrain passed during the run is revealed normally.
 - `,`: pick up the item or gold under the player.
 - `:`: describe what is on the current square without taking a turn.
 - `i`: toggle the inventory/equipment overlay on the right side.
