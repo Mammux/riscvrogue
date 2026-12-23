@@ -1924,14 +1924,15 @@ impl DungeonState {
             }
 
             let tile = self.tile(self.px, self.py);
-            // Entering a door always ends the run so the player can choose
-            // whether to go through it.
-            if tile == TILE_DOOR {
+            // Entering a door or arriving at stairs down always ends the run
+            // so the player can choose what to do next.
+            if tile == TILE_DOOR || tile == TILE_STAIRS {
                 break;
             }
             // In a room a run goes straight in the chosen direction until a
-            // wall, door, or tunnel opening. Other room exits do not stop it.
-            if tile == TILE_ROOM || tile == TILE_STAIRS {
+            // wall, door, stairs, or tunnel opening. Other room exits do not
+            // stop it.
+            if tile == TILE_ROOM {
                 continue;
             }
 
@@ -3785,6 +3786,23 @@ mod tests {
             state.messages.last().unwrap().as_slice(),
             b"On the ground here: a pair of iron boots."
         );
+    }
+
+    #[test]
+    fn autorun_stops_on_stairs_down() {
+        let mut state = DungeonState::new_with_seed(45);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 6;
+        for x in 5..=12 {
+            state.tiles[6 * W + x] = TILE_ROOM;
+        }
+        state.tiles[6 * W + 8] = TILE_STAIRS;
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (8, 6));
+        assert_eq!(state.turn, 3);
     }
 
 }
