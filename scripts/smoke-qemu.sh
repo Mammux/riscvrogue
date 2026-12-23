@@ -11,6 +11,8 @@ trap 'rm -f "$LOG"' EXIT
 
 (
     sleep 2
+    printf 'W'
+    sleep 0.4
     for char in '#' q u i t; do
         printf '%s' "$char"
         sleep 0.2

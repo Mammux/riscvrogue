@@ -164,6 +164,20 @@ The HUD tracks all six classic D&D ability scores:
 | Wisdom (WIS) | Healing potions restore `8 + WIS/2` HP. |
 | Charisma (CHA) | Increases the chance that monsters drop loot. |
 
+## Classes and character levels
+
+A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.
+Every character starts at level 1 and gains XP from kills. Reaching
+`20 * level²` total XP advances the next level (20, 80, 180, …). Each level
+adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage
+and damage reduction.
+
+- **Warrior:** Strength contributes `3/4` of its value to melee damage instead
+  of the usual `1/2`.
+- **Rogue:** Dexterity reduces incoming damage by `DEX / 3` instead of `DEX / 6`.
+- **Paladin:** Wisdom adds `WIS / 10` to melee damage and another `WIS / 10` to
+  damage reduction.
+
 ## Testing
 
 ```sh

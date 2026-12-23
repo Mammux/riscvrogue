@@ -525,6 +525,9 @@ pub struct DungeonState {
     pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
+    pub(crate) class: CharacterClass,
+    pub(crate) level: u32,
+    pub(crate) choosing_class: bool,
     pub(crate) turn: u64,
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
@@ -571,6 +574,9 @@ impl DungeonState {
             keymap_dirty: true,
             seed,
             depth: 1,
+            class: CharacterClass::Warrior,
+            level: 1,
+            choosing_class: true,
             turn: 0,
             rng,
             items,
@@ -914,7 +920,55 @@ impl DungeonState {
     }
 
     fn max_hp(&self) -> i32 {
-        (4 + self.constitution.max(0) * 2 + (self.depth as i32 - 1) * 4).max(1)
+        (4 + self.constitution.max(0) * 2
+            + (self.level.saturating_sub(1) as i32) * 4
+            + (self.depth as i32 - 1) * 4)
+            .max(1)
+    }
+
+    fn xp_for_next_level(level: u32) -> i32 {
+        let l = level.min(1000) as i64;
+        (20 * l * l).min(i32::MAX as i64) as i32
+    }
+
+    fn melee_damage(&self) -> i32 {
+        let strength = self.strength.max(0);
+        let base = match self.class {
+            CharacterClass::Warrior => (strength * 3) / 4,
+            CharacterClass::Rogue => strength / 2,
+            CharacterClass::Paladin => strength / 2 + self.wisdom.max(0) / 10,
+        };
+        (base + (self.level.saturating_sub(1) / 2) as i32).max(1)
+    }
+
+    fn damage_reduction(&self) -> i32 {
+        let dex = self.dexterity.max(0);
+        let base = match self.class {
+            CharacterClass::Warrior => dex / 6,
+            CharacterClass::Rogue => dex / 3,
+            CharacterClass::Paladin => dex / 6 + self.wisdom.max(0) / 10,
+        };
+        base + (self.level.saturating_sub(1) / 2) as i32
+    }
+
+    fn gain_xp(&mut self, amount: i32) {
+        self.xp = self.xp.saturating_add(amount.max(0));
+        while self.xp >= Self::xp_for_next_level(self.level) {
+            self.level += 1;
+            self.hit_points = (self.hit_points + 4).min(self.max_hp());
+            let mut msg = alloc::string::String::from("You attain level ");
+            msg.push_str(&alloc::format!("{}!", self.level));
+            self.set_message(&msg);
+        }
+    }
+
+    fn select_class(&mut self, class: CharacterClass) {
+        self.class = class;
+        self.choosing_class = false;
+        let mut msg = alloc::string::String::from("You begin as a ");
+        msg.push_str(class.label());
+        msg.push('.');
+        self.replace_message(&msg);
     }
 
     fn format_hud(&self) -> alloc::string::String {
@@ -927,24 +981,31 @@ impl DungeonState {
         let wis = compact_count(self.wisdom.max(0) as u64);
         let cha = compact_count(self.charisma.max(0) as u64);
         let xp = compact_count(self.xp.max(0) as u64);
+        let next = compact_count(Self::xp_for_next_level(self.level).max(0) as u64);
+        let level = compact_count(self.level as u64);
         let depth = compact_count(self.depth as u64);
         let turn = compact_count(self.turn);
         let gold = compact_count(self.money as u64);
         let potions = compact_count(self.potions as u64);
+        let class = self.class.short_label();
 
-        // Keep all six D&D attributes on the status line. Tighter layouts are
-        // selected as values grow, so the line never wraps past 80 columns.
+        // Keep class/level, all six ability scores, XP progress, and the
+        // resource counters on one line. Successively tighter layouts are
+        // used as numbers grow, with compact units for every number.
         let roomy = alloc::format!(
-            " HP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | XP {} | D{} | T{} | ${} | P{}",
+            " HP {}/{} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
             hp,
             max_hp,
+            self.class.label(),
+            level,
+            xp,
+            next,
             strength,
             dex,
             con,
             int,
             wis,
             cha,
-            xp,
             depth,
             turn,
             gold,
@@ -953,17 +1014,42 @@ impl DungeonState {
         if roomy.len() <= 79 {
             return roomy;
         }
-        alloc::format!(
-            " HP {}/{} S{} D{} C{} I{} W{} Ch{} XP{} L{} T{} ${} P{}",
+        let medium = alloc::format!(
+            " HP {}/{} {} L{} XP {}/{} | S{} D{} C{} I{} W{} Ch{} | D{} T{} ${} P{}",
             hp,
             max_hp,
+            class,
+            level,
+            xp,
+            next,
             strength,
             dex,
             con,
             int,
             wis,
             cha,
+            depth,
+            turn,
+            gold,
+            potions
+        );
+        if medium.len() <= 79 {
+            return medium;
+        }
+        alloc::format!(
+            " HP{}/{} {}L{} XP{}/{} S{}D{}C{}I{}W{}Ch{} D{} T{} ${} P{}",
+            hp,
+            max_hp,
+            class,
+            level,
             xp,
+            next,
+            strength,
+            dex,
+            con,
+            int,
+            wis,
+            cha,
             depth,
             turn,
             gold,
@@ -1154,6 +1240,29 @@ impl DungeonState {
             row += 1;
             line(ctx, row, 90, "O Close options");
         }
+    }
+
+    fn render_class_select<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        ctx.print(" Choose a character class\n\n");
+        ctx.reset_style();
+        ctx.set_sgr(93);
+        ctx.print("  W - Warrior\n");
+        ctx.reset_style();
+        ctx.print("      Strength gives extra melee damage.\n\n");
+        ctx.set_sgr(92);
+        ctx.print("  R - Rogue\n");
+        ctx.reset_style();
+        ctx.print("      Dexterity gives extra damage reduction.\n\n");
+        ctx.set_sgr(95);
+        ctx.print("  P - Paladin\n");
+        ctx.reset_style();
+        ctx.print("      Wisdom adds a little damage and resistance.\n\n");
+        ctx.set_sgr(90);
+        ctx.print(" Press W, R, or P to begin.");
+        ctx.reset_style();
     }
 
     fn render_dead<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
@@ -1610,12 +1719,13 @@ impl DungeonState {
         if monster_index >= self.monsters.len() {
             return;
         }
-        let damage = (self.strength / 2).max(1);
+        let damage = self.melee_damage();
         let kind = self.monsters[monster_index].kind;
         let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
         self.monsters[monster_index].hp -= damage;
         if self.monsters[monster_index].hp <= 0 {
-            self.xp += (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
+            let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
+            self.gain_xp(gained);
             let mut msg = alloc::string::String::from("You slay a ");
             msg.push_str(kind.def().name);
             msg.push('.');
@@ -1660,7 +1770,7 @@ impl DungeonState {
         let dx = px - mx;
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
-            let mitigated = (attack - self.dexterity.max(0) / 6).max(0);
+            let mitigated = (attack - self.damage_reduction()).max(0);
             let name = kind.def().name;
             if mitigated == 0 {
                 let mut msg = alloc::string::String::from("The ");
@@ -1771,6 +1881,23 @@ impl DungeonState {
 impl GameState for DungeonState {
     fn tick<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) -> TickResult {
         self.apply_options(ctx);
+
+        if self.choosing_class {
+            self.render_class_select(ctx);
+            if let Some(key) = ctx.poll_key() {
+                let class = match key {
+                    GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
+                    GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),
+                    GameKey::Char(b'p') | GameKey::Char(b'P') => Some(CharacterClass::Paladin),
+                    _ => None,
+                };
+                if let Some(class) = class {
+                    self.select_class(class);
+                    self.render_current(ctx);
+                }
+            }
+            return TickResult::Continue;
+        }
 
         if self.is_dead() {
             self.render_dead(ctx);
@@ -2064,6 +2191,41 @@ impl Keymap {
             0 => Some(Self::No),
             1 => Some(Self::En),
             _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum CharacterClass {
+    Warrior = 0,
+    Rogue = 1,
+    Paladin = 2,
+}
+
+impl CharacterClass {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Warrior),
+            1 => Some(Self::Rogue),
+            2 => Some(Self::Paladin),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Warrior => "Warrior",
+            Self::Rogue => "Rogue",
+            Self::Paladin => "Paladin",
+        }
+    }
+
+    fn short_label(self) -> &'static str {
+        match self {
+            Self::Warrior => "WAR",
+            Self::Rogue => "ROG",
+            Self::Paladin => "PAL",
         }
     }
 }
@@ -3143,6 +3305,40 @@ mod tests {
         assert!(state.items.is_empty());
         assert_eq!(AutoPickup::from_text(b""), AutoPickup::Off);
         assert_eq!(AutoPickup::from_text(b"All"), AutoPickup::All);
+    }
+
+    #[test]
+    fn classes_modify_damage_and_resistance_and_level_up_on_xp() {
+        let mut state = DungeonState::new_with_seed(71);
+        state.strength = 10;
+        state.dexterity = 18;
+        state.wisdom = 20;
+
+        state.class = CharacterClass::Warrior;
+        assert_eq!(state.melee_damage(), 7);
+        assert_eq!(state.damage_reduction(), 3);
+
+        state.class = CharacterClass::Rogue;
+        assert_eq!(state.melee_damage(), 5);
+        assert_eq!(state.damage_reduction(), 6);
+
+        state.class = CharacterClass::Paladin;
+        assert_eq!(state.melee_damage(), 7);
+        assert_eq!(state.damage_reduction(), 5);
+
+        state.class = CharacterClass::Warrior;
+        state.strength = 10;
+        state.level = 1;
+        state.xp = 0;
+        state.hit_points = state.max_hp();
+        let hp_before = state.max_hp();
+        state.gain_xp(20);
+        assert_eq!(state.level, 2);
+        assert!(state.max_hp() >= hp_before + 4);
+        assert_eq!(state.choosing_class, true);
+        state.select_class(CharacterClass::Rogue);
+        assert!(!state.choosing_class);
+        assert_eq!(state.class, CharacterClass::Rogue);
     }
 
 }
