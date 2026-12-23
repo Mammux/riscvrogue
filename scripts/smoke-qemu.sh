@@ -11,7 +11,12 @@ trap 'rm -f "$LOG"' EXIT
 
 (
     sleep 2
-    printf 'q'
+    for char in '#' q u i t; do
+        printf '%s' "$char"
+        sleep 0.2
+    done
+    sleep 0.4
+    printf 'y'
 ) | qemu-system-riscv64 \
     -machine virt -cpu rv64 -smp 1 -m 128M -bios default \
     -display none -monitor none -serial stdio \

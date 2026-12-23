@@ -96,32 +96,39 @@ the serial port.
 
 ### Persistent saves
 
-Storage is optional. To attach an 8 MiB save disk, create a raw image and pass
-a block device to QEMU:
-
-```sh
-truncate -s 8M target/riscvrogue-disk.img
-qemu-system-riscv64 -machine virt -cpu rv64 -smp 1 -m 128M -bios default \
-  -device virtio-gpu-device -device virtio-keyboard-device \
-  -drive if=none,id=drv0,format=raw,file=target/riscvrogue-disk.img \
-  -device virtio-blk-device,drive=drv0 \
-  -serial mon:stdio -kernel target/riscv64gc-unknown-none-elf/debug/kernel
-```
+`cargo run -p kernel` uses `scripts/run-qemu.sh`, which creates an 8 MiB raw
+disk at `target/riscvrogue-disk.img` on first run and attaches it as a VirtIO
+block device. Press `S` to save and `L` to load; saves survive reboot. Delete
+that image to reset the save slots.
 
 The kernel writes the smaller sequence-number slot and commits its header
 after the payload. On boot it chooses the newest slot whose checksum matches.
-Without a block device, `S` simply reports that storage is unavailable.
+When launching QEMU manually without a block device, `S` reports that storage
+is unavailable.
 
 ## Controls
 
-- `h` / `j` / `k` / `l` or arrow keys: move; numpad diagonals work too.
-- Walk into a monster to attack it.
-- `g`: pick up an item under the player.
-- `i`: drink a healing potion.
-- `>` while standing on stairs: descend to the next level.
+Commands follow Hack/NetHack conventions where they overlap with the
+features implemented by the game:
+
+- `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
+  diagonals). Walk into a monster to attack it.
+- `,` or `g`: pick up the item under the player.
+- `i`: show inventory (press `i` again or any other command to close it).
+- `q`: quaff a healing potion.
+- `d`: drop a healing potion.
+- `.`: wait one turn.
+- `>` while standing on stairs: descend to the next level. `#down` or
+  `#descend` are keyboard-layout-independent aliases (useful on Norwegian
+  keyboards, where `>` needs Shift).
 - `S` / `L`: save / load through the platform save slot.
 - `O`: options (`F` font, `G` graphical tiles, `C` color, `O` close).
-- `q`: quit and power off via SBI.
+- `#quit`, then `y`: quit and power off via SBI. Ctrl-C also asks for
+  confirmation.
+
+Status messages appear at the top of the screen. If one turn produces more
+than three lines, the rest wait behind `--more--`; press any key to page
+through them before issuing the next command.
 
 ## Testing
 

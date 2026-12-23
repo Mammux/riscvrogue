@@ -619,6 +619,20 @@ fn map_keycode(code: u16, shift: bool) -> Option<u8> {
         48 => if shift { b'B' } else { b'b' },
         49 => if shift { b'N' } else { b'n' },
         50 => if shift { b'M' } else { b'm' },
+        // Punctuation used by the game and by NetHack-style commands.
+        12 => if shift { b'_' } else { b'-' },
+        13 => if shift { b'+' } else { b'=' },
+        26 => if shift { b'{' } else { b'[' },
+        27 => if shift { b'}' } else { b']' },
+        39 => if shift { b':' } else { b';' },
+        40 => if shift { b'"' } else { b'\'' },
+        41 => if shift { b'~' } else { b'`' },
+        43 => if shift { b'|' } else { b'\\' },
+        51 => if shift { b'<' } else { b',' },
+        52 => if shift { b'>' } else { b'.' },
+        // ISO key between left Shift and Z. On a Norwegian layout this is
+        // the < / > key, which is how players type the stairs command.
+        86 => if shift { b'>' } else { b'<' },
         28 => b'\n',
         57 => b' ',
 

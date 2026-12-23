@@ -109,6 +109,8 @@ const GRID_H: usize = 3;
 const MIN_ROOM_W: i32 = 4;
 const MIN_ROOM_H: i32 = 3;
 const LOS_RADIUS: i32 = 10;
+const MESSAGE_LINES: usize = 3;
+const MESSAGE_HISTORY: usize = 64;
 
 const TILE_ROCK: u8 = b' ';
 const TILE_WALL: u8 = b'#';
@@ -134,7 +136,10 @@ pub struct DungeonState {
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
     pub(crate) inventory: Vec<ItemKind>,
-    pub(crate) message: Vec<u8>,
+    pub(crate) messages: Vec<Vec<u8>>,
+    pub(crate) message_shown: usize,
+    pub(crate) command_buf: Vec<u8>,
+    pub(crate) confirm_quit: bool,
 }
 
 impl DungeonState {
@@ -166,7 +171,10 @@ impl DungeonState {
             rng,
             items,
             inventory: Vec::new(),
-            message: b"Welcome to the dungeon.".to_vec(),
+            messages: vec![b"Welcome to the dungeon.".to_vec()],
+            message_shown: 0,
+            command_buf: Vec::new(),
+            confirm_quit: false,
         }
     }
 
@@ -175,8 +183,24 @@ impl DungeonState {
     }
 
     fn set_message(&mut self, text: &str) {
-        self.message.clear();
-        self.message.extend_from_slice(text.as_bytes());
+        self.messages.push(text.as_bytes().to_vec());
+        if self.messages.len() > MESSAGE_HISTORY {
+            let drop = self.messages.len() - MESSAGE_HISTORY;
+            self.messages.drain(0..drop);
+            self.message_shown = self.message_shown.saturating_sub(drop);
+        }
+    }
+
+    fn has_more_messages(&self) -> bool {
+        self.messages.len().saturating_sub(self.message_shown) > MESSAGE_LINES
+    }
+
+    fn acknowledge_messages(&mut self) {
+        if self.has_more_messages() {
+            self.message_shown += MESSAGE_LINES;
+        } else {
+            self.message_shown = self.messages.len();
+        }
     }
 
     fn pick_item_at_player(&mut self) -> bool {
@@ -202,6 +226,17 @@ impl DungeonState {
                 self.set_message(&msg);
             }
         }
+        true
+    }
+
+    fn drop_item(&mut self) -> bool {
+        let Some(index) = self.inventory.iter().position(|k| *k == ItemKind::Potion) else {
+            self.set_message("You have nothing to drop.");
+            return false;
+        };
+        self.inventory.remove(index);
+        self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion });
+        self.set_message("You drop a healing potion.");
         true
     }
 
@@ -248,7 +283,17 @@ impl DungeonState {
 
     fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
         ctx.cls();
-        ctx.print("riscvrogue -- dungeon sample state\n\n");
+        let start = self.message_shown.min(self.messages.len());
+        let end = (start + MESSAGE_LINES).min(self.messages.len());
+        for message in &self.messages[start..end] {
+            ctx.print(core::str::from_utf8(message).unwrap_or(""));
+            ctx.put_char(b'\n');
+        }
+        if end < self.messages.len() {
+            ctx.print("--more--\n");
+        } else {
+            ctx.put_char(b'\n');
+        }
 
         for y in 0..H {
             for x in 0..W {
@@ -275,23 +320,28 @@ impl DungeonState {
             ctx.put_char(b'\n');
         }
 
-        ctx.print("\nMove: h/j/k/l, arrows, keypad 1-9  g:get  i:quaff  >:stairs  S:save  L:load\n");
-        let seconds = ctx.now_ms() / 1000;
+        ctx.print("\nMove: hjkl/yubn arrows 1-9  ,/g:get  i:inv  q:quaff  d:drop  .:wait  >:stairs  S:save  L:load  O:opts  #quit\n");
         crate::cprint!(
             ctx.console_mut(),
-            "HP: {}/{}  STR: {}  XP: {}  Depth: {}  Turns: {}  Potions: {}  TIME: {:02}:{:02}\n",
+            "HP: {}/{}  STR: {}  XP: {}  Depth: {}  Turns: {}  Potions: {}\n",
             self.hit_points,
             24 + (self.depth as i32 - 1) * 4,
             self.strength,
             self.xp,
             self.depth,
             self.turn,
-            self.inventory.iter().filter(|k| **k == ItemKind::Potion).count(),
-            seconds / 60,
-            seconds % 60
+            self.inventory.iter().filter(|k| **k == ItemKind::Potion).count()
         );
-        ctx.print(core::str::from_utf8(&self.message).unwrap_or(""));
-        ctx.print("  [O: options]");
+        if self.options.inventory_open {
+            ctx.print("\n=== Inventory ===\n");
+            let potions = self.inventory.iter().filter(|k| **k == ItemKind::Potion).count();
+            if potions == 0 {
+                ctx.print("  (no potions)\n");
+            } else {
+                crate::cprint!(ctx.console_mut(), "  a - {} healing potion(s)\n", potions);
+            }
+            ctx.print("  i: close inventory\n");
+        }
 
         if self.options.menu_open {
             ctx.print("\n=== Options ===\n");
@@ -413,54 +463,6 @@ impl DungeonState {
         let west = self.is_wall(x as i32 - 1, y as i32);
         let east = self.is_wall(x as i32 + 1, y as i32);
 
-        // Edge-aware overrides:
-        // Keep genuine corners on the boundary, but collapse only the
-        // edge-facing T-junction artifacts to straight lines.
-        if y == 0 {
-            if south && east && west {
-                return 0xC4; // ─
-            }
-            if south && east {
-                return 0xDA; // ┌
-            }
-            if south && west {
-                return 0xBF; // ┐
-            }
-        }
-        if y == (H - 1) {
-            if north && east && west {
-                return 0xC4; // ─
-            }
-            if north && east {
-                return 0xC0; // └
-            }
-            if north && west {
-                return 0xD9; // ┘
-            }
-        }
-        if x == 0 {
-            if north && south && east {
-                return 0xB3; // │
-            }
-            if south && east {
-                return 0xDA; // ┌
-            }
-            if north && east {
-                return 0xC0; // └
-            }
-        }
-        if x == (W - 1) {
-            if north && south && west {
-                return 0xB3; // │
-            }
-            if south && west {
-                return 0xBF; // ┐
-            }
-            if north && west {
-                return 0xD9; // ┘
-            }
-        }
-
         match (north, south, west, east) {
             (true, true, true, true) => 0xC5,  // ┼
             (true, true, true, false) => 0xB4, // ┤
@@ -481,7 +483,9 @@ impl DungeonState {
 
     fn is_wall(&self, x: i32, y: i32) -> bool {
         if x < 0 || y < 0 || x >= W as i32 || y >= H as i32 {
-            return true;
+            // Out-of-bounds is not a wall: boundary walls should terminate
+            // cleanly rather than connect to imaginary neighbours.
+            return false;
         }
         matches!(self.tiles[(y as usize) * W + (x as usize)], TILE_WALL | TILE_DOOR)
     }
@@ -501,6 +505,91 @@ impl DungeonState {
             ctx.set_font(self.options.font.kernel_index());
             self.font_dirty = false;
         }
+    }
+
+    fn try_descend(&mut self) {
+        if let Some((sx, sy)) = self.stairs_pos() {
+            if self.px == sx && self.py == sy {
+                self.descend();
+            } else {
+                self.set_message("There are no stairs here.");
+            }
+        }
+    }
+
+    fn command_char(key: GameKey) -> Option<u8> {
+        match key {
+            GameKey::Char(ch) => Some(ch),
+            GameKey::Move { dx: -1, dy: 0 } => Some(b'h'),
+            GameKey::Move { dx: 1, dy: 0 } => Some(b'l'),
+            GameKey::Move { dx: 0, dy: -1 } => Some(b'k'),
+            GameKey::Move { dx: 0, dy: 1 } => Some(b'j'),
+            GameKey::Move { dx: -1, dy: -1 } => Some(b'y'),
+            GameKey::Move { dx: 1, dy: -1 } => Some(b'u'),
+            GameKey::Move { dx: -1, dy: 1 } => Some(b'b'),
+            GameKey::Move { dx: 1, dy: 1 } => Some(b'n'),
+            GameKey::Options => Some(b'O'),
+            _ => None,
+        }
+    }
+
+    fn handle_command_key(&mut self, key: GameKey) {
+        self.begin_action();
+        match Self::command_char(key) {
+            Some(ch) => {
+                if self.command_buf.len() < 16 {
+                    self.command_buf.push(ch);
+                }
+                let command = self.command_buf.as_slice();
+                if command == b"#quit" {
+                    self.command_buf.clear();
+                    self.confirm_quit = true;
+                    self.replace_message("Really quit? [yn]");
+                } else if command == b"#down" || command == b"#descend" {
+                    self.command_buf.clear();
+                    self.begin_action();
+                    self.try_descend();
+                } else if b"#quit".starts_with(command)
+                    || b"#down".starts_with(command)
+                    || b"#descend".starts_with(command)
+                {
+                    let mut prompt = b"Command: ".to_vec();
+                    prompt.extend_from_slice(command);
+                    let text = core::str::from_utf8(&prompt).unwrap_or("Command:");
+                    self.replace_message(text);
+                } else {
+                    self.command_buf.clear();
+                    self.replace_message("Unknown command.");
+                }
+            }
+            _ => {
+                self.command_buf.clear();
+                self.replace_message("Cancelled.");
+            }
+        }
+    }
+
+    fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
+        let visibility = self.compute_visibility();
+        self.update_explored(&visibility);
+        self.render(ctx, &visibility);
+    }
+
+    fn begin_action(&mut self) {
+        self.message_shown = self.messages.len();
+    }
+
+    fn finish_action(&mut self, before_len: usize) {
+        if self.messages.len() == before_len && before_len > 0 {
+            // Keep the most recent line visible when an action produces no
+            // new message of its own.
+            self.message_shown = before_len - 1;
+        }
+    }
+
+    fn replace_message(&mut self, text: &str) {
+        self.message_shown = self.messages.len();
+        self.set_message(text);
     }
 
     fn is_dead(&self) -> bool {
@@ -644,19 +733,50 @@ impl GameState for DungeonState {
             };
         }
 
+        let key = ctx.poll_key();
+
+        // A full message page waits for acknowledgement before another
+        // command can be issued, just like Hack/NetHack's --more-- prompt.
+        if self.has_more_messages() {
+            if key.is_some() {
+                self.acknowledge_messages();
+            }
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+
         // Consume and apply input before drawing. The console flushes its
         // framebuffer when the engine goes idle, so drawing before handling
         // the key would leave the result invisible until the next wake-up.
-        if let Some(key) = ctx.poll_key() {
-            if self.options.menu_open {
+        if let Some(key) = key {
+            if self.confirm_quit {
+                match Self::command_char(key) {
+                    Some(b'y') | Some(b'Y') => return TickResult::Quit,
+                    _ => {
+                        self.confirm_quit = false;
+                        self.replace_message("Quit cancelled.");
+                    }
+                }
+            } else if !self.command_buf.is_empty() || matches!(key, GameKey::Char(b'#')) {
+                self.handle_command_key(key);
+            } else if matches!(key, GameKey::Quit) {
+                self.confirm_quit = true;
+                self.replace_message("Really quit? [yn]");
+            } else if self.options.menu_open {
                 if matches!(self.on_options_key(key, ctx), TickResult::Quit) {
                     return TickResult::Quit;
                 }
             } else {
+                let before = self.messages.len();
+                self.begin_action();
+                if !matches!(key, GameKey::Char(b'i')) {
+                    self.options.inventory_open = false;
+                }
+                let mut reloaded = false;
                 match key {
                     GameKey::Quit => {
-                        ctx.print("\nLeaving dungeon...\n");
-                        return TickResult::Quit;
+                        self.confirm_quit = true;
+                        self.replace_message("Really quit? [yn]");
                     }
                     GameKey::Options => {
                         self.options.menu_open = true;
@@ -677,24 +797,30 @@ impl GameState for DungeonState {
                             }
                         }
                     }
-                    GameKey::Char(b'g') => {
+                    GameKey::Char(b',') | GameKey::Char(b'g') => {
                         if self.pick_item_at_player() {
                             self.end_turn();
                         }
                     }
                     GameKey::Char(b'i') => {
+                        self.options.inventory_open = !self.options.inventory_open;
+                    }
+                    GameKey::Char(b'q') => {
                         if self.quaff_potion() {
                             self.end_turn();
                         }
                     }
-                    GameKey::Char(b'>') => {
-                        if let Some((sx, sy)) = self.stairs_pos() {
-                            if self.px == sx && self.py == sy {
-                                self.descend();
-                            } else {
-                                self.set_message("There are no stairs here.");
-                            }
+                    GameKey::Char(b'd') => {
+                        if self.drop_item() {
+                            self.end_turn();
                         }
+                    }
+                    GameKey::Char(b'.') => {
+                        self.set_message("You wait.");
+                        self.end_turn();
+                    }
+                    GameKey::Char(b'>') => {
+                        self.try_descend();
                     }
                     GameKey::Char(b'S') => {
                         let bytes = crate::save::encode(self);
@@ -714,6 +840,7 @@ impl GameState for DungeonState {
                                     self.options = options;
                                     self.font_dirty = font_dirty;
                                     self.set_message("Game loaded.");
+                                    reloaded = true;
                                 }
                                 None => self.set_message("Save data is corrupt."),
                             }
@@ -723,23 +850,20 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(_) | GameKey::Unknown => {}
                 }
+                if !reloaded {
+                    self.finish_action(before);
+                }
             }
             // A menu key may have changed the font or tile style.
             self.apply_options(ctx);
         }
 
-        let visibility = self.compute_visibility();
-        self.update_explored(&visibility);
-        self.render(ctx, &visibility);
+        self.render_current(ctx);
         TickResult::Continue
     }
 
-    fn next_deadline(&self, now_ms: u64) -> Option<u64> {
-        if self.is_dead() || self.options.menu_open {
-            None
-        } else {
-            Some(now_ms.saturating_add(1000 - now_ms % 1000))
-        }
+    fn next_deadline(&self, _now_ms: u64) -> Option<u64> {
+        None
     }
 }
 
@@ -749,6 +873,7 @@ pub(crate) struct DisplayOptions {
     graphical_tiles: bool,
     color: bool,
     menu_open: bool,
+    inventory_open: bool,
 }
 
 impl Default for DisplayOptions {
@@ -758,6 +883,7 @@ impl Default for DisplayOptions {
             graphical_tiles: true,
             color: true,
             menu_open: false,
+            inventory_open: false,
         }
     }
 }
@@ -1349,4 +1475,23 @@ mod tests {
         assert_eq!(state.strength, 14);
         assert_eq!(state.inventory, vec![ItemKind::Potion]);
     }
+    #[test]
+    fn long_message_batches_page_with_more() {
+        let mut state = DungeonState::new_with_seed(1);
+        state.messages.clear();
+        state.message_shown = 0;
+        for i in 0..5 {
+            let mut msg = alloc::string::String::from("message ");
+            msg.push_str(&alloc::format!("{}", i));
+            state.set_message(&msg);
+        }
+        assert!(state.has_more_messages());
+        assert_eq!(state.messages.len() - state.message_shown, 5);
+        state.acknowledge_messages();
+        assert_eq!(state.messages.len() - state.message_shown, 2);
+        assert!(!state.has_more_messages());
+        state.begin_action();
+        assert_eq!(state.message_shown, state.messages.len());
+    }
+
 }

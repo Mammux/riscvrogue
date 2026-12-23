@@ -16,9 +16,25 @@ pub fn decode_key(byte: u8) -> GameKey {
         b'u' | b'9' => GameKey::Move { dx: 1, dy: -1 },
         b'b' | b'1' => GameKey::Move { dx: -1, dy: 1 },
         b'n' | b'3' => GameKey::Move { dx: 1, dy: 1 },
-        b'O' | b'o' => GameKey::Options,
-        b'q' | 0x03 | 0x04 => GameKey::Quit,
+        b'O' => GameKey::Options,
+        // Ctrl-C / Ctrl-D remain an emergency quit. Plain `q` is quaff,
+        // as in Hack and NetHack.
+        0x03 | 0x04 => GameKey::Quit,
         b' '..=b'~' => GameKey::Char(byte),
         _ => GameKey::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roguelike_commands_are_not_reserved_or_aliased() {
+        assert!(matches!(decode_key(b'q'), GameKey::Char(b'q')));
+        assert!(matches!(decode_key(b'o'), GameKey::Char(b'o')));
+        assert!(matches!(decode_key(b'O'), GameKey::Options));
+        assert!(matches!(decode_key(b'y'), GameKey::Move { dx: -1, dy: -1 }));
+        assert!(matches!(decode_key(0x03), GameKey::Quit));
     }
 }

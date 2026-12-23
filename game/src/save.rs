@@ -9,7 +9,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -65,7 +65,14 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     payload.extend(state.inventory.iter().map(|kind| *kind as u8));
-    payload.extend_from_slice(&state.message);
+    let start = state.message_shown.min(state.messages.len());
+    let visible = &state.messages[start..];
+    push_u16(&mut payload, visible.len().min(u16::MAX as usize) as u16);
+    for message in visible.iter().take(u16::MAX as usize) {
+        let bytes = &message[..message.len().min(u16::MAX as usize)];
+        push_u16(&mut payload, bytes.len() as u16);
+        payload.extend_from_slice(bytes);
+    }
 
     let mut out = Vec::with_capacity(HEADER_LEN + payload.len());
     out.extend_from_slice(MAGIC);
@@ -195,7 +202,18 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     for _ in 0..inv_len {
         inventory.push(ItemKind::from_u8(r.u8()?)?);
     }
-    let message = r.take(r.remaining())?.to_vec();
+    let message_count = r.u16()? as usize;
+    if message_count > 64 {
+        return None;
+    }
+    let mut messages = Vec::with_capacity(message_count);
+    for _ in 0..message_count {
+        let len = r.u16()? as usize;
+        messages.push(r.take(len)?.to_vec());
+    }
+    if r.remaining() != 0 {
+        return None;
+    }
 
     Some(DungeonState {
         tiles,
@@ -214,7 +232,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         rng,
         items,
         inventory,
-        message,
+        messages,
+        message_shown: 0,
+        command_buf: Vec::new(),
+        confirm_quit: false,
     })
 }
 
