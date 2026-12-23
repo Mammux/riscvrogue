@@ -328,6 +328,29 @@ impl ItemKind {
         }
     }
 
+    /// Natural indefinite article/phrase for messages such as pickups.
+    pub(crate) fn article(self) -> &'static str {
+        match self {
+            ItemKind::ClothGloves
+            | ItemKind::LeatherGloves
+            | ItemKind::GauntletsOfStrength
+            | ItemKind::ClothTrousers
+            | ItemKind::LeatherTrousers
+            | ItemKind::StuddedTrousers
+            | ItemKind::SoftBoots
+            | ItemKind::LeatherBoots
+            | ItemKind::IronBoots
+            | ItemKind::ElvenBoots => "a pair of",
+            ItemKind::PaddedArmor
+            | ItemKind::LeatherArmor
+            | ItemKind::ChainMail
+            | ItemKind::PlateArmor
+            | ItemKind::RunicArmor
+            | ItemKind::GoblinArmor => "a suit of",
+            _ => "a",
+        }
+    }
+
     pub(crate) fn is_gear(self) -> bool {
         !self.slots().is_empty()
     }
@@ -759,7 +782,9 @@ impl DungeonState {
             return false;
         }
         self.inventory.push(item.kind);
-        let mut msg = alloc::string::String::from("You pick up a ");
+        let mut msg = alloc::string::String::from("You pick up ");
+        msg.push_str(item.kind.article());
+        msg.push(' ');
         msg.push_str(item.kind.name());
         msg.push('.');
         self.set_message(&msg);
@@ -791,7 +816,8 @@ impl DungeonState {
             if item.kind == ItemKind::Gold {
                 msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
             } else {
-                msg.push_str("a ");
+                msg.push_str(item.kind.article());
+                msg.push(' ');
                 msg.push_str(item.kind.name());
             }
         }
@@ -1968,7 +1994,9 @@ impl DungeonState {
                         ItemKind::GoblinArmor
                     };
                     self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
-                    let mut msg = alloc::string::String::from("It drops a ");
+                    let mut msg = alloc::string::String::from("It drops ");
+                    msg.push_str(drop.article());
+                    msg.push(' ');
                     msg.push_str(drop.name());
                     msg.push('.');
                     self.set_message(&msg);
@@ -1978,7 +2006,9 @@ impl DungeonState {
                 if self.rng.next_u32() % 100 < drop_chance {
                     let drop = random_gear_loot(self.depth, &mut self.rng);
                     self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
-                    let mut msg = alloc::string::String::from("It drops a ");
+                    let mut msg = alloc::string::String::from("It drops ");
+                    msg.push_str(drop.article());
+                    msg.push(' ');
                     msg.push_str(drop.name());
                     msg.push('.');
                     self.set_message(&msg);
@@ -3717,6 +3747,44 @@ mod tests {
             .collect();
         assert!(text.iter().any(|m| m.contains("Your rapier pierces")));
         assert!(text.iter().any(|m| m.contains("Your offhand rusty dagger stabs")));
+    }
+
+    #[test]
+    fn pickup_messages_use_natural_articles() {
+        let mut state = DungeonState::new_with_seed(91);
+        state.items.clear();
+        state.inventory.clear();
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::ClothGloves,
+            amount: 0,
+        });
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a pair of cloth gloves.");
+
+        state.inventory.clear();
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::LeatherArmor,
+            amount: 0,
+        });
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a suit of leather armor.");
+
+        state.inventory.clear();
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::IronBoots,
+            amount: 0,
+        });
+        state.describe_current_space();
+        assert_eq!(
+            state.messages.last().unwrap().as_slice(),
+            b"On the ground here: a pair of iron boots."
+        );
     }
 
 }
