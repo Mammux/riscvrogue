@@ -125,7 +125,9 @@ features implemented by the game:
 - `O`: options (`F` font, `G` graphical tiles, `C` color, `K` keymap: `no`
   default or `en`, `O` close). Changed options are stored on disk separately
   from game saves and reloaded on the next boot.
-- `#quit`, then `y`: quit and power off via SBI. Ctrl-C also asks for
+- Extended commands start with `#` and run on Enter. Unambiguous prefixes
+  work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, and
+  `#de` also descends; `#d` alone reports ambiguity. Ctrl-C also asks for
   confirmation.
 
 Status messages appear at the top of the screen. If one turn produces more

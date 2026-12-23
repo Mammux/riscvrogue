@@ -17,6 +17,10 @@ pub fn decode_key(byte: u8) -> GameKey {
         b'b' | b'1' => GameKey::Move { dx: -1, dy: 1 },
         b'n' | b'3' => GameKey::Move { dx: 1, dy: 1 },
         b'O' => GameKey::Options,
+        // Backspace / delete for editing extended commands.
+        0x08 | 0x7f => GameKey::Char(0x08),
+        // Enter submits an extended command.
+        b'\r' | b'\n' => GameKey::Char(b'\n'),
         // Ctrl-C / Ctrl-D remain an emergency quit. Plain `q` is quaff,
         // as in Hack and NetHack.
         0x03 | 0x04 => GameKey::Quit,

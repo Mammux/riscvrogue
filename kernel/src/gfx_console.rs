@@ -671,6 +671,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         // ISO key between left Shift and Z: < / > on a Norwegian layout.
         86 => if shift { b'>' } else { b'<' },
         28 => b'\n',
+        14 => 0x08, // Backspace, used while editing extended commands.
         57 => b' ',
 
         // Arrow keys (Linux evdev KEY_LEFT/UP/RIGHT/DOWN).
@@ -697,9 +698,10 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         104 => b'9', // PageUp
         _ => return None,
     };
-    // The game's byte-oriented console supports ASCII only; ignore symbols
-    // outside that range (e.g. the currency sign on the Norwegian number row).
-    if key < 0x20 || key > 0x7e {
+    // The game's byte-oriented console supports ASCII plus backspace;
+    // ignore symbols outside that range (e.g. the currency sign on the
+    // Norwegian number row).
+    if !(key == 0x08 || (0x20..=0x7e).contains(&key)) {
         return None;
     }
     Some(key)

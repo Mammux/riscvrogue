@@ -606,37 +606,70 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        match Self::command_char(key) {
-            Some(ch) => {
-                if self.command_buf.len() < 16 {
-                    self.command_buf.push(ch);
-                }
-                let command = self.command_buf.as_slice();
-                if command == b"#quit" {
-                    self.command_buf.clear();
-                    self.confirm_quit = true;
-                    self.replace_message("Really quit? [yn]");
-                } else if command == b"#down" || command == b"#descend" {
-                    self.command_buf.clear();
-                    self.begin_action();
-                    self.try_descend();
-                } else if b"#quit".starts_with(command)
-                    || b"#down".starts_with(command)
-                    || b"#descend".starts_with(command)
-                {
-                    let mut prompt = b"Command: ".to_vec();
-                    prompt.extend_from_slice(command);
-                    let text = core::str::from_utf8(&prompt).unwrap_or("Command:");
-                    self.replace_message(text);
-                } else {
-                    self.command_buf.clear();
-                    self.replace_message("Unknown command.");
+        const COMMANDS: [&[u8]; 3] = [b"#quit", b"#down", b"#descend"];
+
+        let Some(ch) = Self::command_char(key) else {
+            self.command_buf.clear();
+            self.replace_message("Cancelled.");
+            return;
+        };
+
+        if ch == b'\n' || ch == b'\r' {
+            let command = self.command_buf.clone();
+            self.command_buf.clear();
+            if command.len() <= 1 {
+                self.replace_message("Cancelled.");
+                return;
+            }
+            let mut matched: Option<&[u8]> = None;
+            let mut matches = 0usize;
+            for candidate in COMMANDS {
+                if candidate.starts_with(command.as_slice()) {
+                    matches += 1;
+                    matched = Some(candidate);
                 }
             }
-            _ => {
+            if matches == 0 {
+                self.replace_message("Unknown command.");
+            } else if matches > 1 {
+                self.replace_message("Ambiguous command.");
+            } else if let Some(full) = matched {
+                match full {
+                    b"#quit" => {
+                        self.confirm_quit = true;
+                        self.replace_message("Really quit? [yn]");
+                    }
+                    b"#down" | b"#descend" => {
+                        self.begin_action();
+                        self.try_descend();
+                    }
+                    _ => self.replace_message("Unknown command."),
+                }
+            }
+            return;
+        }
+
+        if ch == 0x08 {
+            if self.command_buf.len() > 1 {
+                self.command_buf.pop();
+            } else {
                 self.command_buf.clear();
                 self.replace_message("Cancelled.");
+                return;
             }
+        } else if self.command_buf.len() < 16 {
+            self.command_buf.push(ch);
+        }
+
+        let command = self.command_buf.as_slice();
+        if COMMANDS.iter().any(|candidate| candidate.starts_with(command)) {
+            let mut prompt = b"Command: ".to_vec();
+            prompt.extend_from_slice(command);
+            let text = core::str::from_utf8(&prompt).unwrap_or("Command:");
+            self.replace_message(text);
+        } else {
+            self.command_buf.clear();
+            self.replace_message("Unknown command.");
         }
     }
 
@@ -1676,6 +1709,26 @@ mod tests {
         let visible = state.compute_visibility();
         assert!(visible[5 * W + 7], "wall beside visible floor is visible");
         assert!(!visible[5 * W + 8], "wall behind that wall must stay hidden");
+    }
+
+    #[test]
+    fn extended_commands_run_on_enter_and_accept_unique_prefixes() {
+        let mut state = DungeonState::new_with_seed(2);
+        for ch in b"#qu" {
+            state.handle_command_key(GameKey::Char(*ch));
+        }
+        assert!(!state.confirm_quit, "must not execute before Enter");
+        state.handle_command_key(GameKey::Char(b'\n'));
+        assert!(state.confirm_quit, "#qu<return> uniquely selects #quit");
+
+        let mut state = DungeonState::new_with_seed(2);
+        for ch in b"#d" {
+            state.handle_command_key(GameKey::Char(*ch));
+        }
+        state.handle_command_key(GameKey::Char(b'\n'));
+        let last = state.messages.last().unwrap();
+        assert_eq!(last.as_slice(), b"Ambiguous command.");
+        assert!(!state.confirm_quit);
     }
 
 }

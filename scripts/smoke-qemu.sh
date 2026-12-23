@@ -15,6 +15,7 @@ trap 'rm -f "$LOG"' EXIT
         printf '%s' "$char"
         sleep 0.2
     done
+    printf '\n'
     sleep 0.4
     printf 'y'
 ) | qemu-system-riscv64 \
