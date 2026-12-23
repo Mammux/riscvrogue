@@ -283,17 +283,21 @@ impl DungeonState {
 
     fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
         ctx.cls();
+        // Fixed-height message panel: three message rows plus one prompt row.
+        // Keeping the panel height constant means the map never shifts when
+        // messages wrap across multiple lines or --more-- appears.
         let start = self.message_shown.min(self.messages.len());
         let end = (start + MESSAGE_LINES).min(self.messages.len());
-        for message in &self.messages[start..end] {
-            ctx.print(core::str::from_utf8(message).unwrap_or(""));
+        for row in 0..MESSAGE_LINES {
+            if start + row < end {
+                ctx.print(core::str::from_utf8(&self.messages[start + row]).unwrap_or(""));
+            }
             ctx.put_char(b'\n');
         }
         if end < self.messages.len() {
-            ctx.print("--more--\n");
-        } else {
-            ctx.put_char(b'\n');
+            ctx.print("--more--");
         }
+        ctx.put_char(b'\n');
 
         for y in 0..H {
             for x in 0..W {
@@ -320,10 +324,11 @@ impl DungeonState {
             ctx.put_char(b'\n');
         }
 
-        ctx.print("\nMove: hjkl/yubn arrows 1-9  ,/g:get  i:inv  q:quaff  d:drop  .:wait  >:stairs  S:save  L:load  O:opts  #quit\n");
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
         crate::cprint!(
             ctx.console_mut(),
-            "HP: {}/{}  STR: {}  XP: {}  Depth: {}  Turns: {}  Potions: {}\n",
+            " HP {}/{}  |  STR {}  |  XP {}  |  Depth {}  |  Turn {}  |  Potions {}\n",
             self.hit_points,
             24 + (self.depth as i32 - 1) * 4,
             self.strength,
@@ -332,6 +337,10 @@ impl DungeonState {
             self.turn,
             self.inventory.iter().filter(|k| **k == ItemKind::Potion).count()
         );
+        ctx.set_sgr(90);
+        ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,/g   Inv i   Quaff q   Drop d   Wait .\n");
+        ctx.print(" Stairs > (#down)   Save S   Load L   Options O   Quit #quit");
+        ctx.reset_style();
         if self.options.inventory_open {
             ctx.print("\n=== Inventory ===\n");
             let potions = self.inventory.iter().filter(|k| **k == ItemKind::Potion).count();
