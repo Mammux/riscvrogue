@@ -401,6 +401,14 @@ impl game::io::Console for FramebufferConsole {
         }
         crate::timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
     }
+
+    fn save_slot(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_save(bytes)
+    }
+
+    fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_save()
+    }
 }
 
 #[derive(Clone, Copy)]

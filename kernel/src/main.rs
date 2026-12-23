@@ -32,6 +32,7 @@ mod gfx_console;
 mod paging;
 mod plic;
 mod sbi;
+mod storage;
 mod timer;
 mod trap;
 mod uart;
@@ -151,6 +152,12 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     uart::init();
     let mut uart_console = uart::UartConsole::new();
     cprintln!(&mut uart_console, "[riscvrogue] UART console online");
+    let storage_ok = storage::init();
+    if storage_ok {
+        cprintln!(&mut uart_console, "[riscvrogue] block storage online");
+    } else {
+        cprintln!(&mut uart_console, "[riscvrogue] no block storage; saves disabled");
+    }
 
     let mut gfx_console = match gfx_console::FramebufferConsole::new() {
         Ok(console) => {
