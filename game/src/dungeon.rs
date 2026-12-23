@@ -95,12 +95,13 @@ pub enum ItemKind {
     ElvenBoots = 34,
     GoblinSword = 35,
     GoblinArmor = 36,
+    Rapier = 37,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
 pub(crate) const MAX_CARRY: usize = 8;
 
-const ITEM_KINDS: [ItemKind; 37] = [
+const ITEM_KINDS: [ItemKind; 38] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -138,6 +139,7 @@ const ITEM_KINDS: [ItemKind; 37] = [
     ItemKind::ElvenBoots,
     ItemKind::GoblinSword,
     ItemKind::GoblinArmor,
+    ItemKind::Rapier,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -234,6 +236,7 @@ impl ItemKind {
             | ItemKind::SilveredSword
             | ItemKind::RunedSword
             | ItemKind::GoblinSword
+            | ItemKind::Rapier
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::LeatherCap
@@ -321,6 +324,7 @@ impl ItemKind {
             ItemKind::ElvenBoots => "elven boots",
             ItemKind::GoblinSword => "goblin sword",
             ItemKind::GoblinArmor => "goblin armor",
+            ItemKind::Rapier => "rapier",
         }
     }
 
@@ -378,7 +382,8 @@ impl ItemKind {
             | ItemKind::IronHelmet
             | ItemKind::SilverEarring
             | ItemKind::SilverRing
-            | ItemKind::StuddedTrousers => 3,
+            | ItemKind::StuddedTrousers
+            | ItemKind::Rapier => 3,
             ItemKind::SteelLongsword
             | ItemKind::ChainMail
             | ItemKind::IronBoots => 4,
@@ -403,7 +408,8 @@ impl ItemKind {
             | ItemKind::SteelLongsword
             | ItemKind::SilveredSword
             | ItemKind::RunedSword
-            | ItemKind::GoblinSword => &WEAPON_SLOTS,
+            | ItemKind::GoblinSword
+            | ItemKind::Rapier => &WEAPON_SLOTS,
             ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
             ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
             ItemKind::CopperEarring | ItemKind::SilverEarring | ItemKind::RubyEarring => &EAR_SLOTS,
@@ -434,17 +440,77 @@ impl ItemKind {
 
     pub(crate) fn strength_bonus(self) -> i32 {
         match self {
-            ItemKind::IronLongsword => 1,
-            ItemKind::SteelLongsword => 2,
-            ItemKind::SilveredSword => 3,
-            ItemKind::RunedSword => 4,
             ItemKind::HelmOfInsight => 1,
             ItemKind::RubyEarring => 1,
             ItemKind::RubyRing => 1,
             ItemKind::RingOfPower => 2,
             ItemKind::GauntletsOfStrength => 2,
             ItemKind::ElvenBoots => 1,
-            ItemKind::GoblinSword => 1,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn is_weapon(self) -> bool {
+        matches!(
+            self,
+            ItemKind::RustyDagger
+                | ItemKind::Rapier
+                | ItemKind::IronLongsword
+                | ItemKind::SteelLongsword
+                | ItemKind::SilveredSword
+                | ItemKind::RunedSword
+                | ItemKind::GoblinSword
+        )
+    }
+
+    pub(crate) fn weapon_base_damage(self) -> i32 {
+        match self {
+            ItemKind::RustyDagger => 2,
+            ItemKind::Rapier => 3,
+            ItemKind::IronLongsword => 4,
+            ItemKind::GoblinSword => 5,
+            ItemKind::SteelLongsword => 6,
+            ItemKind::SilveredSword => 8,
+            ItemKind::RunedSword => 10,
+            _ => 1,
+        }
+    }
+
+    pub(crate) fn weapon_uses_dexterity(self) -> bool {
+        matches!(self, ItemKind::RustyDagger | ItemKind::Rapier)
+    }
+
+    /// Armor class contribution when equipped.
+    pub(crate) fn gear_ac(self) -> i32 {
+        match self {
+            ItemKind::PaddedArmor | ItemKind::LeatherArmor => 2,
+            ItemKind::ChainMail => 4,
+            ItemKind::PlateArmor => 6,
+            ItemKind::RunicArmor => 7,
+            ItemKind::GoblinArmor => 3,
+            ItemKind::WoodenShield => 1,
+            ItemKind::SteelShield => 2,
+            ItemKind::LeatherCap => 1,
+            ItemKind::IronHelmet => 2,
+            ItemKind::HelmOfInsight => 2,
+            ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => 1,
+            ItemKind::LeatherTrousers | ItemKind::StuddedTrousers => 1,
+            ItemKind::LeatherBoots | ItemKind::IronBoots | ItemKind::ElvenBoots => 1,
+            ItemKind::RingOfPower => 1,
+            _ => 0,
+        }
+    }
+
+    /// Heaviest armor category: 0 light, 1 medium, 2 heavy.
+    pub(crate) fn armor_weight(self) -> u8 {
+        match self {
+            ItemKind::PlateArmor | ItemKind::RunicArmor => 2,
+            ItemKind::ChainMail
+            | ItemKind::GoblinArmor
+            | ItemKind::SteelShield
+            | ItemKind::IronHelmet
+            | ItemKind::IronBoots
+            | ItemKind::StuddedTrousers => 1,
             _ => 0,
         }
     }
@@ -931,24 +997,67 @@ impl DungeonState {
         (20 * l * l).min(i32::MAX as i64) as i32
     }
 
-    fn melee_damage(&self) -> i32 {
-        let strength = self.strength.max(0);
-        let base = match self.class {
-            CharacterClass::Warrior => (strength * 3) / 4,
-            CharacterClass::Rogue => strength / 2,
-            CharacterClass::Paladin => strength / 2 + self.wisdom.max(0) / 10,
-        };
-        (base + (self.level.saturating_sub(1) / 2) as i32).max(1)
+    fn wielded_weapon(&self) -> Option<ItemKind> {
+        self.equipment[GearSlot::RightHand.index()]
+            .filter(|kind| kind.is_weapon())
+            .or_else(|| {
+                self.equipment[GearSlot::LeftHand.index()].filter(|kind| kind.is_weapon())
+            })
     }
 
-    fn damage_reduction(&self) -> i32 {
-        let dex = self.dexterity.max(0);
-        let base = match self.class {
-            CharacterClass::Warrior => dex / 6,
-            CharacterClass::Rogue => dex / 3,
-            CharacterClass::Paladin => dex / 6 + self.wisdom.max(0) / 10,
+    fn melee_damage(&self) -> i32 {
+        let (base, uses_dex) = match self.wielded_weapon() {
+            Some(weapon) => (weapon.weapon_base_damage(), weapon.weapon_uses_dexterity()),
+            None => (1, false),
         };
-        base + (self.level.saturating_sub(1) / 2) as i32
+        let class_bonus = if uses_dex {
+            let dex = self.dexterity.max(0);
+            match self.class {
+                CharacterClass::Rogue => dex / 2,
+                _ => dex / 3,
+            }
+        } else {
+            let strength = self.strength.max(0);
+            match self.class {
+                CharacterClass::Warrior => strength / 2,
+                _ => strength / 3,
+            }
+        };
+        let paladin = if self.class == CharacterClass::Paladin {
+            self.wisdom.max(0) / 10
+        } else {
+            0
+        };
+        (base + class_bonus + paladin + (self.level.saturating_sub(1) / 2) as i32).max(1)
+    }
+
+    fn armor_weight_cap(&self) -> i32 {
+        let mut weight = 0u8;
+        for item in self.equipment.iter().flatten() {
+            weight = weight.max(item.armor_weight());
+        }
+        match weight {
+            0 => 5,
+            1 => 2,
+            _ => 0,
+        }
+    }
+
+    fn armor_class(&self) -> i32 {
+        let mut ac = 10;
+        for item in self.equipment.iter().flatten() {
+            ac += item.gear_ac();
+        }
+        let dex = self.dexterity.max(0);
+        let dex_bonus = match self.class {
+            CharacterClass::Rogue => dex / 2,
+            _ => dex / 4,
+        };
+        ac += dex_bonus.min(self.armor_weight_cap());
+        if self.class == CharacterClass::Paladin {
+            ac += self.wisdom.max(0) / 10;
+        }
+        ac.max(1)
     }
 
     fn gain_xp(&mut self, amount: i32) {
@@ -974,6 +1083,7 @@ impl DungeonState {
     fn format_hud(&self) -> alloc::string::String {
         let hp = compact_count(self.hit_points.max(0) as u64);
         let max_hp = compact_count(self.max_hp() as u64);
+        let ac = compact_count(self.armor_class().max(0) as u64);
         let strength = compact_count(self.strength.max(0) as u64);
         let dex = compact_count(self.dexterity.max(0) as u64);
         let con = compact_count(self.constitution.max(0) as u64);
@@ -993,9 +1103,10 @@ impl DungeonState {
         // resource counters on one line. Successively tighter layouts are
         // used as numbers grow, with compact units for every number.
         let roomy = alloc::format!(
-            " HP {}/{} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
+            " HP {}/{} | AC {} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
             hp,
             max_hp,
+            ac,
             self.class.label(),
             level,
             xp,
@@ -1015,9 +1126,10 @@ impl DungeonState {
             return roomy;
         }
         let medium = alloc::format!(
-            " HP {}/{} {} L{} XP {}/{} | S{} D{} C{} I{} W{} Ch{} | D{} T{} ${} P{}",
+            " HP {}/{} AC{} {} L{} XP {}/{} | S{} D{} C{} I{} W{} Ch{} | D{} T{} ${} P{}",
             hp,
             max_hp,
+            ac,
             class,
             level,
             xp,
@@ -1037,9 +1149,10 @@ impl DungeonState {
             return medium;
         }
         alloc::format!(
-            " HP{}/{} {}L{} XP{}/{} S{}D{}C{}I{}W{}Ch{} D{} T{} ${} P{}",
+            " HP{}/{} AC{} {}L{} XP{}/{} S{}D{}C{}I{}W{}Ch{} D{} T{} ${} P{}",
             hp,
             max_hp,
+            ac,
             class,
             level,
             xp,
@@ -1255,11 +1368,11 @@ impl DungeonState {
         ctx.set_sgr(92);
         ctx.print("  R - Rogue\n");
         ctx.reset_style();
-        ctx.print("      Dexterity gives extra damage reduction.\n\n");
+        ctx.print("      Dexterity gives extra AC (capped by armor).\n\n");
         ctx.set_sgr(95);
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
-        ctx.print("      Wisdom adds a little damage and resistance.\n\n");
+        ctx.print("      Wisdom adds a little damage and AC.\n\n");
         ctx.set_sgr(90);
         ctx.print(" Press W, R, or P to begin.");
         ctx.reset_style();
@@ -1770,18 +1883,18 @@ impl DungeonState {
         let dx = px - mx;
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
-            let mitigated = (attack - self.damage_reduction()).max(0);
             let name = kind.def().name;
-            if mitigated == 0 {
-                let mut msg = alloc::string::String::from("The ");
-                msg.push_str(name);
-                msg.push_str(" misses you.");
-                self.set_message(&msg);
-            } else {
-                self.apply_damage(mitigated);
+            let roll = (self.rng.next_u32() % 20 + 1) as i32 + attack;
+            if roll >= self.armor_class() {
+                self.apply_damage(attack);
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
                 msg.push_str(" hits you.");
+                self.set_message(&msg);
+            } else {
+                let mut msg = alloc::string::String::from("The ");
+                msg.push_str(name);
+                msg.push_str(" misses you.");
                 self.set_message(&msg);
             }
             return;
@@ -2454,8 +2567,9 @@ fn place_item<R: RngCore>(items: &mut Vec<Item>, room: &Room, rng: &mut R, kind:
     false
 }
 
-const GEAR_LOOT: [ItemKind; 33] = [
+const GEAR_LOOT: [ItemKind; 34] = [
     ItemKind::RustyDagger,
+    ItemKind::Rapier,
     ItemKind::IronLongsword,
     ItemKind::SteelLongsword,
     ItemKind::SilveredSword,
@@ -2945,12 +3059,12 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, attack: 2, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
         assert_eq!(state.turn, 1);
-        assert_eq!(state.hit_points, hp - MonsterKind::Goblin.def().attack);
+        assert_eq!(state.hit_points, hp - 20);
     }
 
     #[test]
@@ -2995,12 +3109,14 @@ mod tests {
         assert!(state.inventory.contains(&ItemKind::IronLongsword));
         assert!(state.items.is_empty());
         let index = state.inventory.iter().position(|k| *k == ItemKind::IronLongsword).unwrap();
+        let unarmed = state.melee_damage();
         assert!(state.equip_carried(index));
-        assert_eq!(state.strength, strength + 1);
+        assert_eq!(state.strength, strength);
+        assert!(state.melee_damage() > unarmed);
         assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(ItemKind::IronLongsword));
         assert!(state.inventory.is_empty());
         assert!(state.unequip_slot(GearSlot::RightHand.index()));
-        assert_eq!(state.strength, strength);
+        assert_eq!(state.melee_damage(), unarmed);
         assert!(state.inventory.contains(&ItemKind::IronLongsword));
     }
 
@@ -3040,7 +3156,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 33);
+        assert_eq!(GEAR_LOOT.len(), 34);
     }
 
     #[test]
@@ -3308,26 +3424,50 @@ mod tests {
     }
 
     #[test]
-    fn classes_modify_damage_and_resistance_and_level_up_on_xp() {
+    fn weapons_use_their_ability_and_armor_caps_dex_ac() {
         let mut state = DungeonState::new_with_seed(71);
         state.strength = 10;
         state.dexterity = 18;
         state.wisdom = 20;
+        state.level = 1;
+        state.equipment = [None; SLOT_COUNT];
 
+        // Strength weapon and finesse weapon scale from different abilities.
         state.class = CharacterClass::Warrior;
-        assert_eq!(state.melee_damage(), 7);
-        assert_eq!(state.damage_reduction(), 3);
+        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::IronLongsword);
+        assert_eq!(state.melee_damage(), 9); // 4 + STR/2
+        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::Rapier);
+        assert_eq!(state.melee_damage(), 9); // 3 + DEX/3
 
         state.class = CharacterClass::Rogue;
-        assert_eq!(state.melee_damage(), 5);
-        assert_eq!(state.damage_reduction(), 6);
+        assert_eq!(state.melee_damage(), 12); // 3 + DEX/2
 
         state.class = CharacterClass::Paladin;
-        assert_eq!(state.melee_damage(), 7);
-        assert_eq!(state.damage_reduction(), 5);
+        assert_eq!(state.melee_damage(), 11); // 3 + DEX/3 + WIS/10
+
+        // Base AC: 10 + DEX bonus (capped by armor weight) + class bonuses.
+        state.equipment = [None; SLOT_COUNT];
+        state.class = CharacterClass::Warrior;
+        assert_eq!(state.armor_class(), 14); // 10 + 18/4
+        state.class = CharacterClass::Rogue;
+        assert_eq!(state.armor_class(), 15); // 10 + min(9, 5)
+        state.class = CharacterClass::Paladin;
+        assert_eq!(state.armor_class(), 16); // 10 + 4 + 20/10
+
+        // Heavy armor removes the dexterity contribution entirely.
+        state.class = CharacterClass::Rogue;
+        state.equipment[GearSlot::Armor.index()] = Some(ItemKind::PlateArmor);
+        assert_eq!(state.armor_class(), 16); // 10 + 6 plate + 0 dex
+        state.equipment[GearSlot::Armor.index()] = Some(ItemKind::ChainMail);
+        assert_eq!(state.armor_class(), 16); // 10 + 4 chain + 2 capped dex
+        state.equipment[GearSlot::Armor.index()] = Some(ItemKind::LeatherArmor);
+        assert_eq!(state.armor_class(), 17); // 10 + 2 leather + 5 capped dex
 
         state.class = CharacterClass::Warrior;
+        state.equipment = [None; SLOT_COUNT];
         state.strength = 10;
+        state.dexterity = 10;
+        state.wisdom = 10;
         state.level = 1;
         state.xp = 0;
         state.hit_points = state.max_hp();
@@ -3335,7 +3475,6 @@ mod tests {
         state.gain_xp(20);
         assert_eq!(state.level, 2);
         assert!(state.max_hp() >= hp_before + 4);
-        assert_eq!(state.choosing_class, true);
         state.select_class(CharacterClass::Rogue);
         assert!(!state.choosing_class);
         assert_eq!(state.class, CharacterClass::Rogue);

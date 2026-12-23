@@ -158,26 +158,51 @@ The HUD tracks all six classic D&D ability scores:
 
 | Attribute | Game effect |
 | --- | --- |
-| Strength (STR) | Melee damage is `STR / 2`; magic weapons and gloves add to STR while equipped. |
-| Dexterity (DEX) | Reduces incoming monster damage by `DEX / 6` (a reduction to zero becomes a miss). |
-| Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(depth-1)`. |
+| Strength (STR) | Scales damage for melee weapons such as longswords; magic items and gloves can add to STR. |
+| Dexterity (DEX) | Adds to AC (`DEX/4`, or `DEX/2` for Rogues). Armor caps this bonus. |
+| Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
 | Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
-| Wisdom (WIS) | Healing potions restore `8 + WIS/2` HP. |
+| Wisdom (WIS) | Healing potions restore `8 + WIS/2` HP; Paladins also gain damage and AC from WIS. |
 | Charisma (CHA) | Increases the chance that monsters drop loot. |
+
+## Weapons, armor, and hit chance
+
+Damage depends on the wielded weapon (right hand first, then left hand, or
+unarmed) and the ability that weapon uses:
+
+| Weapon | Base damage | Ability |
+| --- | --- | --- |
+| Unarmed | 1 | STR |
+| Rusty dagger | 2 | DEX |
+| Rapier | 3 | DEX |
+| Iron longsword | 4 | STR |
+| Goblin sword | 5 | STR |
+| Steel longsword | 6 | STR |
+| Silvered sword | 8 | STR |
+| Runed longsword | 10 | STR |
+
+The weapon's ability adds `ability / 3` to damage. Warriors use `STR / 2`,
+Rogues use `DEX / 2` with finesse weapons, and Paladins add `WIS / 10` to any
+weapon. Character level adds `(level - 1) / 2` damage.
+
+Armor Class starts at 10, adds the AC value of equipped armor, shields,
+helmets, gloves, trousers, boots, and magic rings, and adds a dexterity bonus.
+The dexterity bonus is capped by the heaviest armor worn: light armor caps it
+at +5, medium armor at +2, and heavy armor at +0. Paladins add another
+`WIS / 10` to AC. Monsters hit when `d20 + attack >= AC`, so higher AC makes
+attacks miss more often. There is no separate flat damage reduction.
 
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level
-adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage
-and damage reduction.
+adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
 
-- **Warrior:** Strength contributes `3/4` of its value to melee damage instead
-  of the usual `1/2`.
-- **Rogue:** Dexterity reduces incoming damage by `DEX / 3` instead of `DEX / 6`.
-- **Paladin:** Wisdom adds `WIS / 10` to melee damage and another `WIS / 10` to
-  damage reduction.
+- **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
+- **Rogue:** Dexterity adds `DEX / 2` to AC instead of `DEX / 4`, still subject
+  to the armor weight cap, and finesse weapons gain `DEX / 2` damage.
+- **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC.
 
 ## Testing
 
