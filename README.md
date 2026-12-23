@@ -113,7 +113,7 @@ features implemented by the game:
 
 - `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
   diagonals). Walk into a monster to attack it.
-- `,` or `g`: pick up the item under the player.
+- `,`: pick up the item under the player.
 - `i`: show inventory (press `i` again or any other command to close it).
 - `q`: quaff a healing potion.
 - `d`: drop a healing potion.

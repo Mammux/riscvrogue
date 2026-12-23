@@ -211,6 +211,7 @@ impl DungeonState {
         match item.kind {
             ItemKind::Sword => {
                 self.strength += 2;
+                self.inventory.push(ItemKind::Sword);
                 self.set_message("You wield the fine sword (+2 STR).");
             }
             ItemKind::Potion => {
@@ -283,9 +284,11 @@ impl DungeonState {
 
     fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
         ctx.cls();
-        // Fixed-height message panel: three message rows plus one prompt row.
-        // Keeping the panel height constant means the map never shifts when
-        // messages wrap across multiple lines or --more-- appears.
+        // Leave the top row blank so text stays clear of rounded/scaled
+        // display corners, then draw a fixed-height message panel: three
+        // message rows plus one prompt row. The constant height means the
+        // map never shifts as messages change.
+        ctx.put_char(b'\n');
         let start = self.message_shown.min(self.messages.len());
         let end = (start + MESSAGE_LINES).min(self.messages.len());
         for row in 0..MESSAGE_LINES {
@@ -338,16 +341,27 @@ impl DungeonState {
             self.inventory.iter().filter(|k| **k == ItemKind::Potion).count()
         );
         ctx.set_sgr(90);
-        ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,/g   Inv i   Quaff q   Drop d   Wait .\n");
+        ctx.print(" Move hjkl/yubn/arrows/1-9   Get ,   Inv i   Quaff q   Drop d   Wait .\n");
         ctx.print(" Stairs > (#down)   Save S   Load L   Options O   Quit #quit");
         ctx.reset_style();
         if self.options.inventory_open {
             ctx.print("\n=== Inventory ===\n");
+            let sword = self.inventory.iter().any(|k| *k == ItemKind::Sword);
             let potions = self.inventory.iter().filter(|k| **k == ItemKind::Potion).count();
-            if potions == 0 {
-                ctx.print("  (no potions)\n");
-            } else {
-                crate::cprint!(ctx.console_mut(), "  a - {} healing potion(s)\n", potions);
+            if !sword && potions == 0 {
+                ctx.print("  (empty)\n");
+            }
+            if sword {
+                ctx.print("  a - fine sword (wielded, +2 STR)\n");
+            }
+            if potions > 0 {
+                let letter = if sword { 'b' } else { 'a' };
+                crate::cprint!(
+                    ctx.console_mut(),
+                    "  {} - {} healing potion(s)\n",
+                    letter,
+                    potions
+                );
             }
             ctx.print("  i: close inventory\n");
         }
@@ -806,7 +820,7 @@ impl GameState for DungeonState {
                             }
                         }
                     }
-                    GameKey::Char(b',') | GameKey::Char(b'g') => {
+                    GameKey::Char(b',') => {
                         if self.pick_item_at_player() {
                             self.end_turn();
                         }
@@ -1501,6 +1515,18 @@ mod tests {
         assert!(!state.has_more_messages());
         state.begin_action();
         assert_eq!(state.message_shown, state.messages.len());
+    }
+
+    #[test]
+    fn picked_up_sword_is_wielded_and_listed_in_inventory() {
+        let mut state = DungeonState::new_with_seed(11);
+        state.items.clear();
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Sword });
+        let strength = state.strength;
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.strength, strength + 2);
+        assert!(state.inventory.contains(&ItemKind::Sword));
+        assert!(state.items.is_empty());
     }
 
 }
