@@ -26,6 +26,9 @@ const VIRTIO_MAGIC: u32 = 0x7472_6976;
 const DEVICE_ID_BLOCK: u32 = 2;
 
 const SECTOR: usize = 512;
+const OPTIONS_SECTOR: usize = 8;
+const OPTIONS_MAGIC: &[u8; 8] = b"RSVOPT01";
+const OPTIONS_MAX: usize = SECTOR - 16;
 const SLOT_A_SECTOR: usize = 16;
 const SLOT_B_SECTOR: usize = 96;
 const SLOT_SECTORS: usize = 64;
@@ -213,4 +216,43 @@ pub fn store_save(bytes: &[u8]) -> bool {
     header_sector[16..20].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
     header_sector[20..24].copy_from_slice(&checksum(bytes).to_le_bytes());
     device.write_blocks(target, &header_sector).is_ok()
+}
+
+/// Store the options blob in its own single-sector record, separate from
+/// game saves so preferences survive starting a new game.
+pub fn store_options(bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > OPTIONS_MAX {
+        return false;
+    }
+    let mut storage = STORAGE.lock();
+    let Some(device) = storage.device.as_mut() else {
+        return false;
+    };
+    let mut sector = [0u8; SECTOR];
+    sector[..8].copy_from_slice(OPTIONS_MAGIC);
+    sector[8..12].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+    sector[12..16].copy_from_slice(&checksum(bytes).to_le_bytes());
+    sector[16..16 + bytes.len()].copy_from_slice(bytes);
+    device.write_blocks(OPTIONS_SECTOR, &sector).is_ok()
+}
+
+/// Load the options blob if present and intact.
+pub fn load_options() -> Option<Vec<u8>> {
+    let mut storage = STORAGE.lock();
+    let device = storage.device.as_mut()?;
+    let mut sector = [0u8; SECTOR];
+    device.read_blocks(OPTIONS_SECTOR, &mut sector).ok()?;
+    if &sector[..8] != OPTIONS_MAGIC {
+        return None;
+    }
+    let len = u32::from_le_bytes(sector[8..12].try_into().ok()?) as usize;
+    let expected = u32::from_le_bytes(sector[12..16].try_into().ok()?);
+    if len == 0 || len > OPTIONS_MAX {
+        return None;
+    }
+    let data = &sector[16..16 + len];
+    if checksum(data) != expected {
+        return None;
+    }
+    Some(data.to_vec())
 }

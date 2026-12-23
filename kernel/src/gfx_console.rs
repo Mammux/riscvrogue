@@ -102,6 +102,12 @@ impl fmt::Display for GraphicsInitError {
 type Gpu = VirtIOGpu<KernelHal, MmioTransport<'static>>;
 type Input = VirtIOInput<KernelHal, MmioTransport<'static>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeymapMode {
+    No,
+    En,
+}
+
 pub struct FramebufferConsole {
     gpu: Gpu,
     input: Input,
@@ -120,6 +126,7 @@ pub struct FramebufferConsole {
     key_tail: usize,
     shift_down: bool,
     dirty: bool,
+    keymap: KeymapMode,
 }
 
 impl FramebufferConsole {
@@ -155,6 +162,7 @@ impl FramebufferConsole {
             key_tail: 0,
             shift_down: false,
             dirty: false,
+            keymap: KeymapMode::No,
         };
 
         console.clear_screen();
@@ -258,7 +266,7 @@ impl FramebufferConsole {
             return;
         }
 
-        if let Some(byte) = map_keycode(event.code, self.shift_down) {
+        if let Some(byte) = map_keycode(event.code, self.shift_down, self.keymap) {
             self.enqueue_key(byte);
         }
     }
@@ -370,6 +378,14 @@ impl FramebufferConsole {
         };
         self.set_font_mode(mode);
     }
+    fn apply_keymap_command(&mut self, params: &[u16; 4], count: usize) {
+        let index = get_param(params, count, 0, 0);
+        self.keymap = if index == 1 {
+            KeymapMode::En
+        } else {
+            KeymapMode::No
+        };
+    }
 }
 
 impl game::io::Console for FramebufferConsole {
@@ -408,6 +424,14 @@ impl game::io::Console for FramebufferConsole {
 
     fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
         crate::storage::load_save()
+    }
+
+    fn save_options(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_options(bytes)
+    }
+
+    fn load_options(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_options()
     }
 }
 
@@ -512,6 +536,7 @@ impl FramebufferConsole {
             }
             b'm' => self.apply_sgr(params, count),
             b'z' => self.apply_font_command(params, count),
+            b'k' => self.apply_keymap_command(params, count),
             _ => {}
         }
     }
@@ -581,18 +606,19 @@ fn get_param(params: &[u16; 4], count: usize, index: usize, default: u16) -> u16
     }
 }
 
-fn map_keycode(code: u16, shift: bool) -> Option<u8> {
+fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
+    let us = keymap == KeymapMode::En;
     let key = match code {
         2 => if shift { b'!' } else { b'1' },
-        3 => if shift { b'@' } else { b'2' },
+        3 => if shift { if us { b'@' } else { b'"' } } else { b'2' },
         4 => if shift { b'#' } else { b'3' },
-        5 => if shift { b'$' } else { b'4' },
+        5 => if shift { if us { b'$' } else { 0xA4 } } else { b'4' },
         6 => if shift { b'%' } else { b'5' },
-        7 => if shift { b'^' } else { b'6' },
-        8 => if shift { b'&' } else { b'7' },
-        9 => if shift { b'*' } else { b'8' },
-        10 => if shift { b'(' } else { b'9' },
-        11 => if shift { b')' } else { b'0' },
+        7 => if shift { if us { b'^' } else { b'&' } } else { b'6' },
+        8 => if shift { if us { b'&' } else { b'/' } } else { b'7' },
+        9 => if shift { if us { b'*' } else { b'(' } } else { b'8' },
+        10 => if shift { if us { b'(' } else { b')' } } else { b'9' },
+        11 => if shift { if us { b')' } else { b'=' } } else { b'0' },
         16 => if shift { b'Q' } else { b'q' },
         17 => if shift { b'W' } else { b'w' },
         18 => if shift { b'E' } else { b'e' },
@@ -620,8 +646,20 @@ fn map_keycode(code: u16, shift: bool) -> Option<u8> {
         49 => if shift { b'N' } else { b'n' },
         50 => if shift { b'M' } else { b'm' },
         // Punctuation used by the game and by NetHack-style commands.
-        12 => if shift { b'_' } else { b'-' },
-        13 => if shift { b'+' } else { b'=' },
+        12 => if us {
+            if shift { b'_' } else { b'-' }
+        } else if shift {
+            b'?'
+        } else {
+            b'+'
+        },
+        13 => if us {
+            if shift { b'+' } else { b'=' }
+        } else if shift {
+            b'`'
+        } else {
+            b'\\'
+        },
         26 => if shift { b'{' } else { b'[' },
         27 => if shift { b'}' } else { b']' },
         39 => if shift { b':' } else { b';' },
@@ -630,8 +668,7 @@ fn map_keycode(code: u16, shift: bool) -> Option<u8> {
         43 => if shift { b'|' } else { b'\\' },
         51 => if shift { b'<' } else { b',' },
         52 => if shift { b'>' } else { b'.' },
-        // ISO key between left Shift and Z. On a Norwegian layout this is
-        // the < / > key, which is how players type the stairs command.
+        // ISO key between left Shift and Z: < / > on a Norwegian layout.
         86 => if shift { b'>' } else { b'<' },
         28 => b'\n',
         57 => b' ',
@@ -660,6 +697,11 @@ fn map_keycode(code: u16, shift: bool) -> Option<u8> {
         104 => b'9', // PageUp
         _ => return None,
     };
+    // The game's byte-oriented console supports ASCII only; ignore symbols
+    // outside that range (e.g. the currency sign on the Norwegian number row).
+    if key < 0x20 || key > 0x7e {
+        return None;
+    }
     Some(key)
 }
 

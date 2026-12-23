@@ -184,4 +184,12 @@ impl game::io::Console for UartConsole {
     fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
         crate::storage::load_save()
     }
+
+    fn save_options(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_options(bytes)
+    }
+
+    fn load_options(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_options()
+    }
 }

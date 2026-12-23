@@ -52,6 +52,12 @@ impl<'a, C: Console + ?Sized> BTerm<'a, C> {
         crate::cprint!(self.console, "\x1b[{}z", font_index);
     }
 
+    /// Select the keyboard layout understood by the input driver:
+    /// 0 = Norwegian, 1 = US English.
+    pub fn set_keymap(&mut self, keymap_index: u8) {
+        crate::cprint!(self.console, "\x1b[{}k", keymap_index);
+    }
+
     pub fn console_mut(&mut self) -> &mut C {
         self.console
     }

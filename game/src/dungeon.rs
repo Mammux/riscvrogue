@@ -108,7 +108,7 @@ const GRID_W: usize = 3;
 const GRID_H: usize = 3;
 const MIN_ROOM_W: i32 = 4;
 const MIN_ROOM_H: i32 = 3;
-const LOS_RADIUS: i32 = 10;
+const LOS_RADIUS: i32 = 12;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_HISTORY: usize = 64;
 
@@ -130,6 +130,7 @@ pub struct DungeonState {
     pub(crate) monsters: Vec<Monster>,
     pub(crate) options: DisplayOptions,
     pub(crate) font_dirty: bool,
+    pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
     pub(crate) turn: u64,
@@ -165,6 +166,7 @@ impl DungeonState {
             monsters,
             options: DisplayOptions::default(),
             font_dirty: true,
+            keymap_dirty: true,
             seed,
             depth: 1,
             turn: 0,
@@ -385,6 +387,9 @@ impl DungeonState {
                 "off"
             });
             ctx.put_char(b'\n');
+            ctx.print("K: keymap     ");
+            ctx.print(self.options.keymap.label());
+            ctx.put_char(b'\n');
             ctx.print("O: close options\n");
         }
     }
@@ -450,6 +455,44 @@ impl DungeonState {
         }
 
         visible[self.py * W + self.px] = true;
+
+        // Reveal walls that border any visible square. A single Bresenham ray
+        // to a wall can clip an intervening corner even when the floor in
+        // front of that wall is already in view; expanding one step onto
+        // opaque neighbours makes room and corridor corners appear naturally.
+        let mut reveal = Vec::new();
+        for y in 0..H {
+            for x in 0..W {
+                let index = y * W + x;
+                if visible[index] || !is_opaque(self.tiles[index]) {
+                    continue;
+                }
+                let mut borders_visible = false;
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x as i32 + dx;
+                        let ny = y as i32 + dy;
+                        if nx >= 0
+                            && ny >= 0
+                            && nx < W as i32
+                            && ny < H as i32
+                            && visible[(ny as usize) * W + nx as usize]
+                        {
+                            borders_visible = true;
+                        }
+                    }
+                }
+                if borders_visible {
+                    reveal.push(index);
+                }
+            }
+        }
+        for index in reveal {
+            visible[index] = true;
+        }
         visible
     }
 
@@ -528,6 +571,10 @@ impl DungeonState {
             ctx.set_font(self.options.font.kernel_index());
             self.font_dirty = false;
         }
+        if self.keymap_dirty {
+            ctx.set_keymap(self.options.keymap.kernel_index());
+            self.keymap_dirty = false;
+        }
     }
 
     fn try_descend(&mut self) {
@@ -596,6 +643,15 @@ impl DungeonState {
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
         self.render(ctx, &visibility);
+    }
+
+    pub fn load_persisted_options<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
+        if let Some(bytes) = ctx.console_mut().load_options() {
+            if crate::save::decode_options(&bytes, &mut self.options) {
+                self.font_dirty = true;
+                self.keymap_dirty = true;
+            }
+        }
     }
 
     fn begin_action(&mut self) {
@@ -724,6 +780,7 @@ impl DungeonState {
                 TickResult::Continue
             }
             GameKey::Char(ch) => {
+                let mut changed = true;
                 match ch {
                     b'f' | b'F' => {
                         self.options.font = self.options.font.next();
@@ -735,7 +792,15 @@ impl DungeonState {
                     b'c' | b'C' => {
                         self.options.color = !self.options.color;
                     }
-                    _ => {}
+                    b'k' | b'K' => {
+                        self.options.keymap = self.options.keymap.next();
+                        self.keymap_dirty = true;
+                    }
+                    _ => changed = false,
+                }
+                if changed {
+                    let bytes = crate::save::encode_options(&self.options);
+                    let _ = ctx.console_mut().save_options(&bytes);
                 }
                 TickResult::Continue
             }
@@ -892,11 +957,12 @@ impl GameState for DungeonState {
 
 #[derive(Clone, Copy)]
 pub(crate) struct DisplayOptions {
-    font: FontChoice,
-    graphical_tiles: bool,
-    color: bool,
-    menu_open: bool,
-    inventory_open: bool,
+    pub(crate) font: FontChoice,
+    pub(crate) graphical_tiles: bool,
+    pub(crate) color: bool,
+    pub(crate) menu_open: bool,
+    pub(crate) inventory_open: bool,
+    pub(crate) keymap: Keymap,
 }
 
 impl Default for DisplayOptions {
@@ -907,12 +973,13 @@ impl Default for DisplayOptions {
             color: true,
             menu_open: false,
             inventory_open: false,
+            keymap: Keymap::No,
         }
     }
 }
 
-#[derive(Clone, Copy)]
-enum FontChoice {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FontChoice {
     Regular8x8,
     Bold8x8,
     Regular9x14,
@@ -940,6 +1007,54 @@ impl FontChoice {
             FontChoice::Regular8x8 => 0,
             FontChoice::Bold8x8 => 1,
             FontChoice::Regular9x14 => 2,
+        }
+    }
+}
+
+impl FontChoice {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Regular8x8),
+            1 => Some(Self::Bold8x8),
+            2 => Some(Self::Regular9x14),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Keymap {
+    No,
+    En,
+}
+
+impl Keymap {
+    fn next(self) -> Self {
+        match self {
+            Keymap::No => Keymap::En,
+            Keymap::En => Keymap::No,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Keymap::No => "no",
+            Keymap::En => "en",
+        }
+    }
+
+    fn kernel_index(self) -> u8 {
+        match self {
+            Keymap::No => 0,
+            Keymap::En => 1,
+        }
+    }
+
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::No),
+            1 => Some(Self::En),
+            _ => None,
         }
     }
 }
@@ -1527,6 +1642,23 @@ mod tests {
         assert_eq!(state.strength, strength + 2);
         assert!(state.inventory.contains(&ItemKind::Sword));
         assert!(state.items.is_empty());
+    }
+
+    #[test]
+    fn corner_walls_border_visible_floor_are_revealed() {
+        let mut state = DungeonState::new_with_seed(5);
+        state.tiles = vec![TILE_ROCK; W * H];
+        // A short corridor with a wall diagonally above its far end.
+        state.px = 5;
+        state.py = 5;
+        state.tiles[5 * W + 5] = TILE_ROOM;
+        state.tiles[5 * W + 6] = TILE_ROOM;
+        state.tiles[5 * W + 7] = TILE_ROOM;
+        state.tiles[4 * W + 7] = TILE_WALL;
+        state.monsters.clear();
+        let visible = state.compute_visibility();
+        assert!(visible[5 * W + 7]);
+        assert!(visible[4 * W + 7], "corner wall should be visible with the floor beside it");
     }
 
 }

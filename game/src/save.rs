@@ -1,10 +1,11 @@
 //! Versioned, checksummed save-game codec. Storage is deliberately not part
 //! of this module so the format can be tested on any host.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    DungeonState, Item, ItemKind, Monster, MonsterKind, DisplayOptions, H, W,
+    DisplayOptions, DungeonState, FontChoice, Item, ItemKind, Keymap, Monster, MonsterKind, H, W,
 };
 use crate::rng::GameRng;
 
@@ -226,6 +227,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         monsters,
         options: DisplayOptions::default(),
         font_dirty: true,
+        keymap_dirty: true,
         seed,
         depth,
         turn,
@@ -237,6 +239,64 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         command_buf: Vec::new(),
         confirm_quit: false,
     })
+}
+
+const OPTIONS_MAGIC: &[u8; 4] = b"RSVO";
+const OPTIONS_VERSION: u8 = 1;
+
+/// Encode the persistent subset of display options (layout/menu state is
+/// deliberately omitted).
+pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
+    let font = match options.font {
+        FontChoice::Regular8x8 => 0,
+        FontChoice::Bold8x8 => 1,
+        FontChoice::Regular9x14 => 2,
+    };
+    let keymap = match options.keymap {
+        Keymap::No => 0,
+        Keymap::En => 1,
+    };
+    let body = vec![
+        font,
+        options.graphical_tiles as u8,
+        options.color as u8,
+        keymap,
+    ];
+    let mut out = Vec::with_capacity(17);
+    out.extend_from_slice(OPTIONS_MAGIC);
+    out.push(OPTIONS_VERSION);
+    out.extend_from_slice(&body);
+    push_u64(&mut out, checksum(&body));
+    out
+}
+
+/// Decode persistent options into `options`, leaving transient menu state
+/// closed. Returns false and leaves the target untouched if invalid.
+pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool {
+    if bytes.len() != 17 || &bytes[..4] != OPTIONS_MAGIC || bytes[4] != OPTIONS_VERSION {
+        return false;
+    }
+    let body = &bytes[5..9];
+    let mut sum = [0u8; 8];
+    sum.copy_from_slice(&bytes[9..17]);
+    if checksum(body) != u64::from_le_bytes(sum) {
+        return false;
+    }
+    let font = match FontChoice::from_u8(body[0]) {
+        Some(font) => font,
+        None => return false,
+    };
+    let keymap = match Keymap::from_u8(body[3]) {
+        Some(keymap) => keymap,
+        None => return false,
+    };
+    options.font = font;
+    options.graphical_tiles = body[1] != 0;
+    options.color = body[2] != 0;
+    options.keymap = keymap;
+    options.menu_open = false;
+    options.inventory_open = false;
+    true
 }
 
 #[cfg(test)]
@@ -276,4 +336,22 @@ mod tests {
         assert!(decode(&bytes[..bytes.len() - 3]).is_none());
         assert!(decode(b"not a save").is_none());
     }
+    #[test]
+    fn options_round_trip_and_default_keymap_is_no() {
+        let mut options = DisplayOptions::default();
+        assert_eq!(options.keymap, Keymap::No);
+        options.graphical_tiles = false;
+        options.keymap = Keymap::En;
+        let bytes = encode_options(&options);
+        let mut loaded = DisplayOptions::default();
+        assert!(decode_options(&bytes, &mut loaded));
+        assert!(!loaded.graphical_tiles);
+        assert_eq!(loaded.keymap, Keymap::En);
+        let mut bad = bytes.clone();
+        bad[6] ^= 1;
+        let mut untouched = DisplayOptions::default();
+        assert!(!decode_options(&bad, &mut untouched));
+        assert_eq!(untouched.keymap, Keymap::No);
+    }
+
 }

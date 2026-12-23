@@ -104,6 +104,10 @@ pub fn run_dungeon<C: Console + ?Sized>(console: &mut C) {
 /// able to reproduce runs by logging the seed.
 pub fn run_dungeon_with_seed<C: Console + ?Sized>(console: &mut C, seed: u64) {
     let mut state = DungeonState::new_with_seed(seed);
+    {
+        let mut ctx = BTerm::new(console);
+        state.load_persisted_options(&mut ctx);
+    }
     main_loop(console, &mut state);
 }
 

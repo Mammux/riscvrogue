@@ -122,7 +122,9 @@ features implemented by the game:
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
   keyboards, where `>` needs Shift).
 - `S` / `L`: save / load through the platform save slot.
-- `O`: options (`F` font, `G` graphical tiles, `C` color, `O` close).
+- `O`: options (`F` font, `G` graphical tiles, `C` color, `K` keymap: `no`
+  default or `en`, `O` close). Changed options are stored on disk separately
+  from game saves and reloaded on the next boot.
 - `#quit`, then `y`: quit and power off via SBI. Ctrl-C also asks for
   confirmation.
 

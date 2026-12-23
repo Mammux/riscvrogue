@@ -54,6 +54,16 @@ pub trait Console {
         None
     }
 
+    /// Persist the small options blob independently from game saves.
+    fn save_options(&mut self, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    /// Load persistent options, if any have been stored.
+    fn load_options(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        None
+    }
+
     /// Convenience: write a whole string.
     fn write_str(&mut self, s: &str) {
         for &b in s.as_bytes() {
