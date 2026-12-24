@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 26;
+const VERSION: u16 = 27;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -120,6 +120,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.y as u8);
         push_u16(&mut payload, item.amount);
         payload.push(item.bonus);
+        payload.push(item.bonus_known as u8);
         payload.push(item.unique);
         push_u16(&mut payload, item.myth_id);
     }
@@ -127,6 +128,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     for gear in &state.inventory {
         payload.push(gear.kind as u8);
         payload.push(gear.bonus);
+        payload.push(gear.bonus_known as u8);
         payload.push(gear.letter);
         payload.push(gear.unique);
         push_u16(&mut payload, gear.myth_id);
@@ -137,11 +139,13 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(1);
                 payload.push(gear.kind as u8);
                 payload.push(gear.bonus);
+                payload.push(gear.bonus_known as u8);
                 payload.push(gear.letter);
                 payload.push(gear.unique);
                 push_u16(&mut payload, gear.myth_id);
             }
             None => {
+                payload.push(0);
                 payload.push(0);
                 payload.push(0);
                 payload.push(0);
@@ -420,12 +424,13 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         let amount = r.u16()?;
         let bonus = r.u8()?;
+        let bonus_known = r.u8()? != 0;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
-        items.push(Item { x, y, kind, amount, bonus, unique, myth_id });
+        items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
     }
 
     let inv_len = r.u16()? as usize;
@@ -436,6 +441,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     for _ in 0..inv_len {
         let kind = ItemKind::from_u8(r.u8()?)?;
         let bonus = r.u8()?;
+        let bonus_known = r.u8()? != 0;
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
@@ -443,6 +449,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let mut gear = Gear::with_bonus(kind, bonus);
+        gear.bonus_known = bonus_known;
         gear.letter = letter;
         gear.unique = unique;
         gear.myth_id = myth_id;
@@ -453,6 +460,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let present = r.u8()?;
         let kind = r.u8()?;
         let bonus = r.u8()?;
+        let bonus_known = r.u8()? != 0;
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
@@ -461,6 +469,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         if present != 0 {
             let mut gear = Gear::with_bonus(ItemKind::from_u8(kind)?, bonus);
+            gear.bonus_known = bonus_known;
             gear.letter = letter;
             gear.unique = unique;
             gear.myth_id = myth_id;
@@ -649,8 +658,19 @@ mod tests {
         helmet.letter = b'a';
         state.equipment[4] = Some(helmet);
         let mut armor = Gear::with_bonus(ItemKind::GoblinArmor, 2);
+        armor.bonus_known = false;
         armor.letter = b'b';
         state.equipment[5] = Some(armor);
+        state.items.push(Item {
+            x: 2,
+            y: 2,
+            kind: ItemKind::ChainMail,
+            amount: 0,
+            bonus: 2,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: true,
+        });
         let mut rapier = Gear::unique_gear(1).unwrap();
         rapier.letter = b'q';
         state.inventory.push(rapier);
@@ -679,8 +699,13 @@ mod tests {
         assert_eq!(loaded.speed, 14);
         assert_eq!(loaded.equipment, state.equipment);
         assert_eq!(loaded.equipment[4].unwrap().bonus, 3);
+        assert!(loaded.equipment[4].unwrap().bonus_known);
         assert_eq!(loaded.equipment[4].unwrap().letter, b'a');
         assert_eq!(loaded.equipment[5].unwrap().letter, b'b');
+        assert!(!loaded.equipment[5].unwrap().bonus_known);
+        assert_eq!(loaded.items.len(), state.items.len());
+        assert!(loaded.items.last().unwrap().bonus_known);
+        assert_eq!(loaded.items.last().unwrap().bonus, 2);
         assert_eq!(loaded.inventory.last().unwrap().unique, 1);
         assert_eq!(loaded.inventory.last().unwrap().name(), "Restbringer");
         assert_eq!(loaded.inventory.last().unwrap().letter, b'q');
@@ -743,6 +768,7 @@ mod tests {
             bonus: 3,
             unique: 0,
             myth_id: aegis,
+            bonus_known: false,
         });
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::Potion,

@@ -369,10 +369,23 @@ turns into a negative armor contribution. The debug overlay lists every active
 typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
-`+1` to `+5` (shown in inventory and messages, e.g. `rapier +2`). Jewelry
-never receives a random enhancement; its one listed effect is its identity. Weapons add their bonus
-to the attack roll and damage; armor adds it to AC. Deeper dungeon levels make
-magical gear more likely and allow larger bonuses. Player attacks also roll
+`+1` to `+5`. Jewelry never receives a random enhancement; its one listed
+effect is its identity. Found weapons, armor, and jewelry start unidentified:
+their generic enhancement is hidden and they show only their base name (for
+example `rapier`). Obvious magical abilities are never hidden, so a
+`flaming longsword` still shows that name. Using an Identify scroll on one
+item reveals its enhancement, showing `rapier +2` for magical gear or
+`longsword +0` for a mundane item, so unidentified items are never confused
+with known mundane `+0` gear. Identification applies only to that individual
+item; another `rapier +2` found later is unidentified again.
+
+An unidentified weapon's enhancement does not apply to attack rolls or damage,
+and unidentified armor's enhancement does not apply to AC. Jewelry effects
+continue to work while the jewelry is unidentified. Identifying the item
+activates its bonus. Enchanting worn armor or a wielded weapon with a scroll
+also reveals its resulting bonus. Weapons add their active bonus to attack
+rolls and damage; armor adds it to AC. Deeper dungeon levels make magical gear
+more likely and allow larger bonuses. Player attacks also roll
 `d20 + weapon bonus` against the monster's AC, and a miss is reported with the
 weapon name.
 
@@ -417,8 +430,9 @@ identifies that spell for the rest of the run.
 
 - **Identify** — after its own identity is revealed (if it was still unknown),
   prompts for the inventory letter of another unidentified item and reveals
-  its identity. For now, only unidentified scrolls can be targeted; the same
-  prompt is intended for additional unidentified item types in the future.
+  its identity. It can target unidentified scrolls (revealing that spell for
+  the rest of the run) or an individual unidentified weapon, armor, or jewelry
+  item (revealing its `+N` bonus, including `+0`, for that item only).
 - **Enchant Armor** — raises the magical bonus of one random worn armor piece
   (body armor, shield, helmet, gloves, trousers, or boots) by 1. Once its
   bonus exceeds +3, each further enchantment has an increasing chance to

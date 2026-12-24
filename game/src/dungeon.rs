@@ -1060,6 +1060,10 @@ impl ItemKind {
         !self.slots().is_empty()
     }
 
+    pub(crate) fn is_identifiable_gear(self) -> bool {
+        self.is_weapon() || self.can_be_enchanted_armor() || self.is_jewelry()
+    }
+
     pub(crate) fn is_potion(self) -> bool {
         matches!(
             self,
@@ -1795,11 +1799,13 @@ pub(crate) struct Gear {
     pub(crate) unique: u8,
     /// Imported mythological object id (0 for ordinary gear).
     pub(crate) myth_id: u16,
+    /// Whether this item's generic magical enhancement (+N) is known.
+    pub(crate) bonus_known: bool,
 }
 
 impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
-        Self { kind, bonus: 0, letter: 0, unique: 0, myth_id: 0 }
+        Self { kind, bonus: 0, letter: 0, unique: 0, myth_id: 0, bonus_known: false }
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
@@ -1807,7 +1813,7 @@ impl Gear {
         // +6 is the highest enhancement that can survive scroll enchantment;
         // random loot still caps at +5.
         let bonus = if kind.is_jewelry() { 0 } else { bonus.min(6) };
-        Self { kind, bonus, letter: 0, unique: 0, myth_id: 0 }
+        Self { kind, bonus, letter: 0, unique: 0, myth_id: 0, bonus_known: true }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
@@ -1817,10 +1823,22 @@ impl Gear {
         if let Some(def) = self.myth_def() {
             return alloc::string::String::from(def.name);
         }
-        if self.bonus > 0 {
+        if self.kind.is_identifiable_gear() && self.bonus_known {
             alloc::format!("{} +{}", self.kind.name(), self.bonus)
         } else {
             alloc::string::String::from(self.kind.name())
+        }
+    }
+
+    pub(crate) fn needs_identification(&self) -> bool {
+        self.kind.is_identifiable_gear() && !self.is_named() && !self.bonus_known
+    }
+
+    fn active_bonus(&self) -> i32 {
+        if self.is_named() || self.bonus_known {
+            self.bonus as i32
+        } else {
+            0
         }
     }
 
@@ -1908,13 +1926,13 @@ impl Gear {
         if self.kind.is_weapon() || self.kind.is_jewelry() {
             0
         } else {
-            self.bonus as i32
+            self.active_bonus()
         }
     }
 
     pub(crate) fn to_hit_bonus(&self) -> i32 {
         if self.kind.is_weapon() {
-            self.bonus as i32
+            self.active_bonus()
         } else {
             0
         }
@@ -1922,7 +1940,7 @@ impl Gear {
 
     pub(crate) fn damage_bonus(&self) -> i32 {
         if self.kind.is_weapon() {
-            self.bonus as i32
+            self.active_bonus()
         } else {
             0
         }
@@ -2121,6 +2139,7 @@ pub(crate) struct Item {
     pub(crate) bonus: u8,
     pub(crate) unique: u8,
     pub(crate) myth_id: u16,
+    pub(crate) bonus_known: bool,
 }
 
 impl Item {
@@ -2145,6 +2164,7 @@ impl Item {
             let mut gear = Gear::with_bonus(self.kind, self.bonus);
             gear.unique = self.unique;
             gear.myth_id = self.myth_id;
+            gear.bonus_known = self.bonus_known;
             Some(gear)
         } else {
             None
@@ -3233,6 +3253,7 @@ impl DungeonState {
             bonus: gear.bonus,
             unique: gear.unique,
             myth_id: gear.myth_id,
+            bonus_known: gear.bonus_known,
         });
         let msg = if gear.is_named() {
             alloc::format!("You drop {}.", gear.name())
@@ -3258,7 +3279,7 @@ impl DungeonState {
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, unique: 0, myth_id });
+        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
         let msg = if let Some(def) = myth_def(myth_id) {
             alloc::format!("You drop {}.", def.name)
         } else {
@@ -3287,7 +3308,7 @@ impl DungeonState {
             y: self.py,
             kind,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: 0,
         });
@@ -3316,7 +3337,7 @@ impl DungeonState {
             y: self.py,
             kind,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id,
         });
@@ -3754,6 +3775,19 @@ impl DungeonState {
                     kind.critical_multiplier(),
                     ability
                 ));
+            } else if gear.needs_identification() {
+                let magical = if kind.is_magic() { "magical " } else { "" };
+                text.push_str(&alloc::format!(
+                    "The {}{} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}; its enhancement bonus has not been identified.",
+                    magical,
+                    gear.name(),
+                    gear.damage_type().label(),
+                    die.count,
+                    die.sides,
+                    gear.damage_type().label(),
+                    kind.critical_multiplier(),
+                    ability
+                ));
             } else if gear.bonus > 0 {
                 text.push_str(&alloc::format!(
                     "The magical {} is a {} weapon that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits; its ability is {}.",
@@ -3801,6 +3835,11 @@ impl DungeonState {
             .map(|def| alloc::format!("{} ", def.description))
             .unwrap_or_default();
         if kind.is_jewelry() {
+            let unknown_suffix = if gear.needs_identification() {
+                " Its enhancement bonus has not been identified."
+            } else {
+                ""
+            };
             let mut effects = alloc::string::String::new();
             if total_ac > 0 {
                 effects.push_str(&alloc::format!("{} AC", total_ac));
@@ -3813,25 +3852,28 @@ impl DungeonState {
             }
             if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 {
                 return Some(alloc::format!(
-                    "{}{} {}",
+                    "{}{} {}{}",
                     myth_intro,
                     if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is jewelry.", gear.name()) },
-                    text.trim_end()
+                    text.trim_end(),
+                    unknown_suffix
                 ));
             }
             if effects.is_empty() {
                 return Some(alloc::format!(
-                    "{}{}",
+                    "{}{}{}",
                     myth_intro,
-                    if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is inert jewelry.", gear.name()) }
+                    if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is inert jewelry.", gear.name()) },
+                    unknown_suffix
                 ));
             }
             return Some(alloc::format!(
-                "{}{} {} grants {}.",
+                "{}{} {} grants {}.{}",
                 myth_intro,
                 if gear.myth_id > 0 { "Legendary jewelry" } else { "The jewelry" },
                 gear.name(),
-                effects
+                effects,
+                unknown_suffix
             ));
         }
 
@@ -3858,6 +3900,14 @@ impl DungeonState {
                 kind.gear_ac(),
                 gear.bonus,
                 total_ac
+            ));
+        } else if gear.needs_identification() {
+            let magical = if kind.is_magic() { "magical " } else { "" };
+            text.push_str(&alloc::format!(
+                "The {}{} gives {} base AC; its enhancement bonus has not been identified.",
+                magical,
+                gear.name(),
+                kind.gear_ac()
             ));
         } else if gear.bonus > 0 {
             text.push_str(&alloc::format!(
@@ -4022,11 +4072,7 @@ impl DungeonState {
             ItemKind::ScrollEnchantWeapon => self.cast_enchant_weapon(),
             ItemKind::ScrollDestroyWeapon => self.cast_destroy_weapon(),
             ItemKind::ScrollIdentify => {
-                if self
-                    .scroll_stacks
-                    .iter()
-                    .any(|stack| !self.is_scroll_identified(stack.kind))
-                {
+                if self.has_unidentified_targets() {
                     self.item_prompt = Some(ItemPrompt::IdentifyTarget);
                     return false;
                 }
@@ -4037,28 +4083,79 @@ impl DungeonState {
         true
     }
 
-    fn identify_item(&mut self, letter: u8) -> bool {
-        let Some(index) = self.scroll_stack_for_letter(letter) else {
-            self.set_message("No unidentified item with that letter.");
-            return false;
-        };
-        let kind = self.scroll_stacks[index].kind;
-        if self.is_scroll_identified(kind) {
-            self.set_message("That item is already identified.");
-            return false;
-        }
-        let old_name = self.scroll_display_name(kind, false);
-        let new_name = self.scroll_display_name(kind, true);
-        self.mark_scroll_identified(kind);
+    fn has_unidentified_targets(&self) -> bool {
+        self.scroll_stacks
+            .iter()
+            .any(|stack| !self.is_scroll_identified(stack.kind))
+            || self
+                .inventory
+                .iter()
+                .any(|gear| gear.needs_identification())
+            || self
+                .equipment
+                .iter()
+                .flatten()
+                .any(|gear| gear.needs_identification())
+    }
+
+    fn report_gear_identified(&mut self, old_name: &str, new_name: &str, article: &str) -> bool {
         self.set_message(&alloc::format!(
-            "You identify the {} as a {}!",
-            old_name, new_name
+            "You identify the {}. It is {} {}!",
+            old_name, article, new_name
         ));
         self.record_debug(alloc::format!(
-            "Player identified the {} as a {}.",
-            old_name, new_name
+            "Player identified the {} as {} {}.",
+            old_name, article, new_name
         ));
         true
+    }
+
+    fn identify_item(&mut self, letter: u8) -> bool {
+        if let Some(index) = self.scroll_stack_for_letter(letter) {
+            let kind = self.scroll_stacks[index].kind;
+            if self.is_scroll_identified(kind) {
+                self.set_message("That item is already identified.");
+                return false;
+            }
+            let old_name = self.scroll_display_name(kind, false);
+            let new_name = self.scroll_display_name(kind, true);
+            self.mark_scroll_identified(kind);
+            self.set_message(&alloc::format!(
+                "You identify the {} as a {}!",
+                old_name, new_name
+            ));
+            self.record_debug(alloc::format!(
+                "Player identified the {} as a {}.",
+                old_name, new_name
+            ));
+            return true;
+        }
+        if let Some(index) = self.carried_index_for_letter(letter) {
+            let gear = self.inventory[index];
+            if !gear.needs_identification() {
+                self.set_message("That item is already identified.");
+                return false;
+            }
+            let old_name = gear.name();
+            self.inventory[index].bonus_known = true;
+            let new_name = self.inventory[index].name();
+            return self.report_gear_identified(&old_name, &new_name, gear.kind.article());
+        }
+        if let Some(slot_index) = self.slot_for_letter(letter) {
+            let Some(gear) = self.equipment[slot_index] else {
+                return false;
+            };
+            if !gear.needs_identification() {
+                self.set_message("That item is already identified.");
+                return false;
+            }
+            let old_name = gear.name();
+            self.equipment[slot_index].as_mut().unwrap().bonus_known = true;
+            let new_name = self.equipment[slot_index].unwrap().name();
+            return self.report_gear_identified(&old_name, &new_name, gear.kind.article());
+        }
+        self.set_message("No unidentified item with that letter.");
+        false
     }
 
     fn worn_armor_slots(&self) -> Vec<usize> {
@@ -4111,6 +4208,7 @@ impl DungeonState {
         };
         let mut gear = self.equipment[slot].unwrap();
         gear.bonus = gear.bonus.saturating_add(1);
+        gear.bonus_known = true;
         let bonus = gear.bonus;
         let item_name = if gear.is_named() {
             gear.name()
@@ -4175,6 +4273,7 @@ impl DungeonState {
         };
         let mut gear = self.equipment[slot].unwrap();
         gear.bonus = gear.bonus.saturating_add(1);
+        gear.bonus_known = true;
         let bonus = gear.bonus;
         let item_name = if gear.is_named() {
             gear.name()
@@ -6321,7 +6420,7 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus,
+                    bonus: drop.bonus, bonus_known: false,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                 });
@@ -6342,7 +6441,7 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus,
+                    bonus: drop.bonus, bonus_known: false,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                 });
@@ -6367,7 +6466,7 @@ impl DungeonState {
                         y: my,
                         kind: unique.kind,
                         amount: 0,
-                        bonus: unique.bonus,
+                        bonus: unique.bonus, bonus_known: false,
                         unique: unique.unique,
                         myth_id: 0,
                     });
@@ -6393,7 +6492,7 @@ impl DungeonState {
                         y: my,
                         kind: myth.kind,
                         amount: 0,
-                        bonus: myth.bonus,
+                        bonus: myth.bonus, bonus_known: false,
                         unique: 0,
                         myth_id: myth.myth_id,
                     });
@@ -6414,7 +6513,7 @@ impl DungeonState {
                     y: my,
                     kind: food,
                     amount: 0,
-                    bonus: 0,
+                    bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
                 });
@@ -6433,7 +6532,7 @@ impl DungeonState {
                         y: my,
                         kind: food,
                         amount: 0,
-                        bonus: 0,
+                        bonus: 0, bonus_known: false,
                         unique: 0,
                         myth_id: 0,
                     });
@@ -6455,7 +6554,7 @@ impl DungeonState {
                     y: my,
                     kind,
                     amount: 0,
-                    bonus: 0,
+                    bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
                 });
@@ -8133,7 +8232,7 @@ fn place_item<R: RngCore>(
             continue;
         }
         if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind, amount, bonus, unique, myth_id });
+            items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known: false });
             return true;
         }
     }
@@ -8151,6 +8250,7 @@ fn place_item<R: RngCore>(
                     bonus,
                     unique,
                     myth_id,
+                    bonus_known: false,
                 });
                 return true;
             }
@@ -8254,13 +8354,15 @@ pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind 
 /// Deeper levels make magic more likely and allow larger bonuses.
 pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut R) -> Gear {
     let chance = (5 + depth * 4).min(55);
-    if kind.is_gear() && !kind.is_jewelry() && rng.next_u32() % 100 < chance {
+    let mut gear = if kind.is_gear() && !kind.is_jewelry() && rng.next_u32() % 100 < chance {
         let max_bonus = (1 + depth / 2).clamp(1, 5) as u32;
         let bonus = 1 + (rng.next_u32() % max_bonus) as u8;
         Gear::with_bonus(kind, bonus)
     } else {
         Gear::new(kind)
-    }
+    };
+    gear.bonus_known = false;
+    gear
 }
 
 fn random_magic_gear<R: RngCore>(depth: u32, rng: &mut R) -> Gear {
@@ -9497,7 +9599,7 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
@@ -9521,7 +9623,7 @@ mod tests {
     fn gold_is_picked_up_into_money_not_inventory() {
         let mut state = DungeonState::new_with_seed(12);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
         state.inventory.clear();
         state.money = 3;
         assert!(state.pick_item_at_player());
@@ -9618,7 +9720,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::Gold,
             amount: 9,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
                 unique: 0,
             myth_id: 0,
         });
@@ -9794,7 +9896,7 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::Potion,
                 amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
                 unique: 0,
             myth_id: 0,
         });
@@ -9824,9 +9926,9 @@ mod tests {
         state.inventory.clear();
         state.potion_stacks.clear();
         state.money = 0;
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
 
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
@@ -10091,7 +10193,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::ClothGloves,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
                 unique: 0,
             myth_id: 0,
         });
@@ -10104,7 +10206,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::LeatherArmor,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
                 unique: 0,
             myth_id: 0,
         });
@@ -10117,7 +10219,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::IronBoots,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
                 unique: 0,
             myth_id: 0,
         });
@@ -10478,7 +10580,7 @@ mod tests {
                 y: state.py,
                 kind,
                 amount: 0,
-                bonus: 0,
+                bonus: 0, bonus_known: false,
                 unique: 0,
                 myth_id: 0,
             });
@@ -10542,7 +10644,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::IronHelmet,
             amount: 0,
-            bonus: 1,
+            bonus: 1, bonus_known: true,
                 unique: 0,
             myth_id: 0,
         });
@@ -10768,7 +10870,7 @@ mod tests {
                 y: state.py,
                 kind,
                 amount: 0,
-                bonus: 0,
+                bonus: 0, bonus_known: false,
                 unique: 0,
                 myth_id: 0,
             });
@@ -11295,9 +11397,9 @@ mod tests {
         state.items.clear();
         state.inventory.clear();
         state.potion_stacks.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
 
         assert!(!state.start_pickup());
         assert!(state.pickup_list);
@@ -11500,7 +11602,7 @@ mod tests {
             y: state.py,
             kind: emberbrand.kind,
             amount: 0,
-            bonus: emberbrand.bonus,
+            bonus: emberbrand.bonus, bonus_known: false,
             unique: emberbrand.unique,
             myth_id: 0,
         });
@@ -11702,7 +11804,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::TowerShield,
             amount: 0,
-            bonus: 3,
+            bonus: 3, bonus_known: false,
             unique: 0,
             myth_id: id,
         });
@@ -11725,7 +11827,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::Potion,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: id,
         });
@@ -12201,7 +12303,7 @@ mod tests {
             y: 10,
             kind: ItemKind::Gold,
             amount: 12,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: 0,
         });
@@ -12350,7 +12452,7 @@ mod tests {
             y: 10,
             kind: ItemKind::FlamingLongsword,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: 0,
         });
@@ -12868,7 +12970,7 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::ScrollEnchantArmor,
                 amount: 0,
-                bonus: 0,
+                bonus: 0, bonus_known: false,
                 unique: 0,
                 myth_id: 0,
             });
@@ -13153,6 +13255,157 @@ mod tests {
     }
 
     #[test]
+    fn found_gear_hides_bonus_until_identified_per_item() {
+        let mut state = DungeonState::new_with_seed(264);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.scroll_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.strength = 10;
+        state.dexterity = 10;
+        state.level = 1;
+
+        // Loot generation creates unidentified gear; obvious magic names stay.
+        let mut rng = GameRng::new(7);
+        let mut saw_magic = false;
+        for _ in 0..200 {
+            let gear = roll_magic_bonus(ItemKind::IronLongsword, 8, &mut rng);
+            assert!(!gear.bonus_known);
+            if gear.bonus > 0 {
+                saw_magic = true;
+                assert_eq!(gear.name(), "iron longsword");
+                assert_eq!(gear.to_hit_bonus(), 0);
+                assert_eq!(gear.damage_bonus(), 0);
+            }
+        }
+        assert!(saw_magic);
+        let hidden = Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::IronLongsword,
+            amount: 0,
+            bonus: 1,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: false,
+        };
+        assert_eq!(state.pickup_item_label(&hidden), "iron longsword");
+        let hidden_gear = hidden.gear().unwrap();
+        assert_eq!(hidden_gear.name(), "iron longsword");
+        let parts = state.weapon_damage_parts(Some(hidden_gear), false);
+        assert_eq!(parts.magic, 0);
+        let mut known_gear = hidden_gear;
+        known_gear.bonus_known = true;
+        assert_eq!(known_gear.name(), "iron longsword +1");
+        let parts = state.weapon_damage_parts(Some(known_gear), false);
+        assert_eq!(parts.magic, 1);
+
+        let obvious_magic = Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::FlamingLongsword,
+            amount: 0,
+            bonus: 1,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: false,
+        };
+        assert_eq!(state.pickup_item_label(&obvious_magic), "flaming longsword");
+
+        // Per-item identification: identifying one longsword does not reveal
+        // another unidentified longsword +1.
+        let mut sword_a = Gear::with_bonus(ItemKind::IronLongsword, 1);
+        sword_a.bonus_known = false;
+        sword_a.letter = b'c';
+        let mut sword_b = Gear::with_bonus(ItemKind::IronLongsword, 1);
+        sword_b.bonus_known = false;
+        sword_b.letter = b'd';
+        let mut armor = Gear::with_bonus(ItemKind::ChainMail, 2);
+        armor.bonus_known = false;
+        armor.letter = b'e';
+        let mut ring = Gear::new(ItemKind::RingOfPower);
+        assert!(!ring.bonus_known);
+        ring.letter = b'f';
+        state.inventory.push(sword_a);
+        state.inventory.push(sword_b);
+        state.inventory.push(ring);
+        state.equipment[GearSlot::Armor.index()] = Some(armor);
+        let examine_before = state.examine_item(b'c').unwrap();
+        assert!(examine_before.contains("not been identified"), "{examine_before}");
+        assert!(!examine_before.contains("+1"), "{examine_before}");
+        assert_eq!(state.inventory[0].to_hit_bonus(), 0);
+        // Jewelry works even while unidentified.
+        let strength_before = state.strength;
+        assert!(state.equip_carried(2));
+        let ring_slot = state.slot_for_letter(b'f').unwrap();
+        assert!(!state.equipment[ring_slot].unwrap().bonus_known);
+        assert_eq!(state.strength, strength_before + 2);
+        let ac_before_armor = state.armor_class();
+
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollIdentify,
+            count: 3,
+            letter: b'b',
+        });
+        state.item_prompt = Some(ItemPrompt::ReadScroll);
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        state.handle_item_prompt(GameKey::Char(b'c'));
+        assert!(state.inventory[0].bonus_known);
+        assert_eq!(state.inventory[0].name(), "iron longsword +1");
+        assert_eq!(state.inventory[0].to_hit_bonus(), 1);
+        assert_eq!(state.inventory[1].name(), "iron longsword");
+        assert!(!state.inventory[1].bonus_known);
+        assert_eq!(state.inventory[1].to_hit_bonus(), 0);
+        let examine_after = state.examine_item(b'c').unwrap();
+        assert!(examine_after.contains("iron longsword +1"), "{examine_after}");
+
+        // Identifying worn armor reveals and activates its bonus.
+        state.item_prompt = Some(ItemPrompt::ReadScroll);
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        state.handle_item_prompt(GameKey::Char(b'e'));
+        assert_eq!(state.equipment[GearSlot::Armor.index()].unwrap().name(), "chain mail +2");
+        assert_eq!(state.armor_class(), ac_before_armor + 2);
+
+        // Identifying equipped jewelry reveals +0 but its effect still works.
+        state.item_prompt = Some(ItemPrompt::ReadScroll);
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        state.handle_item_prompt(GameKey::Char(b'f'));
+        assert_eq!(state.equipment[ring_slot].unwrap().name(), "ring of strength +0");
+        assert_eq!(state.strength, strength_before + 2);
+
+        // Dropping and picking up an identified item keeps its known bonus.
+        assert!(state.drop_inventory_index(0));
+        let dropped = state.items.last().unwrap();
+        assert!(dropped.bonus_known);
+        assert_eq!(state.pickup_item_label(dropped), "iron longsword +1");
+        assert!(state.pick_item_at_player());
+        assert!(state.inventory.iter().any(|gear| {
+            gear.kind == ItemKind::IronLongsword && gear.bonus == 1 && gear.bonus_known
+        }));
+        let picked = state
+            .inventory
+            .iter()
+            .find(|gear| gear.kind == ItemKind::IronLongsword && gear.bonus == 1 && gear.bonus_known)
+            .unwrap();
+        assert_eq!(picked.name(), "iron longsword +1");
+
+        // An identified mundane item is shown as +0.
+        let mut plain = DungeonState::new_with_seed(265);
+        plain.inventory.clear();
+        plain.equipment = [None; SLOT_COUNT];
+        let mut sword = Gear::new(ItemKind::SteelLongsword);
+        sword.letter = b'a';
+        plain.inventory.push(sword);
+        assert_eq!(plain.inventory[0].name(), "steel longsword");
+        assert!(plain.identify_item(b'a'));
+        assert_eq!(plain.inventory[0].name(), "steel longsword +0");
+        let msg = core::str::from_utf8(plain.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("steel longsword +0"), "{msg}");
+    }
+
+    #[test]
     fn identify_scroll_reveals_another_unidentified_item() {
         let mut state = DungeonState::new_with_seed(262);
         state.select_class(CharacterClass::Warrior);
@@ -13363,7 +13616,7 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::FoodApple,
                 amount: 0,
-                bonus: 0,
+                bonus: 0, bonus_known: false,
                 unique: 0,
                 myth_id: 0,
             });
@@ -13579,7 +13832,7 @@ mod tests {
             y: state.py,
             kind: golden.base,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: golden_id,
         });
@@ -13620,7 +13873,7 @@ mod tests {
             y: state.py,
             kind: ambrosia.base,
             amount: 0,
-            bonus: 0,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: ambrosia_id,
         });
