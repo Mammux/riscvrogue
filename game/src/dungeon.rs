@@ -1339,13 +1339,11 @@ impl DungeonState {
     fn attack_misses_description(&self, weapon: Option<Gear>, offhand: bool, monster: &str) -> alloc::string::String {
         match weapon {
             Some(gear) => {
-                let mut text = alloc::string::String::from("Your ");
+                let mut text = alloc::format!("You miss the {} with your ", monster);
                 if offhand {
                     text.push_str("offhand ");
                 }
                 text.push_str(&gear.name());
-                text.push_str(" misses the ");
-                text.push_str(monster);
                 text.push('.');
                 text
             }
@@ -4727,6 +4725,20 @@ mod tests {
         assert!(potion_letter >= b'c');
         place(&mut state, ItemKind::IronHelmet);
         assert_eq!(state.potion_letter, potion_letter);
+    }
+
+    #[test]
+    fn weapon_miss_messages_put_the_monster_before_the_weapon() {
+        let state = DungeonState::new_with_seed(102);
+        assert_eq!(
+            state.attack_misses_description(Some(Gear::new(ItemKind::SilveredSword)), false, "orc"),
+            "You miss the orc with your silvered sword."
+        );
+        assert_eq!(
+            state.attack_misses_description(Some(Gear::new(ItemKind::RustyDagger)), true, "rat"),
+            "You miss the rat with your offhand rusty dagger."
+        );
+        assert_eq!(state.attack_misses_description(None, false, "rat"), "You miss the rat.");
     }
 
 }
