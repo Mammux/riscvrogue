@@ -600,9 +600,10 @@ save). They use bright gold glyphs and their own names in combat messages:
 Natural regeneration is based on Constitution: a creature regains 1 HP every
 `clamp(50 / CON, 1, 20)` turns while below maximum HP. CON 10 therefore heals
 1 HP every 5 turns, CON 20 every 2 turns, and CON 5 every 10 turns. Disease
-lowers the player's effective CON by 2, slowing recovery. Most monsters use
-CON 10; trolls and frost trolls have CON 18 and heal every 2 turns; skeletons,
-wraiths, liches, and other undead do not regenerate.
+lowers the player's effective CON by 2 and, like poison, completely prevents
+the player from regenerating until cured. Most monsters use CON 10; trolls and
+frost trolls have CON 18 and heal every 2 turns; skeletons, wraiths, liches,
+and other undead do not regenerate.
 
 ## Classes and character levels
 

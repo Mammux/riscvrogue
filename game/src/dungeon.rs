@@ -4281,7 +4281,10 @@ impl DungeonState {
     }
 
     fn regeneration_period(&self) -> u8 {
-        let con = (self.constitution - if self.diseased { 2 } else { 0 }).max(1);
+        if self.poisoned_turns > 0 || self.diseased {
+            return 0;
+        }
+        let con = self.constitution.max(1);
         (50 / con).clamp(1, 20) as u8
     }
 
@@ -6787,11 +6790,11 @@ impl DungeonState {
         }
         if !self.is_dead() && self.hit_points > 0 && self.hit_points < self.max_hp() {
             let period = self.regeneration_period();
-            if self.turn % period as u64 == 0 {
+            if period > 0 && self.turn % period as u64 == 0 {
                 self.hit_points += 1;
                 self.record_debug(alloc::format!(
                     "Natural regeneration (CON {}, every {} turns) restored 1 hit point ({}/{}).",
-                    self.constitution - if self.diseased { 2 } else { 0 },
+                    self.constitution,
                     period,
                     self.hit_points,
                     self.max_hp()
@@ -11227,9 +11230,13 @@ mod tests {
         state.constitution = 5;
         assert_eq!(state.regeneration_period(), 10);
         state.constitution = 12;
-        state.diseased = true; // effective CON 10
-        assert_eq!(state.regeneration_period(), 5);
+        state.diseased = true; // disease suppresses natural regeneration
+        assert_eq!(state.regeneration_period(), 0);
         state.diseased = false;
+        state.poisoned_turns = 3;
+        assert_eq!(state.regeneration_period(), 0);
+        state.poisoned_turns = 0;
+        assert_eq!(state.regeneration_period(), 4);
 
         // Monsters use the same Constitution-based cadence.
         assert_eq!(MonsterKind::Rat.regeneration_period(), 5);
@@ -11246,6 +11253,45 @@ mod tests {
         state.end_turn(); // turn 5
         assert_eq!(state.monsters[0].hp, 6);
         assert_eq!(state.monsters[1].hp, 5);
+    }
+
+    #[test]
+    fn poison_and_disease_suppress_natural_regeneration_until_cured() {
+        let mut state = DungeonState::new_with_seed(124);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.constitution = 20; // would normally heal every 2 turns
+
+        state.diseased = true;
+        state.hit_points = state.max_hp() - 5;
+        let hp = state.hit_points;
+        for _ in 0..4 {
+            state.end_turn();
+        }
+        assert_eq!(state.hit_points, hp, "disease should prevent regeneration");
+        state.diseased = false;
+        state.hit_points = state.max_hp() - 5;
+        let hp = state.hit_points;
+        state.end_turn();
+        state.end_turn();
+        assert!(state.hit_points > hp, "regeneration resumes once cured");
+
+        state.poisoned_turns = 4;
+        let hp = state.hit_points;
+        state.debug_log.clear();
+        for _ in 0..3 {
+            state.end_turn();
+        }
+        assert!(state.hit_points <= hp, "poison should prevent regeneration");
+        let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
+        assert!(!log.contains("Natural regeneration"), "{log}");
+        state.poisoned_turns = 0;
+        state.hit_points = state.max_hp() - 3;
+        let hp = state.hit_points;
+        state.end_turn();
+        state.end_turn();
+        assert_eq!(state.hit_points, hp + 1, "regeneration resumes after poison cures");
     }
 
     #[test]
