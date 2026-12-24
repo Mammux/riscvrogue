@@ -807,7 +807,12 @@ impl ItemKind {
             | ItemKind::GoblinArmor
             | ItemKind::ScaleMail
             | ItemKind::Robes => "a suit of",
-            ItemKind::IronLongsword | ItemKind::IronHelmet => "an",
+            ItemKind::IronLongsword
+            | ItemKind::IronHelmet
+            | ItemKind::CopperEarring
+            | ItemKind::SilverEarring
+            | ItemKind::RubyEarring
+            | ItemKind::EarringOfLight => "an",
             _ => "a",
         }
     }
@@ -7762,6 +7767,14 @@ mod tests {
         for def in MONSTERS.iter() {
             assert!(!def.description.is_empty());
         }
+    }
+
+    #[test]
+    fn vowel_ware_uses_an_article() {
+        assert_eq!(ItemKind::CopperEarring.article(), "an");
+        assert_eq!(ItemKind::EarringOfLight.article(), "an");
+        assert_eq!(ItemKind::IronLongsword.article(), "an");
+        assert_eq!(ItemKind::ClothGloves.article(), "a pair of");
     }
 
 }
