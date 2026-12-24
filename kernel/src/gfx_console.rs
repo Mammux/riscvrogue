@@ -171,6 +171,7 @@ pub struct FramebufferConsole {
     shift_down: bool,
     dirty: bool,
     keymap: KeymapMode,
+    startup_resync_done: bool,
 }
 
 impl FramebufferConsole {
@@ -183,11 +184,6 @@ impl FramebufferConsole {
             .map_err(|_| GraphicsInitError::Driver)?;
 
         let (width, height) = Self::resolution_for(FontMode::Regular8x8);
-        // QEMU's Cocoa backend can keep its initial scanout stretched to the
-        // full-screen window until it sees a display mode change. Prime it
-        // with a small temporary mode so the very first visible frame uses
-        // the final mode with aspect-preserving letterboxing.
-        let _ = gpu.change_resolution(320, 200);
         let fb = gpu
             .change_resolution(width, height)
             .map_err(|_| GraphicsInitError::Driver)?;
@@ -215,6 +211,7 @@ impl FramebufferConsole {
             shift_down: false,
             dirty: false,
             keymap: KeymapMode::No,
+            startup_resync_done: false,
         };
 
         console.clear_screen();
@@ -388,6 +385,38 @@ impl FramebufferConsole {
         }
     }
 
+    /// QEMU's Cocoa backend may process the initial full-screen transition
+    /// after the guest's first scanout, leaving the first frame stretched
+    /// until a later display-mode change. Once the transition has had time
+    /// to settle, briefly switch modes and restore the current one so the
+    /// host re-applies aspect-preserving scaling. The caller redraws the
+    /// frame immediately afterward.
+    fn maybe_startup_resync(&mut self) {
+        if self.startup_resync_done || crate::timer::now_ms() < 1200 {
+            return;
+        }
+        self.startup_resync_done = true;
+        let target_width = self.width;
+        let target_height = self.height;
+        if self.gpu.change_resolution(320, 200).is_err() {
+            return;
+        }
+        let Ok(fb) = self.gpu.change_resolution(target_width, target_height) else {
+            return;
+        };
+        let Some(ptr) = NonNull::new(fb.as_mut_ptr()) else {
+            return;
+        };
+        self.fb_ptr = ptr;
+        self.fb_len = fb.len();
+        self.width = target_width;
+        self.height = target_height;
+        self.cursor_x = 0;
+        self.cursor_y = 0;
+        self.ansi_state = AnsiState::Ground;
+        self.dirty = true;
+    }
+
     fn set_font_mode(&mut self, mode: FontMode) {
         if self.font_mode == mode {
             return;
@@ -464,6 +493,7 @@ impl FramebufferConsole {
 
 impl game::io::Console for FramebufferConsole {
     fn write_byte(&mut self, byte: u8) {
+        self.maybe_startup_resync();
         self.feed_ansi(byte);
     }
 
