@@ -1959,7 +1959,7 @@ impl DungeonState {
                 kind.critical_multiplier(),
                 gear.bonus
             ));
-        } else {
+        } else if !kind.is_jewelry() || kind.gear_ac() + gear.ac_bonus() > 0 {
             lines.push(alloc::format!(
                 "Base AC {} + magic {} = {} AC.",
                 kind.gear_ac(),
@@ -7046,6 +7046,32 @@ mod tests {
             state.end_turn();
         }
         assert_eq!(state.monsters[0].x, 14);
+    }
+
+    #[test]
+    fn examine_omits_ac_line_for_jewelry_without_ac() {
+        let mut state = DungeonState::new_with_seed(120);
+        state.inventory.clear();
+        let mut haste = Gear::new(ItemKind::RingOfHaste);
+        haste.letter = b'a';
+        state.inventory.push(haste);
+        let mut strength = Gear::new(ItemKind::RingOfPower);
+        strength.letter = b'b';
+        state.inventory.push(strength);
+        let mut protection = Gear::new(ItemKind::CopperRing);
+        protection.letter = b'c';
+        state.inventory.push(protection);
+
+        let haste_text = state.examine_item(b'a').unwrap().join(" ");
+        assert!(!haste_text.contains("AC"), "{haste_text}");
+        assert!(haste_text.contains("Speed"), "{haste_text}");
+
+        let strength_text = state.examine_item(b'b').unwrap().join(" ");
+        assert!(!strength_text.contains("AC"), "{strength_text}");
+        assert!(strength_text.contains("STR +2"), "{strength_text}");
+
+        let protection_text = state.examine_item(b'c').unwrap().join(" ");
+        assert!(protection_text.contains("1 AC"), "{protection_text}");
     }
 
 }
