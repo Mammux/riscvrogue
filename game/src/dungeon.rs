@@ -1744,6 +1744,10 @@ const TILE_DOOR: u8 = b'+';
 const TILE_DOOR_OPEN: u8 = b'\'';
 const TILE_STAIRS: u8 = b'>';
 const TILE_STATUE: u8 = b'&';
+const TILE_BONES: u8 = b'%';
+const TILE_GRAVE: u8 = b'|';
+const TILE_WEB: u8 = b'~';
+const TILE_CAMPFIRE: u8 = b'^';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PotionStack {
@@ -1853,10 +1857,11 @@ impl DungeonState {
 
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
-        let (tiles, rooms, _stairs) = generate_level(seed, 1);
+        let (tiles, rooms, _stairs, level_kind) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
-        let monsters = spawn_monsters(&tiles, &rooms, 1, &mut rng, &mut named_mask);
+        let monsters =
+            spawn_monsters(&tiles, &rooms, level_kind, 1, &mut rng, &mut named_mask);
         let mut unique_mask = 0u16;
         let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         let items = spawn_items(&tiles, &rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
@@ -2282,6 +2287,8 @@ impl DungeonState {
                 TILE_DOOR => "You are standing at a closed door.",
                 TILE_DOOR_OPEN => "You are standing in an open doorway.",
                 TILE_CORRIDOR => "You are standing in a corridor.",
+                TILE_BONES => "You are standing among old bones.",
+                TILE_WEB => "You are standing in sticky spider webs.",
                 _ => "The floor here is empty.",
             };
             self.set_message(text);
@@ -2897,11 +2904,18 @@ impl DungeonState {
     fn descend(&mut self) {
         self.depth += 1;
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
-        let (tiles, rooms, _stairs) = generate_level(self.seed, self.depth);
+        let (tiles, rooms, _stairs, level_kind) = generate_level(self.seed, self.depth);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
         let mut named_mask = self.named_mask;
-        self.monsters = spawn_monsters(&tiles, &rooms, self.depth, &mut rng, &mut named_mask);
+        self.monsters = spawn_monsters(
+            &tiles,
+            &rooms,
+            level_kind,
+            self.depth,
+            &mut rng,
+            &mut named_mask,
+        );
         self.named_mask = named_mask;
         let mut unique_mask = self.unique_mask;
         let mut mythic_mask = self.mythic_mask.clone();
@@ -2928,7 +2942,12 @@ impl DungeonState {
         }
         matches!(
             self.tiles[(y as usize) * W + (x as usize)],
-            TILE_ROOM | TILE_CORRIDOR | TILE_DOOR_OPEN | TILE_STAIRS
+            TILE_ROOM
+                | TILE_BONES
+                | TILE_WEB
+                | TILE_CORRIDOR
+                | TILE_DOOR_OPEN
+                | TILE_STAIRS
         )
     }
 
@@ -3628,6 +3647,10 @@ impl DungeonState {
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
+                TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
+                TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
+                TILE_WEB => self.draw_tile(ctx, b'~', if visible { 97 } else { 90 }),
+                TILE_CAMPFIRE => self.draw_tile(ctx, b'^', if visible { 91 } else { 90 }),
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
                     self.draw_tile(ctx, glyph, 96)
@@ -3646,6 +3669,10 @@ impl DungeonState {
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
+                TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
+                TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
+                TILE_WEB => self.draw_tile(ctx, b'~', if visible { 97 } else { 90 }),
+                TILE_CAMPFIRE => self.draw_tile(ctx, b'^', if visible { 91 } else { 90 }),
                 TILE_CORRIDOR => {
                     self.draw_tile(ctx, b',', 96)
                 }
@@ -3674,7 +3701,7 @@ impl DungeonState {
                 // Walls are handled afterwards only when they border a visible
                 // open square.
                 let tile = self.tiles[index];
-                if (!is_opaque(tile) || tile == TILE_STATUE)
+                if (!is_opaque(tile) || matches!(tile, TILE_STATUE | TILE_GRAVE))
                     && self.has_line_of_sight(px, py, x, y)
                 {
                     visible[index] = true;
@@ -4264,7 +4291,7 @@ impl DungeonState {
             // In a room a run goes straight in the chosen direction until a
             // wall, door, stairs, or tunnel opening. Other room exits do not
             // stop it.
-            if tile == TILE_ROOM {
+            if is_room_floor(tile) {
                 continue;
             }
 
@@ -5350,6 +5377,16 @@ enum RoomTheme {
     Ordinary,
     MedusaGallery,
     MinotaurMaze,
+    LichCrypt,
+    SpiderNest,
+    GoblinBurrow,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LevelKind {
+    Normal,
+    GoblinCamp,
+    SpiderHollow,
 }
 
 #[derive(Clone, Copy)]
@@ -5435,20 +5472,157 @@ impl Room {
     }
 }
 
-fn generate_level(seed: u64, depth: u32) -> (Vec<u8>, Vec<Room>, (usize, usize)) {
+fn generate_level(
+    seed: u64,
+    depth: u32,
+) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind) {
     let mut tiles = vec![TILE_ROCK; W * H];
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
-    let rooms = generate_nethackish_rooms(&mut tiles, depth, &mut rng);
+    let special_roll = rng.next_u32() % 100;
+    let level_kind = if depth >= 2 && depth <= 8 && special_roll < 18 {
+        LevelKind::GoblinCamp
+    } else if depth >= 3 && depth <= 7 && special_roll < 30 {
+        LevelKind::SpiderHollow
+    } else {
+        LevelKind::Normal
+    };
+    let rooms = match level_kind {
+        LevelKind::Normal => generate_nethackish_rooms(&mut tiles, depth, &mut rng),
+        LevelKind::GoblinCamp => generate_goblin_camp(&mut tiles, &mut rng),
+        LevelKind::SpiderHollow => generate_spider_hollow(&mut tiles, &mut rng),
+    };
     add_walls_around_open_tiles(&mut tiles);
-    let (sx, sy) = rooms.last().map(Room::center).unwrap_or((2, 2));
-    let sx = sx.clamp(1, W as i32 - 2) as usize;
-    let sy = sy.clamp(1, H as i32 - 2) as usize;
+    let (sx, sy) = stairs_location(&rooms, &tiles);
     if rooms.len() > 1 {
         tiles[sy * W + sx] = TILE_STAIRS;
     }
-    (tiles, rooms, (sx, sy))
+    (tiles, rooms, (sx, sy), level_kind)
 }
 
+fn stairs_location(rooms: &[Room], tiles: &[u8]) -> (usize, usize) {
+    let preferred = rooms.last().map(Room::center).unwrap_or((2, 2));
+    let px = preferred.0.clamp(1, W as i32 - 2) as usize;
+    let py = preferred.1.clamp(1, H as i32 - 2) as usize;
+    if rooms.is_empty() || is_room_floor(tiles[py * W + px]) {
+        return (px, py);
+    }
+    if let Some(room) = rooms.last() {
+        for y in (room.y1 + 1)..room.y2 {
+            for x in (room.x1 + 1)..room.x2 {
+                if is_room_floor(tiles[(y as usize) * W + x as usize]) {
+                    return (x as usize, y as usize);
+                }
+            }
+        }
+    }
+    (px, py)
+}
+
+fn carve_ellipse(
+    tiles: &mut [u8],
+    bounds: &Room,
+    cx: i32,
+    cy: i32,
+    rx: i32,
+    ry: i32,
+) {
+    if rx <= 0 || ry <= 0 {
+        return;
+    }
+    let rx2 = rx * rx;
+    let ry2 = ry * ry;
+    for y in (bounds.y1 + 1)..bounds.y2 {
+        for x in (bounds.x1 + 1)..bounds.x2 {
+            let dx = x - cx;
+            let dy = y - cy;
+            if dx * dx * ry2 + dy * dy * rx2 <= rx2 * ry2 {
+                tiles[(y as usize) * W + x as usize] = TILE_ROOM;
+            }
+        }
+    }
+}
+
+fn carve_circle(tiles: &mut [u8], bounds: &Room, cx: i32, cy: i32, radius: i32) {
+    if radius <= 0 {
+        return;
+    }
+    let r2 = radius * radius;
+    for y in (bounds.y1 + 1)..bounds.y2 {
+        for x in (bounds.x1 + 1)..bounds.x2 {
+            let dx = x - cx;
+            let dy = y - cy;
+            if dx * dx + dy * dy <= r2 {
+                tiles[(y as usize) * W + x as usize] = TILE_ROOM;
+            }
+        }
+    }
+}
+
+fn generate_cavern_base<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> {
+    let entrance = Room::new(4, 11, 10, 8);
+    let camp = Room::new(18, 4, 38, 23);
+    carve_room(tiles, &entrance);
+
+    // Carve a large irregular cavern rather than a rectangular room.
+    carve_ellipse(tiles, &camp, 37, 15, 14, 8);
+    carve_circle(tiles, &camp, 29, 11, 4);
+    carve_circle(tiles, &camp, 45, 11, 5);
+    carve_circle(tiles, &camp, 31, 20, 4);
+    carve_circle(tiles, &camp, 45, 20, 4);
+
+    // A few natural stone pillars break up the cavern floor.
+    for &(px, py) in &[(30, 14), (44, 14), (36, 21), (41, 8)] {
+        let index = (py as usize) * W + px as usize;
+        if tiles[index] == TILE_ROOM {
+            tiles[index] = TILE_ROCK;
+        }
+    }
+
+    // Connect the entrance chamber to the cavern with a doorway and tunnel.
+    let open_door = rng.next_u32() % 2 == 0;
+    set_door_tile(tiles, 14, 15, open_door);
+    carve_h_tunnel(tiles, 15, 23, 15);
+    vec![entrance, camp]
+}
+
+fn generate_goblin_camp<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> {
+    let rooms = generate_cavern_base(tiles, rng);
+    let camp = rooms[1];
+    for &(fx, fy) in &[(30, 11), (44, 19), (36, 22)] {
+        let index = (fy as usize) * W + fx as usize;
+        if tiles[index] == TILE_ROOM {
+            tiles[index] = TILE_CAMPFIRE;
+        }
+    }
+    for y in (camp.y1 + 1)..camp.y2 {
+        for x in (camp.x1 + 1)..camp.x2 {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROOM && rng.next_u32() % 100 < 22 {
+                tiles[index] = TILE_BONES;
+            }
+        }
+    }
+    rooms
+}
+
+fn generate_spider_hollow<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> {
+    let rooms = generate_cavern_base(tiles, rng);
+    let camp = rooms[1];
+    for y in (camp.y1 + 1)..camp.y2 {
+        for x in (camp.x1 + 1)..camp.x2 {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROOM {
+                let roll = rng.next_u32() % 100;
+                if roll < 14 {
+                    tiles[index] = TILE_BONES;
+                } else if roll < 68 {
+                    tiles[index] = TILE_WEB;
+                }
+            }
+        }
+    }
+    rooms
+}
 const MYTHIC_MONSTERS: [MonsterKind; 16] = [
     MonsterKind::Sphinx,
     MonsterKind::Griffin,
@@ -5544,7 +5718,7 @@ fn room_open_cell(tiles: &[u8], x: i32, y: i32) -> bool {
         && y >= 0
         && x < W as i32
         && y < H as i32
-        && tiles[(y as usize) * W + x as usize] == TILE_ROOM
+        && is_room_floor(tiles[(y as usize) * W + x as usize])
 }
 
 fn find_monster_spot<R: RngCore>(
@@ -5598,32 +5772,192 @@ fn place_monster_in_room<R: RngCore>(
     }
 }
 
-fn themed_guardian(theme: RoomTheme, depth: u32) -> Option<Monster> {
-    match theme {
-        RoomTheme::MedusaGallery => legendary_id_by_name("Medusa")
-            .and_then(|id| Monster::new_legend(id, 0, 0, depth)),
-        RoomTheme::MinotaurMaze => Some(Monster::new(MonsterKind::Minotaur, 0, 0, depth)),
-        RoomTheme::Ordinary => None,
+fn spawn_themed_room<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    depth: u32,
+    rng: &mut R,
+    monsters: &mut Vec<Monster>,
+    avoid: Option<(i32, i32)>,
+) {
+    match room.theme {
+        RoomTheme::MedusaGallery => {
+            if let Some(monster) = legendary_id_by_name("Medusa")
+                .and_then(|id| Monster::new_legend(id, 0, 0, depth))
+            {
+                place_monster_in_room(tiles, room, rng, monsters, avoid, monster);
+            }
+        }
+        RoomTheme::MinotaurMaze => {
+            place_monster_in_room(
+                tiles,
+                room,
+                rng,
+                monsters,
+                avoid,
+                Monster::new(MonsterKind::Minotaur, 0, 0, depth),
+            );
+        }
+        RoomTheme::LichCrypt => {
+            place_monster_in_room(
+                tiles,
+                room,
+                rng,
+                monsters,
+                avoid,
+                Monster::new(MonsterKind::Lich, 0, 0, depth),
+            );
+        }
+        RoomTheme::SpiderNest => {
+            let count = if depth >= 6 { 3 } else { 2 };
+            for _ in 0..count {
+                place_monster_in_room(
+                    tiles,
+                    room,
+                    rng,
+                    monsters,
+                    avoid,
+                    Monster::new(MonsterKind::GiantSpider, 0, 0, depth),
+                );
+            }
+        }
+        RoomTheme::GoblinBurrow => {
+            let choices: &[MonsterKind] = if depth >= 4 {
+                &[
+                    MonsterKind::Goblin,
+                    MonsterKind::GoblinArcher,
+                    MonsterKind::Hobgoblin,
+                    MonsterKind::Orc,
+                    MonsterKind::Bugbear,
+                ]
+            } else {
+                &[
+                    MonsterKind::Goblin,
+                    MonsterKind::Goblin,
+                    MonsterKind::GoblinArcher,
+                    MonsterKind::Hobgoblin,
+                ]
+            };
+            let count = (3 + depth / 2).min(5) as usize;
+            for _ in 0..count {
+                let kind = choices[(rng.next_u32() as usize) % choices.len()];
+                place_monster_in_room(
+                    tiles,
+                    room,
+                    rng,
+                    monsters,
+                    avoid,
+                    Monster::new(kind, 0, 0, depth),
+                );
+            }
+        }
+        RoomTheme::Ordinary => {}
+    }
+}
+
+fn spawn_spider_hollow<R: RngCore>(
+    tiles: &[u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    monsters: &mut Vec<Monster>,
+) {
+    let Some(hollow) = rooms.last() else { return; };
+    let count = (4 + depth).min(12) as usize;
+    for _ in 0..count {
+        if !place_monster_in_room(
+            tiles,
+            hollow,
+            rng,
+            monsters,
+            None,
+            Monster::new(MonsterKind::GiantSpider, 0, 0, depth),
+        ) {
+            break;
+        }
+    }
+}
+
+fn spawn_goblin_camp<R: RngCore>(
+    tiles: &[u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    named_mask: &mut u16,
+    monsters: &mut Vec<Monster>,
+) {
+    let Some(camp) = rooms.last() else { return; };
+    let choices: &[MonsterKind] = if depth >= 4 {
+        &[
+            MonsterKind::Goblin,
+            MonsterKind::Goblin,
+            MonsterKind::GoblinArcher,
+            MonsterKind::Hobgoblin,
+            MonsterKind::Orc,
+            MonsterKind::OrcArcher,
+            MonsterKind::Bugbear,
+        ]
+    } else {
+        &[
+            MonsterKind::Goblin,
+            MonsterKind::Goblin,
+            MonsterKind::GoblinArcher,
+            MonsterKind::Hobgoblin,
+        ]
+    };
+    let count = (8 + depth * 2).min(18) as usize;
+    for _ in 0..count {
+        let kind = choices[(rng.next_u32() as usize) % choices.len()];
+        if !place_monster_in_room(
+            tiles,
+            camp,
+            rng,
+            monsters,
+            None,
+            Monster::new(kind, 0, 0, depth),
+        ) {
+            break;
+        }
+    }
+    // Camps at depth 3+ have their bugbear leader if Gorgor is still available.
+    if depth >= 3 && (*named_mask & (1 << 1)) == 0 {
+        if let Some(def) = named_def(2) {
+            let mut leader = Monster::new(def.kind, 0, 0, depth);
+            leader.hp += def.hp_bonus;
+            leader.max_hp += def.hp_bonus;
+            leader.attack += def.attack_bonus;
+            leader.name_id = def.id;
+            if place_monster_in_room(tiles, camp, rng, monsters, None, leader) {
+                *named_mask |= 1 << 1;
+            }
+        }
     }
 }
 
 fn spawn_monsters<R: RngCore>(
     tiles: &[u8],
     rooms: &[Room],
+    level_kind: LevelKind,
     depth: u32,
     rng: &mut R,
     named_mask: &mut u16,
 ) -> Vec<Monster> {
     let mut monsters: Vec<Monster> = Vec::new();
+    if level_kind == LevelKind::GoblinCamp {
+        spawn_goblin_camp(tiles, rooms, depth, rng, named_mask, &mut monsters);
+        return monsters;
+    }
+    if level_kind == LevelKind::SpiderHollow {
+        spawn_spider_hollow(tiles, rooms, depth, rng, &mut monsters);
+        return monsters;
+    }
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
     for (room_index, room) in rooms.iter().enumerate() {
         if room_index == 0 {
             continue;
         }
         if room.theme != RoomTheme::Ordinary {
-            if let Some(guardian) = themed_guardian(room.theme, depth) {
-                place_monster_in_room(tiles, room, rng, &mut monsters, Some(spawn), guardian);
-            }
+            spawn_themed_room(tiles, room, depth, rng, &mut monsters, Some(spawn));
             continue;
         }
         let room_monster_chance = (55 + depth * 3).min(85);
@@ -5745,7 +6079,7 @@ fn place_item<R: RngCore>(
     for _ in 0..16 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
         let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-        if tiles[y * W + x] != TILE_ROOM {
+        if !is_room_floor(tiles[y * W + x]) {
             continue;
         }
         if !items.iter().any(|i| i.x == x && i.y == y) {
@@ -5756,7 +6090,7 @@ fn place_item<R: RngCore>(
     // Fallback scan for a free floor tile (maze rooms can have many walls).
     for y in (room.y1 + 1)..room.y2 {
         for x in (room.x1 + 1)..room.x2 {
-            if tiles[(y as usize) * W + x as usize] == TILE_ROOM
+            if is_room_floor(tiles[(y as usize) * W + x as usize])
                 && !items.iter().any(|i| i.x == x as usize && i.y == y as usize)
             {
                 items.push(Item {
@@ -6189,31 +6523,44 @@ fn assign_special_rooms<R: RngCore>(
     depth: u32,
     rng: &mut R,
 ) {
-    if depth < 4 || rooms.len() < 3 {
+    if rooms.len() < 3 {
         return;
     }
-    let chance = (22 + depth * 3).min(55);
+    let chance = (20 + depth * 3).min(55);
     if rng.next_u32() % 100 >= chance {
         return;
     }
 
-    let mut themes = [RoomTheme::MedusaGallery, RoomTheme::MinotaurMaze];
-    if rng.next_u32() % 2 == 0 {
-        themes.swap(0, 1);
+    let mut themes: Vec<RoomTheme> = Vec::new();
+    if depth >= 2 {
+        themes.push(RoomTheme::GoblinBurrow);
     }
-    for theme in themes {
-        if theme == RoomTheme::MedusaGallery && legendary_id_by_name("Medusa").is_none() {
-            continue;
+    if depth >= 3 {
+        themes.push(RoomTheme::SpiderNest);
+    }
+    if depth >= 4 {
+        if legendary_id_by_name("Medusa").is_some() {
+            themes.push(RoomTheme::MedusaGallery);
         }
-        let min_width = match theme {
-            RoomTheme::MedusaGallery => 7,
-            RoomTheme::MinotaurMaze => 8,
-            RoomTheme::Ordinary => 0,
-        };
-        let min_height = match theme {
-            RoomTheme::MedusaGallery => 5,
-            RoomTheme::MinotaurMaze => 5,
-            RoomTheme::Ordinary => 0,
+        themes.push(RoomTheme::MinotaurMaze);
+    }
+    if depth >= 6 {
+        themes.push(RoomTheme::LichCrypt);
+    }
+    if themes.is_empty() {
+        return;
+    }
+
+    let start_theme = (rng.next_u32() as usize) % themes.len();
+    for offset in 0..themes.len() {
+        let theme = themes[(start_theme + offset) % themes.len()];
+        let (min_width, min_height) = match theme {
+            RoomTheme::MedusaGallery => (7, 5),
+            RoomTheme::MinotaurMaze => (8, 5),
+            RoomTheme::LichCrypt => (7, 5),
+            RoomTheme::SpiderNest => (6, 4),
+            RoomTheme::GoblinBurrow => (7, 5),
+            RoomTheme::Ordinary => (0, 0),
         };
         let mut candidates: Vec<usize> = Vec::new();
         for index in 1..rooms.len().saturating_sub(1) {
@@ -6233,6 +6580,9 @@ fn assign_special_rooms<R: RngCore>(
         match theme {
             RoomTheme::MedusaGallery => decorate_medusa_gallery(tiles, &rooms[index]),
             RoomTheme::MinotaurMaze => decorate_minotaur_maze(tiles, &rooms[index], rng),
+            RoomTheme::LichCrypt => decorate_lich_crypt(tiles, &rooms[index], rng),
+            RoomTheme::SpiderNest => decorate_spider_nest(tiles, &rooms[index], rng),
+            RoomTheme::GoblinBurrow => decorate_goblin_burrow(tiles, &rooms[index], rng),
             RoomTheme::Ordinary => {}
         }
         return;
@@ -6260,6 +6610,65 @@ fn decorate_medusa_gallery(tiles: &mut [u8], room: &Room) {
                 if tiles[index] == TILE_ROOM {
                     tiles[index] = TILE_STATUE;
                 }
+            }
+        }
+    }
+}
+
+fn decorate_lich_crypt<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R) {
+    // A bone-strewn floor with a grid of gravestones in the inner chamber.
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROOM && rng.next_u32() % 100 < 32 {
+                tiles[index] = TILE_BONES;
+            }
+        }
+    }
+    let x_start = room.x1 + 2;
+    let x_end = room.x2 - 1;
+    let y_start = room.y1 + 2;
+    let y_end = room.y2 - 1;
+    for y in y_start..y_end {
+        for x in x_start..x_end {
+            if (x - x_start) % 2 == 0 && (y - y_start) % 2 == 0 {
+                let index = (y as usize) * W + x as usize;
+                if is_room_floor(tiles[index]) {
+                    tiles[index] = TILE_GRAVE;
+                }
+            }
+        }
+    }
+}
+
+fn decorate_spider_nest<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R) {
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROOM && rng.next_u32() % 100 < 62 {
+                tiles[index] = TILE_WEB;
+            }
+        }
+    }
+}
+
+fn decorate_goblin_burrow<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R) {
+    let (cx, cy) = room.center();
+    let fire_index = (cy as usize) * W + cx as usize;
+    if cx > room.x1 && cx < room.x2 && cy > room.y1 && cy < room.y2 {
+        tiles[fire_index] = TILE_CAMPFIRE;
+        if cx + 2 < room.x2 {
+            let second = (cy as usize) * W + (cx + 2) as usize;
+            if tiles[second] == TILE_ROOM {
+                tiles[second] = TILE_CAMPFIRE;
+            }
+        }
+    }
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROOM && rng.next_u32() % 100 < 28 {
+                tiles[index] = TILE_BONES;
             }
         }
     }
@@ -6705,7 +7114,14 @@ fn bresenham_line(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
 }
 
 fn is_opaque(tile: u8) -> bool {
-    matches!(tile, TILE_WALL | TILE_ROCK | TILE_DOOR | TILE_STATUE)
+    matches!(
+        tile,
+        TILE_WALL | TILE_ROCK | TILE_DOOR | TILE_STATUE | TILE_GRAVE
+    )
+}
+
+fn is_room_floor(tile: u8) -> bool {
+    matches!(tile, TILE_ROOM | TILE_BONES | TILE_WEB)
 }
 
 fn add_walls_around_open_tiles(tiles: &mut [u8]) {
@@ -6714,7 +7130,7 @@ fn add_walls_around_open_tiles(tiles: &mut [u8]) {
     for y in 1..(H - 1) {
         for x in 1..(W - 1) {
             let index = y * W + x;
-            if tiles[index] != TILE_ROOM {
+            if !is_room_floor(tiles[index]) {
                 continue;
             }
 
@@ -8024,10 +8440,11 @@ mod tests {
 
         let mut saw_group = false;
         for seed in 0..100u64 {
-            let (tiles, rooms, _) = generate_level(seed, 4);
+            let (tiles, rooms, _, level_kind) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0xabcd);
             let mut named_mask = 0u16;
-            let monsters = spawn_monsters(&tiles, &rooms, 4, &mut rng, &mut named_mask);
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 4, &mut rng, &mut named_mask);
             for kind in [
                 MonsterKind::Goblin,
                 MonsterKind::GoblinArcher,
@@ -8463,9 +8880,10 @@ mod tests {
         let mut seen = [false; NAMED_MONSTERS.len()];
         let mut found = 0usize;
         for seed in 0..200u64 {
-            let (tiles, rooms, _) = generate_level(seed, 6);
+            let (tiles, rooms, _, level_kind) = generate_level(seed, 6);
             let mut rng = GameRng::new(seed ^ 0x55aa);
-            let monsters = spawn_monsters(&tiles, &rooms, 6, &mut rng, &mut mask);
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 6, &mut rng, &mut mask);
             for monster in monsters.iter().filter(|m| m.name_id > 0) {
                 let index = monster.name_id as usize - 1;
                 assert!(!seen[index], "{} spawned twice", monster.name());
@@ -8746,7 +9164,7 @@ mod tests {
         let mut open = 0usize;
         let mut closed = 0usize;
         for seed in 0..30u64 {
-            let (tiles, _, _) = generate_level(seed, 1);
+            let (tiles, _, _, _) = generate_level(seed, 1);
             open += tiles.iter().filter(|tile| **tile == TILE_DOOR_OPEN).count();
             closed += tiles.iter().filter(|tile| **tile == TILE_DOOR).count();
         }
@@ -8801,10 +9219,11 @@ mod tests {
         }
         let mut found = None;
         for seed in 0..100u64 {
-            let (tiles, rooms, _) = generate_level(seed, 6);
+            let (tiles, rooms, _, level_kind) = generate_level(seed, 6);
             let mut rng = GameRng::new(seed ^ 0x1234);
             let mut named_mask = 0u16;
-            let monsters = spawn_monsters(&tiles, &rooms, 6, &mut rng, &mut named_mask);
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 6, &mut rng, &mut named_mask);
             if let Some(monster) = monsters.into_iter().find(|m| m.legend_id > 0) {
                 found = Some(monster);
                 break;
@@ -8993,7 +9412,10 @@ mod tests {
         let mut saw_statue_room = false;
         let mut saw_maze_room = false;
         for seed in 0..400u64 {
-            let (tiles, rooms, _) = generate_level(seed, 4);
+            let (tiles, rooms, _, level_kind) = generate_level(seed, 4);
+            if level_kind == LevelKind::GoblinCamp {
+                continue;
+            }
             for (room_index, room) in rooms.iter().enumerate() {
                 match room.theme {
                     RoomTheme::MedusaGallery => {
@@ -9012,7 +9434,8 @@ mod tests {
                         assert!(floor > statues, "Medusa room needs walkable floor");
                         let mut rng = GameRng::new(seed ^ 0x77);
                         let mut mask = 0u16;
-                        let monsters = spawn_monsters(&tiles, &rooms, 4, &mut rng, &mut mask);
+                        let monsters =
+                            spawn_monsters(&tiles, &rooms, LevelKind::Normal, 4, &mut rng, &mut mask);
                         let medusa = monsters
                             .iter()
                             .find(|m| m.name() == "Medusa")
@@ -9120,7 +9543,8 @@ mod tests {
                         }
                         let mut rng = GameRng::new(seed ^ 0x99);
                         let mut mask = 0u16;
-                        let monsters = spawn_monsters(&tiles, &rooms, 4, &mut rng, &mut mask);
+                        let monsters =
+                            spawn_monsters(&tiles, &rooms, LevelKind::Normal, 4, &mut rng, &mut mask);
                         let minotaur = monsters
                             .iter()
                             .find(|m| {
@@ -9134,7 +9558,10 @@ mod tests {
                         assert_eq!(tiles[minotaur.y * W + minotaur.x], TILE_ROOM);
                         saw_maze_room = true;
                     }
-                    RoomTheme::Ordinary => {}
+                    RoomTheme::Ordinary
+                    | RoomTheme::LichCrypt
+                    | RoomTheme::SpiderNest
+                    | RoomTheme::GoblinBurrow => {}
                 }
             }
             if saw_statue_room && saw_maze_room {
@@ -9182,6 +9609,246 @@ mod tests {
         }
         let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
         assert!(!text.contains("Status:"), "{text}");
+    }
+
+    #[test]
+    fn additional_custom_rooms_generate_with_their_monsters() {
+        let mut saw_crypt = false;
+        let mut saw_nest = false;
+        let mut saw_burrow = false;
+        for seed in 0..700u64 {
+            for depth in 2..=6u32 {
+                let (tiles, rooms, _, level_kind) = generate_level(seed, depth);
+                if level_kind != LevelKind::Normal {
+                    continue;
+                }
+                for room in &rooms {
+                    match room.theme {
+                        RoomTheme::LichCrypt => {
+                            let (mut bones, mut graves) = (0usize, 0usize);
+                            for y in (room.y1 + 1)..room.y2 {
+                                for x in (room.x1 + 1)..room.x2 {
+                                    match tiles[(y as usize) * W + x as usize] {
+                                        TILE_BONES => bones += 1,
+                                        TILE_GRAVE => graves += 1,
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            assert!(bones > 0, "Lich crypt needs bones");
+                            assert!(graves >= 2, "Lich crypt needs gravestones");
+                            let mut rng = GameRng::new(seed ^ 0x1111);
+                            let mut mask = 0u16;
+                            let monsters = spawn_monsters(
+                                &tiles,
+                                &rooms,
+                                LevelKind::Normal,
+                                depth,
+                                &mut rng,
+                                &mut mask,
+                            );
+                            let lich = monsters
+                                .iter()
+                                .find(|m| {
+                                    m.kind == MonsterKind::Lich
+                                        && (m.x as i32) > room.x1
+                                        && (m.x as i32) < room.x2
+                                        && (m.y as i32) > room.y1
+                                        && (m.y as i32) < room.y2
+                                })
+                                .expect("a Lich should guard the crypt");
+                            assert!(is_room_floor(tiles[lich.y * W + lich.x]));
+                            saw_crypt = true;
+                        }
+                        RoomTheme::SpiderNest => {
+                            let mut webs = 0usize;
+                            for y in (room.y1 + 1)..room.y2 {
+                                for x in (room.x1 + 1)..room.x2 {
+                                    if tiles[(y as usize) * W + x as usize] == TILE_WEB {
+                                        webs += 1;
+                                    }
+                                }
+                            }
+                            assert!(webs > 0, "spider nest needs webs");
+                            let mut rng = GameRng::new(seed ^ 0x2222);
+                            let mut mask = 0u16;
+                            let monsters = spawn_monsters(
+                                &tiles,
+                                &rooms,
+                                LevelKind::Normal,
+                                depth,
+                                &mut rng,
+                                &mut mask,
+                            );
+                            let spiders = monsters
+                                .iter()
+                                .filter(|m| {
+                                    m.kind == MonsterKind::GiantSpider
+                                        && (m.x as i32) > room.x1
+                                        && (m.x as i32) < room.x2
+                                        && (m.y as i32) > room.y1
+                                        && (m.y as i32) < room.y2
+                                })
+                                .count();
+                            assert!(spiders >= 2, "expected multiple spiders, got {spiders}");
+                            saw_nest = true;
+                        }
+                        RoomTheme::GoblinBurrow => {
+                            let (mut fires, mut bones) = (0usize, 0usize);
+                            for y in (room.y1 + 1)..room.y2 {
+                                for x in (room.x1 + 1)..room.x2 {
+                                    match tiles[(y as usize) * W + x as usize] {
+                                        TILE_CAMPFIRE => fires += 1,
+                                        TILE_BONES => bones += 1,
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            assert!(fires > 0, "goblin burrow needs a campfire");
+                            assert!(bones > 0, "goblin burrow needs refuse/bones");
+                            let mut rng = GameRng::new(seed ^ 0x3333);
+                            let mut mask = 0u16;
+                            let monsters = spawn_monsters(
+                                &tiles,
+                                &rooms,
+                                LevelKind::Normal,
+                                depth,
+                                &mut rng,
+                                &mut mask,
+                            );
+                            let goblinoids = monsters
+                                .iter()
+                                .filter(|m| {
+                                    m.kind.is_goblinoid()
+                                        && (m.x as i32) > room.x1
+                                        && (m.x as i32) < room.x2
+                                        && (m.y as i32) > room.y1
+                                        && (m.y as i32) < room.y2
+                                })
+                                .count();
+                            assert!(goblinoids >= 3, "expected a goblin warband, got {goblinoids}");
+                            saw_burrow = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if saw_crypt && saw_nest && saw_burrow {
+                break;
+            }
+        }
+        assert!(saw_crypt, "no Lich crypt generated");
+        assert!(saw_nest, "no spider nest generated");
+        assert!(saw_burrow, "no goblin burrow generated");
+    }
+
+    #[test]
+    fn goblin_camp_is_a_large_cavern_full_of_goblinoids() {
+        let mut found = None;
+        for seed in 0..500u64 {
+            let generated = generate_level(seed, 3);
+            if generated.3 == LevelKind::GoblinCamp {
+                found = Some((seed, generated));
+                break;
+            }
+        }
+        let (seed, (tiles, rooms, stairs, kind)) = found.expect("a goblin camp level should generate");
+        assert_eq!(kind, LevelKind::GoblinCamp);
+        assert_eq!(rooms.len(), 2);
+        let camp = &rooms[1];
+        assert!(camp.x2 - camp.x1 >= 30, "camp should be wide");
+        assert!(camp.y2 - camp.y1 >= 20, "camp should be tall");
+        let mut cave_floor = 0usize;
+        let mut campfires = 0usize;
+        let mut bones = 0usize;
+        for y in (camp.y1 + 1)..camp.y2 {
+            for x in (camp.x1 + 1)..camp.x2 {
+                match tiles[(y as usize) * W + x as usize] {
+                    TILE_ROOM => cave_floor += 1,
+                    TILE_BONES => { cave_floor += 1; bones += 1; }
+                    TILE_CAMPFIRE => campfires += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(cave_floor > 150, "camp cavern too small: {cave_floor}");
+        assert!(
+            cave_floor < ((camp.x2 - camp.x1 - 1) * (camp.y2 - camp.y1 - 1)) as usize,
+            "camp should be a cavern, not a full rectangle"
+        );
+        assert!(campfires >= 1, "camp needs fires");
+        assert!(bones >= 1, "camp needs bones");
+        assert_eq!(tiles[stairs.1 * W + stairs.0], TILE_STAIRS);
+
+        let mut rng = GameRng::new(seed ^ 0x4444);
+        let mut mask = 0u16;
+        let monsters = spawn_monsters(&tiles, &rooms, kind, 3, &mut rng, &mut mask);
+        let goblinoids = monsters.iter().filter(|m| m.kind.is_goblinoid()).count();
+        assert!(goblinoids >= 8, "camp should contain lots of goblinoids, got {goblinoids}");
+        assert_eq!(goblinoids, monsters.len(), "camp should be goblinoid-specific");
+        for monster in &monsters {
+            assert!(
+                (monster.x as i32) > camp.x1
+                    && (monster.x as i32) < camp.x2
+                    && (monster.y as i32) > camp.y1
+                    && (monster.y as i32) < camp.y2,
+                "camp monster spawned outside the cavern"
+            );
+            assert!(is_room_floor(tiles[monster.y * W + monster.x]));
+        }
+
+        let (tiles_again, _, _, kind_again) = generate_level(seed, 3);
+        assert_eq!(kind_again, LevelKind::GoblinCamp);
+        assert_eq!(tiles, tiles_again);
+    }
+
+    #[test]
+    fn spider_hollow_is_a_webbed_cavern_full_of_giant_spiders() {
+        let mut found = None;
+        for seed in 0..500u64 {
+            let generated = generate_level(seed, 4);
+            if generated.3 == LevelKind::SpiderHollow {
+                found = Some((seed, generated));
+                break;
+            }
+        }
+        let (seed, (tiles, rooms, stairs, kind)) =
+            found.expect("a spider hollow level should generate");
+        assert_eq!(kind, LevelKind::SpiderHollow);
+        assert_eq!(rooms.len(), 2);
+        let hollow = &rooms[1];
+        let mut webs = 0usize;
+        let mut bones = 0usize;
+        for y in (hollow.y1 + 1)..hollow.y2 {
+            for x in (hollow.x1 + 1)..hollow.x2 {
+                match tiles[(y as usize) * W + x as usize] {
+                    TILE_WEB => webs += 1,
+                    TILE_BONES => bones += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(webs > 30, "spider hollow should be covered in webs, got {webs}");
+        assert!(bones > 0, "spider hollow should have prey remains");
+        assert_eq!(tiles[stairs.1 * W + stairs.0], TILE_STAIRS);
+
+        let mut rng = GameRng::new(seed ^ 0x5555);
+        let mut mask = 0u16;
+        let monsters = spawn_monsters(&tiles, &rooms, kind, 4, &mut rng, &mut mask);
+        assert!(monsters.len() >= 8, "expected a large spider brood, got {}", monsters.len());
+        assert!(
+            monsters.iter().all(|m| m.kind == MonsterKind::GiantSpider),
+            "spider hollow should be spider-specific"
+        );
+        for monster in &monsters {
+            assert!(
+                (monster.x as i32) > hollow.x1
+                    && (monster.x as i32) < hollow.x2
+                    && (monster.y as i32) > hollow.y1
+                    && (monster.y as i32) < hollow.y2
+            );
+            assert!(is_room_floor(tiles[monster.y * W + monster.x]));
+        }
     }
 
 }

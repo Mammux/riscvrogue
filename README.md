@@ -375,20 +375,36 @@ playthrough. Names that duplicate a handcrafted unique artifact (such as
 Excalibur, Gungnir, Mjolnir, and Nandaka) remain in the catalogue, while the
 handcrafted artifact takes precedence for spawning.
 
-## Custom monster rooms
+## Custom monster rooms and levels
 
-Starting at depth 4, a level may include a themed room guarded by a specific
-creature:
+A level may include a themed room guarded by specific creatures. Themed rooms
+replace the room's ordinary monster spawn with their guardians (Medusa is a
+legendary creature and still counts as encountered for `#monster`):
 
-- **Medusa's statue gallery** — a room laid out with rows of gray `&` statues.
-  The statues block movement and line of sight, and Medusa guards the room.
-- **Minotaur's maze** — a room containing a randomized depth-first maze. Every
-  door is carved through to the maze corridors, and a minotaur guards the
-  interior.
+- **Goblin burrow** (depth 2+) — a campfire and bone-strewn room defended by a
+  goblinoid warband.
+- **Spider nest** (depth 3+) — a web-covered room (`~` webs, `%` remains)
+  guarded by several giant spiders.
+- **Medusa's statue gallery** (depth 4+) — a room laid out with rows of gray
+  `&` statues. The statues block movement and line of sight, and Medusa guards
+  the room.
+- **Minotaur's maze** (depth 4+) — a room containing a randomized depth-first
+  maze. Every door is carved through to the maze corridors, and a minotaur
+  guards the interior.
+- **Lich crypt** (depth 6+) — a bone-strewn chamber (`%`) with a grid of
+  gravestones (`|`) that block movement and line of sight, guarded by a lich.
 
-Themed rooms replace the room's ordinary monster spawn with their guardian
-(Medusa is a legendary creature and still counts as encountered for
-`#monster`). They are generated deterministically from the level seed.
+Some levels are also themed for a specific monster type:
+
+- **Goblin camp** (depth 2–8) — a full cave level with a small entrance
+  chamber leading into a large irregular cavern with stone pillars, campfires
+  (`^`), and bones (`%`). It is populated by a large goblinoid warband
+  (goblins, archers, hobgoblins, orcs, and bugbears, scaling with depth), led
+  by Gorgor the Cleaver at depth 3+ if he has not already appeared.
+- **Spider hollow** (depth 3–7) — a large webbed cavern filled with giant
+  spiders and scattered prey remains.
+
+Themed rooms and levels are generated deterministically from the level seed.
 
 ## Monsters
 
