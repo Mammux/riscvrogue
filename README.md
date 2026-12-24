@@ -439,7 +439,9 @@ Themed rooms and levels are generated deterministically from the level seed.
 
 Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
 goblins, hobgoblins, orcs, bugbears, ogres, trolls, wraiths, goblin archers,
-and orc archers can be found. Special abilities include:
+and orc archers can be found. A monster blocked by an ally can sidestep or
+move diagonally to get around it and reach the player. Special abilities
+include:
 
 - **Trolls and frost trolls** regenerate 2 HP at the end of every turn while
   below maximum HP. Frost trolls deal cold damage, are immune to cold, and

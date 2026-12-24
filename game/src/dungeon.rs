@@ -5103,18 +5103,49 @@ impl DungeonState {
         {
             return;
         }
-        let mut candidates = [(0i32, 0i32); 2];
-        if dx.abs() >= dy.abs() {
-            candidates[0] = (dx.signum(), 0);
-            candidates[1] = (0, dy.signum());
-        } else {
-            candidates[0] = (0, dy.signum());
-            candidates[1] = (dx.signum(), 0);
-        }
-        for (sx, sy) in candidates {
-            if sx == 0 && sy == 0 {
+        // Try all nearby steps that do not increase our Chebyshev distance
+        // to the player, preferring steps that close the most distance and
+        // keeping cardinal moves ahead of equal-progress diagonals. This lets
+        // a monster blocked by an ally sidestep or step diagonally around it.
+        let current_distance = dx.abs().max(dy.abs());
+        let mut candidates = [(0i32, 0i32, i32::MAX, i32::MAX); 8];
+        let mut candidate_count = 0usize;
+        const DIRECTIONS: [(i32, i32); 8] = [
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (1, -1),
+            (-1, 1),
+            (1, 1),
+        ];
+        for (sx, sy) in DIRECTIONS {
+            let tx = mx + sx;
+            let ty = my + sy;
+            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
                 continue;
             }
+            let ndx = px - tx;
+            let ndy = py - ty;
+            let chebyshev = ndx.abs().max(ndy.abs());
+            if chebyshev > current_distance {
+                continue;
+            }
+            let manhattan = ndx.abs() + ndy.abs();
+            let mut insert = candidate_count;
+            while insert > 0 {
+                let previous = candidates[insert - 1];
+                if (previous.2, previous.3) <= (chebyshev, manhattan) {
+                    break;
+                }
+                candidates[insert] = previous;
+                insert -= 1;
+            }
+            candidates[insert] = (sx, sy, chebyshev, manhattan);
+            candidate_count += 1;
+        }
+        for &(sx, sy, _, _) in candidates.iter().take(candidate_count) {
             let nx = mx + sx;
             let ny = my + sy;
             if nx == px && ny == py {
@@ -9456,11 +9487,16 @@ mod tests {
             .iter()
             .any(|entry| core::str::from_utf8(entry).unwrap().contains("shot player")));
 
-        // It keeps closing in until the wall blocks its straight path.
+        // When the straight path is blocked, it routes around the wall.
         for _ in 0..4 {
             state.end_turn();
         }
-        assert_eq!(state.monsters[0].x, 14);
+        assert!(
+            state.monsters[0].x <= 13 && (state.monsters[0].x, state.monsters[0].y) != (14, 10),
+            "archer should route around the wall, got ({}, {})",
+            state.monsters[0].x,
+            state.monsters[0].y
+        );
     }
 
     #[test]
@@ -10777,6 +10813,30 @@ mod tests {
         assert_eq!(
             DungeonState::monster_subject(basic.name(), false),
             "The goblin"
+        );
+    }
+
+    #[test]
+    fn rear_monster_detours_diagonally_around_an_ally_blocking_the_line() {
+        let mut state = DungeonState::new_with_seed(210);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.hit_points = 100;
+        state.monsters.clear();
+        state.items.clear();
+        state.monsters.push(Monster::new(MonsterKind::Goblin, 11, 10, 1));
+        state.monsters.push(Monster::new(MonsterKind::Goblin, 12, 10, 1));
+        state.rng = rng_with_first_d20(1);
+        state.end_turn();
+        assert_eq!((state.monsters[0].x, state.monsters[0].y), (11, 10));
+        assert_eq!(state.monsters[1].x, 11);
+        assert!(
+            state.monsters[1].y == 9 || state.monsters[1].y == 11,
+            "rear goblin should step diagonally around its ally, got {:?}",
+            (state.monsters[1].x, state.monsters[1].y)
         );
     }
 
