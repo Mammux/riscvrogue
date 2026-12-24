@@ -184,7 +184,8 @@ features implemented by the game:
 Status messages appear at the top of the screen. Long messages are word-wrapped
 to 78 columns, and short consecutive messages share a line when they fit. If
 a turn produces more than three display lines, the rest wait behind `--more--`
-and any key pages through them without breaking words. Monster hit
+and any key pages through them without breaking words. Once a long message
+has been paged through, later silent moves do not restart it from the top. Monster hit
 messages use creature verbs such as `The rat bites you.`
 
 ## Doors

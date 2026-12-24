@@ -4481,9 +4481,18 @@ impl DungeonState {
 
     fn finish_action(&mut self) {
         if self.message_serial == self.action_serial && !self.messages.is_empty() {
-            // Keep the most recent line visible when an action produces no
-            // new message of its own.
-            self.message_shown = self.messages.len() - 1;
+            // Keep a normal most-recent line visible when an action produces
+            // no new message. If that message was long enough to page behind
+            // --more--, leave it cleared instead of restarting it from the top
+            // on every silent move.
+            let last = self.messages.len() - 1;
+            let text = core::str::from_utf8(&self.messages[last]).unwrap_or("");
+            let wrapped = wrap_message_text(text, MESSAGE_WIDTH);
+            if wrapped.len() > MESSAGE_LINES {
+                self.message_shown = self.messages.len();
+            } else {
+                self.message_shown = last;
+            }
             self.message_line_offset = 0;
         }
     }
@@ -10608,6 +10617,41 @@ mod tests {
             let (lines, _) = state.wrapped_message_page();
             assert!(lines.iter().any(|line| line.text.contains("Command: #")));
         }
+    }
+
+    #[test]
+    fn long_paged_messages_are_not_redisplayed_after_silent_moves() {
+        let mut state = DungeonState::new_with_seed(190);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 10;
+        state.py = 10;
+        state.messages.clear();
+        state.message_serial = 0;
+        state.message_shown = 0;
+        state.message_line_offset = 0;
+        let long = "This is an exceptionally long message that has to wrap across many lines and therefore requires the more prompt before it can be dismissed completely. This is an exceptionally long message that has to wrap across many lines and therefore requires the more prompt before it can be dismissed completely. This is an exceptionally long message that has to wrap across many lines and therefore requires the more prompt before it can be dismissed completely.";
+        state.set_message(long);
+        assert!(state.has_more_messages());
+
+        let mut pages = 0;
+        while state.has_more_messages() {
+            tick_keys(&mut state, b" ");
+            pages += 1;
+            assert!(pages < 10, "message paging did not finish");
+        }
+        assert!(pages >= 1);
+
+        // A silent move must clear the paged message rather than restart it.
+        tick_keys(&mut state, b"l");
+        assert_eq!((state.px, state.py), (11, 10));
+        assert_eq!(state.message_shown, state.messages.len());
+        let (lines, more) = state.wrapped_message_page();
+        assert!(lines.is_empty(), "long message was redisplayed: {:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+        assert!(!more);
     }
 
 }
