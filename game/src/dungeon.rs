@@ -6359,22 +6359,24 @@ impl DungeonState {
                 ));
             }
             if let Some(food) = kind.edible_meat() {
-                let label = alloc::format!("{} {}", food.article(), food.name());
-                self.items.push(Item {
-                    x: mx,
-                    y: my,
-                    kind: food,
-                    amount: 0,
-                    bonus: 0,
-                    unique: 0,
-                    myth_id: 0,
-                });
-                self.set_message(&alloc::format!("It drops {}.", label));
-                self.record_debug(alloc::format!(
-                    "{} dropped {}.",
-                    capitalize(monster_name),
-                    label
-                ));
+                if self.rng.next_u32() % 100 < 25 {
+                    let label = alloc::format!("{} {}", food.article(), food.name());
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: food,
+                        amount: 0,
+                        bonus: 0,
+                        unique: 0,
+                        myth_id: 0,
+                    });
+                    self.set_message(&alloc::format!("It drops {}.", label));
+                    self.record_debug(alloc::format!(
+                        "{} dropped {}.",
+                        capitalize(monster_name),
+                        label
+                    ));
+                }
             }
             let scroll_chance = (1 + self.depth / 3).min(4);
             if self.rng.next_u32() % 100 < scroll_chance {
@@ -13200,31 +13202,46 @@ mod tests {
         );
         assert_eq!(MonsterKind::Goblin.edible_meat(), None);
 
-        // Killing an edible animal leaves raw meat.
-        let mut state = DungeonState::new_with_seed(233);
-        state.select_class(CharacterClass::Warrior);
-        state.tiles = vec![TILE_ROOM; W * H];
-        state.lit = vec![true; W * H];
-        state.items.clear();
-        state.monsters.clear();
-        state.equipment = [None; SLOT_COUNT];
-        state.equipment[GearSlot::RightHand.index()] =
-            Some(Gear::with_bonus(ItemKind::SteelLongsword, 5));
-        state.monsters.push(Monster {
-            x: 11,
-            y: 10,
-            hp: 1,
-            max_hp: 1,
-            attack: 0,
-            energy: 0,
-            name_id: 0,
-            legend_id: 0,
-            kind: MonsterKind::Rat,
-        });
-        state.rng = rng_with_first_d20(20);
-        state.attack_monster(0);
-        assert!(state.monsters[0].hp <= 0);
-        assert!(state.items.iter().any(|item| item.kind == ItemKind::FoodMeat));
+        // Killing an edible animal sometimes leaves raw meat (25% chance).
+        let mut meat_drops = 0usize;
+        let trials = 400usize;
+        let mut kills = 0usize;
+        let mut seed = 0u64;
+        while kills < trials {
+            let mut state = DungeonState::new_with_seed(233 + seed);
+            seed += 1;
+            state.select_class(CharacterClass::Warrior);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.items.clear();
+            state.monsters.clear();
+            state.equipment = [None; SLOT_COUNT];
+            state.equipment[GearSlot::RightHand.index()] =
+                Some(Gear::with_bonus(ItemKind::SteelLongsword, 5));
+            state.monsters.push(Monster {
+                x: 11,
+                y: 10,
+                hp: 1,
+                max_hp: 1,
+                attack: 0,
+                energy: 0,
+                name_id: 0,
+                legend_id: 0,
+                kind: MonsterKind::Rat,
+            });
+            state.rng = GameRng::new(0x9e37_79b9 ^ seed);
+            state.attack_monster(0);
+            if state.monsters[0].hp <= 0 {
+                kills += 1;
+                if state.items.iter().any(|item| item.kind == ItemKind::FoodMeat) {
+                    meat_drops += 1;
+                }
+            }
+        }
+        assert!(
+            (60..=140).contains(&meat_drops),
+            "expected about 25% meat drops over {trials} kills, got {meat_drops}"
+        );
 
         // Goblinoids sometimes drop a prepared meal when killed.
         let mut meal_dropped = false;
@@ -13512,7 +13529,6 @@ mod tests {
         assert!(state.player_fire(1, 0));
         assert!(!state.monsters[0].is_alive());
         assert!(state.xp > xp_before);
-        assert!(state.items.iter().any(|item| item.kind == ItemKind::FoodMeat));
 
         // f enters firing mode and a direction key fires.
         let mut prompt_state = DungeonState::new_with_seed(252);

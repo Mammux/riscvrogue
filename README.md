@@ -434,8 +434,8 @@ gibberish until that specific spell has been read at least once.
 Several foods are found on dungeon floors: food rations, loaves of bread,
 wheels of cheese, red apples, and strips of jerky. Goblinoids sometimes drop
 prepared meals when killed, while edible creatures such as rats, bats, snakes,
-wolves, giant spiders, griffins, manticores, taniwha, and bunyips leave raw
-meat. Food stacks by type with sticky inventory letters and weighs 1 per item.
+wolves, giant spiders, griffins, manticores, taniwha, and bunyips have a 25%
+chance to leave raw meat. Food stacks by type with sticky inventory letters and weighs 1 per item.
 
 The player starts **well-fed** with 600 satiety. Every turn consumes 2 satiety:
 
