@@ -1045,6 +1045,7 @@ impl ItemKind {
         match self {
             ItemKind::EarringOfLight | ItemKind::RingOfLight => 3,
             ItemKind::Lantern => 5,
+            ItemKind::RadiantMace => 1,
             _ => 0,
         }
     }
@@ -2879,9 +2880,11 @@ impl DungeonState {
             text.push_str(&alloc::format!("It grants {}. ", parts));
         }
         if gear.sight_bonus() > 0 {
+            let squares = if gear.sight_bonus() == 1 { "square" } else { "squares" };
             text.push_str(&alloc::format!(
-                "It extends light radius by {} squares. ",
-                gear.sight_bonus()
+                "It extends light radius by {} {}. ",
+                gear.sight_bonus(),
+                squares
             ));
         }
         if gear.speed_bonus() > 0 {
@@ -2938,6 +2941,17 @@ impl DungeonState {
                     die.sides,
                     gear.damage_type().label(),
                     gear.bonus,
+                    kind.critical_multiplier(),
+                    ability
+                ));
+            } else if kind.is_magic() {
+                text.push_str(&alloc::format!(
+                    "The magical {} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}.",
+                    gear.name(),
+                    gear.damage_type().label(),
+                    die.count,
+                    die.sides,
+                    gear.damage_type().label(),
                     kind.critical_multiplier(),
                     ability
                 ));
@@ -3030,6 +3044,12 @@ impl DungeonState {
                 kind.gear_ac(),
                 gear.bonus,
                 total_ac
+            ));
+        } else if kind.is_magic() {
+            text.push_str(&alloc::format!(
+                "The magical {} gives {} base AC.",
+                gear.name(),
+                kind.gear_ac()
             ));
         } else {
             text.push_str(&alloc::format!(
@@ -10652,6 +10672,24 @@ mod tests {
         let (lines, more) = state.wrapped_message_page();
         assert!(lines.is_empty(), "long message was redisplayed: {:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
         assert!(!more);
+    }
+
+    #[test]
+    fn radiant_mace_is_intrinsically_magical_and_sheds_one_square_of_light() {
+        let mut state = DungeonState::new_with_seed(200);
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        let mut mace = Gear::new(ItemKind::RadiantMace);
+        mace.letter = b'a';
+        state.inventory.push(mace);
+        let text = state.examine_item(b'a').unwrap();
+        assert!(text.contains("magical radiant mace"), "{text}");
+        assert!(!text.contains("mundane"), "{text}");
+        assert!(text.contains("light radius by 1 square"), "{text}");
+        assert!(text.contains("radiant"), "{text}");
+        assert_eq!(state.light_radius(), 0);
+        assert!(state.equip_carried(0));
+        assert_eq!(state.light_radius(), 1);
     }
 
 }

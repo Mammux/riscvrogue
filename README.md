@@ -213,9 +213,10 @@ room squares, corridors, and caves require line of sight and must also be
 within the player's light radius. Walls bordering a visible floor square are
 revealed normally.
 
-Flames are light sources too: a burning weapon held by the player or lying on
-the ground, fire creatures such as fire imps and ifrits, and campfires all
-illuminate the squares around them. Campfires have a 3-square radius; burning
+Some magical weapons also shed their own light: a radiant mace adds 1 square to
+the bearer's light radius, and burning weapons held by the player or lying on
+the ground illuminate the squares around them. Fire creatures such as fire imps
+and ifrits and campfires also light their surroundings. Campfires have a 3-square radius; burning
 items and creatures have a 2-square radius. These lights still respect walls.
 
 ## Attributes and their effects
@@ -250,7 +251,7 @@ unarmed) and the ability that weapon uses:
 | Warhammer | d8 | STR, bludgeoning |
 | Battleaxe | d10 | STR, slashing |
 | Flail | d8 | STR, bludgeoning |
-| Radiant mace | d8 | STR, radiant |
+| Radiant mace | d8 | STR, radiant, +1 light radius |
 | Holy blade | d10 | STR, holy |
 | Unholy blade | d10 | STR, unholy |
 | Necrotic scythe | d10 | STR, necrotic, x3 critical |
