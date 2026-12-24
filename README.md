@@ -191,7 +191,8 @@ features implemented by the game:
   looking up lore takes no turn. Ctrl-C also asks for confirmation.
 - The bottom status area shows an extra red line whenever the player is
   affected: `Status: Overweight`, `Status: Poisoned (N turns)`, and/or
-  `Status: Diseased`.
+  `Status: Diseased`. The same line always ends with a `? Help` hint for
+  opening the controls overlay.
 - Toggling the inventory, options, or help overlays does not clear or reset
   the current message display. Starting an extended command with `#` closes
   any open inventory, options, or help overlay first.

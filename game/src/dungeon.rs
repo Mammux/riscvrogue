@@ -5130,7 +5130,14 @@ impl DungeonState {
         if let Some(status) = self.condition_status() {
             ctx.set_sgr(91);
             ctx.print(&status);
+            ctx.reset_style();
+            ctx.set_sgr(90);
+            ctx.print(" | ");
+        } else {
+            ctx.set_sgr(90);
+            ctx.print(" ");
         }
+        ctx.print("? Help");
         ctx.put_char(b'\n');
         ctx.reset_style();
     }
@@ -12441,6 +12448,7 @@ mod tests {
         }
         let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
         assert!(text.contains("Status: Poisoned (3 turns), Diseased"), "{text}");
+        assert!(text.contains("? Help"), "status line should point to help: {text}");
 
         state.poisoned_turns = 0;
         state.diseased = false;
@@ -12451,6 +12459,7 @@ mod tests {
         }
         let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
         assert!(!text.contains("Status:"), "{text}");
+        assert!(text.contains("? Help"), "status line should point to help: {text}");
     }
 
     #[test]
