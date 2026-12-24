@@ -24,6 +24,7 @@ pub mod io;
 pub mod dungeon;
 pub mod engine;
 pub mod input;
+pub(crate) mod legendary;
 mod map;
 mod rng;
 pub mod save;

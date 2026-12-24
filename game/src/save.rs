@@ -7,10 +7,11 @@ use alloc::vec::Vec;
 use crate::dungeon::{
     AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
+use crate::legendary::LEGENDS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 17;
+const VERSION: u16 = 18;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -44,6 +45,10 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_u16(&mut payload, state.named_mask);
     push_u64(&mut payload, state.encountered_kinds);
     push_u16(&mut payload, state.encountered_names);
+    push_u16(&mut payload, state.encountered_legends.len() as u16);
+    for id in &state.encountered_legends {
+        push_u16(&mut payload, *id);
+    }
     payload.push(state.speed);
     payload.push(state.class as u8);
     push_u32(&mut payload, state.level);
@@ -82,6 +87,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_i32(&mut payload, monster.attack);
         push_u16(&mut payload, monster.energy);
         payload.push(monster.name_id);
+        push_u16(&mut payload, monster.legend_id);
     }
     push_u16(&mut payload, state.items.len() as u16);
     for item in &state.items {
@@ -197,6 +203,18 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let named_mask = r.u16()?;
     let encountered_kinds = r.u64()?;
     let encountered_names = r.u16()?;
+    let legend_count = r.u16()? as usize;
+    if legend_count > LEGENDS.len() {
+        return None;
+    }
+    let mut encountered_legends = Vec::with_capacity(legend_count);
+    for _ in 0..legend_count {
+        let id = r.u16()?;
+        if id == 0 || id as usize > LEGENDS.len() {
+            return None;
+        }
+        encountered_legends.push(id);
+    }
     let speed = r.u8()?;
     if speed == 0 || speed > 99 {
         return None;
@@ -273,7 +291,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         if name_id as usize > NAMED_MONSTERS.len() {
             return None;
         }
-        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, kind });
+        let legend_id = r.u16()?;
+        if legend_id as usize > LEGENDS.len() {
+            return None;
+        }
+        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -368,6 +390,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         named_mask,
         encountered_kinds,
         encountered_names,
+        encountered_legends,
+        monster_page: 0,
         speed,
         class,
         level,

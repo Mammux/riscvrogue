@@ -6,6 +6,7 @@ use rand_core::RngCore;
 use crate::engine::{BTerm, GameState, TickResult};
 use crate::input::GameKey;
 use crate::io::Console;
+use crate::legendary::{LegendDef, LEGENDS};
 use crate::rng::GameRng;
 
 pub(crate) const W: usize = 60;
@@ -1574,6 +1575,7 @@ pub struct Monster {
     pub(crate) attack: i32,
     pub(crate) energy: u16,
     pub(crate) name_id: u8,
+    pub(crate) legend_id: u16,
     pub(crate) kind: MonsterKind,
 }
 
@@ -1590,7 +1592,27 @@ impl Monster {
             attack: def.attack + bonus / 2,
             energy: 0,
             name_id: 0,
+            legend_id: 0,
             kind,
+        }
+    }
+
+    fn new_legend(id: u16, x: usize, y: usize, depth: u32) -> Option<Self> {
+        let def = LEGENDS.get(id as usize - 1)?;
+        let mut monster = Self::new(def.base, x, y, depth);
+        let hp = (monster.max_hp + def.hp_bonus as i32).max(1);
+        monster.hp = hp;
+        monster.max_hp = hp;
+        monster.attack = (monster.attack + def.attack_bonus as i32).max(1);
+        monster.legend_id = id;
+        Some(monster)
+    }
+
+    pub(crate) fn legend(&self) -> Option<&'static LegendDef> {
+        if self.legend_id == 0 {
+            None
+        } else {
+            LEGENDS.get(self.legend_id as usize - 1)
         }
     }
 
@@ -1599,6 +1621,9 @@ impl Monster {
     }
 
     pub(crate) fn name(&self) -> &'static str {
+        if let Some(legend) = self.legend() {
+            return legend.name;
+        }
         named_def(self.name_id)
             .map(|def| def.name)
             .unwrap_or(self.kind.def().name)
@@ -1632,6 +1657,7 @@ const MIN_ROOM_W: i32 = 4;
 const MIN_ROOM_H: i32 = 3;
 const LOS_RADIUS: i32 = 12;
 const MESSAGE_LINES: usize = 3;
+const MONSTER_PAGE_SIZE: usize = 18;
 const MESSAGE_HISTORY: usize = 64;
 
 const TILE_ROCK: u8 = b' ';
@@ -1669,6 +1695,7 @@ impl PotionStack {
 pub(crate) enum EncounteredMonster {
     Kind(MonsterKind),
     Named(u8),
+    Legend(u16),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1721,6 +1748,8 @@ pub struct DungeonState {
     pub(crate) monster_list: bool,
     pub(crate) encountered_kinds: u64,
     pub(crate) encountered_names: u16,
+    pub(crate) encountered_legends: Vec<u16>,
+    pub(crate) monster_page: usize,
     pub(crate) pickup_edit: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
     pub(crate) message_serial: u64,
@@ -1784,6 +1813,8 @@ impl DungeonState {
             monster_list: false,
             encountered_kinds: 0,
             encountered_names: 0,
+            encountered_legends: Vec::new(),
+            monster_page: 0,
             pickup_edit: None,
             debug_log: Vec::new(),
             message_serial: 0,
@@ -1861,6 +1892,11 @@ impl DungeonState {
                 if monster.name_id > 0 {
                     self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
                 }
+                if monster.legend_id > 0
+                    && !self.encountered_legends.contains(&monster.legend_id)
+                {
+                    self.encountered_legends.push(monster.legend_id);
+                }
             }
         }
     }
@@ -1879,6 +1915,9 @@ impl DungeonState {
                 entries.push(EncounteredMonster::Named(def.id));
             }
         }
+        for id in &self.encountered_legends {
+            entries.push(EncounteredMonster::Legend(*id));
+        }
         entries
     }
 
@@ -1886,6 +1925,10 @@ impl DungeonState {
         match entry {
             EncounteredMonster::Kind(kind) => kind.def().name,
             EncounteredMonster::Named(id) => named_def(id).map(|d| d.name).unwrap_or("unknown"),
+            EncounteredMonster::Legend(id) => LEGENDS
+                .get(id as usize - 1)
+                .map(|def| def.name)
+                .unwrap_or("unknown"),
         }
     }
 
@@ -1895,6 +1938,10 @@ impl DungeonState {
             EncounteredMonster::Named(id) => {
                 let def = named_def(id).unwrap();
                 (def.kind, def.description)
+            }
+            EncounteredMonster::Legend(id) => {
+                let def = LEGENDS.get(id as usize - 1).unwrap();
+                (def.base, def.description)
             }
         };
         let def = kind.def();
@@ -2381,14 +2428,30 @@ impl DungeonState {
             }
             ItemPrompt::Monster => {
                 let entries = self.encountered_monsters();
-                let index = (letter.wrapping_sub(b'a')) as usize;
+                let pages = (entries.len() + MONSTER_PAGE_SIZE - 1) / MONSTER_PAGE_SIZE;
+                if ch == b'>' || ch == b'<' {
+                    if ch == b'>' {
+                        self.monster_page = (self.monster_page + 1) % pages.max(1);
+                    } else {
+                        self.monster_page = self
+                            .monster_page
+                            .checked_sub(1)
+                            .unwrap_or_else(|| pages.saturating_sub(1));
+                    }
+                    self.monster_list = true;
+                    self.item_prompt = Some(ItemPrompt::Monster);
+                    self.replace_message("Which monster? [a-r]  < > change page");
+                    return;
+                }
+                let page = self.monster_page.min(pages.saturating_sub(1));
+                let index = page * MONSTER_PAGE_SIZE + (letter.wrapping_sub(b'a')) as usize;
                 if (b'a'..=b'z').contains(&letter) {
                     if let Some(&entry) = entries.get(index) {
                         for line in self.monster_info(entry) {
                             self.set_message(&line);
                         }
                     } else {
-                        self.set_message("No such encountered monster.");
+                        self.set_message("No such encountered monster on this page.");
                     }
                 } else {
                     self.set_message("Cancelled.");
@@ -2988,9 +3051,13 @@ impl DungeonState {
                 if x == self.px && y == self.py {
                     self.draw_tile(ctx, b'@', 97);
                 } else if let Some(monster) = self.monsters.iter().find(|m| m.x == x && m.y == y && m.is_alive()) {
-                    let def = monster.kind.def();
-                    let color = if monster.name_id > 0 { 93 } else { def.color };
-                    self.draw_tile(ctx, def.glyph, color);
+                    if let Some(legend) = monster.legend() {
+                        self.draw_tile(ctx, legend.glyph, legend.color);
+                    } else {
+                        let def = monster.kind.def();
+                        let color = if monster.name_id > 0 { 93 } else { def.color };
+                        self.draw_tile(ctx, def.glyph, color);
+                    }
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
                     let color = if item.unique > 0 {
                         93
@@ -3056,18 +3123,23 @@ impl DungeonState {
         }
 
         if self.monster_list {
-            line(ctx, row, 96, "MONSTERS ENCOUNTERED");
+            let entries = self.encountered_monsters();
+            let pages = (entries.len() + MONSTER_PAGE_SIZE - 1) / MONSTER_PAGE_SIZE;
+            let page = self.monster_page.min(pages.saturating_sub(1));
+            let title = alloc::format!("MONSTERS {}/{}", page + 1, pages.max(1));
+            line(ctx, row, 96, &title);
             row += 1;
-            let mut letter = b'a';
-            for entry in self.encountered_monsters() {
-                let name = Self::encountered_monster_name(entry);
-                let text = alloc::format!("{} - {}", letter as char, name);
+            let start = page * MONSTER_PAGE_SIZE;
+            let end = (start + MONSTER_PAGE_SIZE).min(entries.len());
+            for (offset, entry) in entries[start..end].iter().enumerate() {
+                let name = Self::encountered_monster_name(*entry);
+                let short: alloc::string::String = name.chars().take(30).collect();
+                let text = alloc::format!("{} - {}", (b'a' + offset as u8) as char, short);
                 ctx.goto(row, COL);
                 ctx.print(&text);
                 row += 1;
-                letter += 1;
             }
-            line(ctx, row, 93, "Which monster? [a-z]");
+            line(ctx, row, 93, "Choose [a-r]  < > page");
             return;
         }
 
@@ -3155,7 +3227,7 @@ impl DungeonState {
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
-                        ItemPrompt::Monster => "Which monster? [a-z]",
+                        ItemPrompt::Monster => "Which monster? [a-r] < >",
                     },
                 );
                 row += 1;
@@ -3537,8 +3609,9 @@ impl DungeonState {
                             self.options.menu_open = false;
                             self.options.help_open = false;
                             self.monster_list = true;
+                            self.monster_page = 0;
                             self.item_prompt = Some(ItemPrompt::Monster);
-                            self.replace_message("Which monster? [a-z]");
+                            self.replace_message("Which monster? [a-r]  < > change page");
                         }
                     }
                     _ => self.replace_message("Unknown command."),
@@ -5207,6 +5280,42 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mas
             }
         }
     }
+    if rooms.len() > 1 && depth >= 3 {
+        let legend_chance = (10 + depth * 3).min(35);
+        if rng.next_u32() % 100 < legend_chance {
+            let mut candidates: Vec<u16> = Vec::new();
+            for (index, def) in LEGENDS.iter().enumerate() {
+                if def.min_depth <= depth {
+                    let id = index as u16 + 1;
+                    if !monsters.iter().any(|m| m.legend_id == id) {
+                        candidates.push(id);
+                    }
+                }
+            }
+            if !candidates.is_empty() {
+                let id = candidates[(rng.next_u32() as usize) % candidates.len()];
+                if let Some(monster) = Monster::new_legend(id, 0, 0, depth) {
+                    let room_count = rooms.len() - 1;
+                    let start = (rng.next_u32() as usize) % room_count;
+                    'legend_place: for offset in 0..room_count {
+                        let room = &rooms[1 + (start + offset) % room_count];
+                        for _ in 0..10 {
+                            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
+                            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+                            if monsters.iter().any(|m| m.x == x && m.y == y) {
+                                continue;
+                            }
+                            let mut placed = monster;
+                            placed.x = x;
+                            placed.y = y;
+                            monsters.push(placed);
+                            break 'legend_place;
+                        }
+                    }
+                }
+            }
+        }
+    }
     monsters
 }
 
@@ -5910,7 +6019,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, name_id: 0, attack: 20, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
@@ -6486,7 +6595,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0, name_id: 0,
+            max_hp: 100, energy: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -6636,7 +6745,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 1,
-            max_hp: 1, energy: 0, name_id: 0,
+            max_hp: 1, energy: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -6767,7 +6876,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, name_id: 0,
+            max_hp: 40, energy: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -6832,7 +6941,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, name_id: 0,
+            max_hp: 40, energy: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -7006,7 +7115,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, name_id: 0,
+            max_hp: 40, energy: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -7079,7 +7188,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0, name_id: 0,
+            max_hp: 100, energy: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat, // AC 9
         });
@@ -7105,7 +7214,7 @@ mod tests {
             x: 0,
             y: 0,
             hp: 5,
-            max_hp: 20, energy: 0, name_id: 0,
+            max_hp: 20, energy: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Troll,
         });
@@ -7151,7 +7260,7 @@ mod tests {
             x: 14,
             y: 10,
             hp: 6,
-            max_hp: 6, energy: 0, name_id: 0,
+            max_hp: 6, energy: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::GoblinArcher,
         });
@@ -7242,7 +7351,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 8,
-            max_hp: 8, energy: 0, name_id: 0,
+            max_hp: 8, energy: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Snake,
         });
@@ -7274,7 +7383,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 5,
-            max_hp: 5, energy: 0, name_id: 0,
+            max_hp: 5, energy: 0, name_id: 0, legend_id: 0,
             attack: 1,
             kind: MonsterKind::Bat,
         });
@@ -7317,7 +7426,7 @@ mod tests {
             hp: 1000,
             max_hp: 1000,
             attack: 0,
-            energy: 0, name_id: 0,
+            energy: 0, name_id: 0, legend_id: 0,
             kind: MonsterKind::Rat, // speed 1.2
         });
         state.debug_log.clear();
@@ -7414,7 +7523,7 @@ mod tests {
                 hp: 100,
                 max_hp: 100,
                 attack: 0,
-                energy: 0, name_id: 0,
+                energy: 0, name_id: 0, legend_id: 0,
                 kind: MonsterKind::FrostTroll,
             });
             state.messages.clear();
@@ -7506,7 +7615,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0, name_id: 0,
+            energy: 0, name_id: 0, legend_id: 0,
             kind: MonsterKind::FireImp,
         });
         state.rng = rng_with_first_d20(20);
@@ -7531,7 +7640,7 @@ mod tests {
                 hp: 12,
                 max_hp: 12,
                 attack: 10,
-                energy: 0, name_id: 0,
+                energy: 0, name_id: 0, legend_id: 0,
                 kind: MonsterKind::Zealot,
             });
             state.px = 10;
@@ -7647,7 +7756,7 @@ mod tests {
             max_hp: 6,
             attack: 2,
             energy: 0,
-            name_id: 0,
+            name_id: 0, legend_id: 0,
             kind: MonsterKind::GoblinArcher,
         });
         state.end_turn();
@@ -7761,8 +7870,8 @@ mod tests {
         state.py = 20;
         state.turn = 4;
         state.monsters.clear();
-        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, kind: MonsterKind::Rat });
-        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, kind: MonsterKind::Skeleton });
+        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
+        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
         state.end_turn(); // turn 5
         assert_eq!(state.monsters[0].hp, 6);
         assert_eq!(state.monsters[1].hp, 5);
@@ -7782,7 +7891,7 @@ mod tests {
             max_hp: 10,
             attack: 3,
             energy: 0,
-            name_id: 0,
+            name_id: 0, legend_id: 0,
             kind: MonsterKind::FireImp,
         });
         let visibility = state.compute_visibility();
@@ -7869,6 +7978,52 @@ mod tests {
         assert!(state.unequip_slot(GearSlot::RightHand.index()));
         let unequip = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert_eq!(unequip, "You remove Emberbrand.");
+    }
+
+    #[test]
+    fn legendary_roster_is_imported_and_encounterable() {
+        assert!(LEGENDS.len() > 650, "imported {} legends", LEGENDS.len());
+        for def in LEGENDS {
+            assert!(!def.name.is_empty());
+            assert!(def.name.is_ascii());
+            assert!(!def.description.is_empty());
+            assert!(def.description.ends_with('.'));
+            assert!(def.min_depth >= 3 && def.min_depth <= 6);
+        }
+        let mut found = None;
+        for seed in 0..100u64 {
+            let (_, rooms, _) = generate_level(seed, 6);
+            let mut rng = GameRng::new(seed ^ 0x1234);
+            let mut named_mask = 0u16;
+            let monsters = spawn_monsters(&rooms, 6, &mut rng, &mut named_mask);
+            if let Some(monster) = monsters.into_iter().find(|m| m.legend_id > 0) {
+                found = Some(monster);
+                break;
+            }
+        }
+        let mut monster = found.expect("a legendary creature should spawn at depth 6");
+        let def = LEGENDS.get(monster.legend_id as usize - 1).unwrap();
+        assert_eq!(monster.name(), def.name);
+        assert_eq!(monster.legend().unwrap().glyph, def.glyph);
+
+        let mut state = DungeonState::new_with_seed(125);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.monsters.clear();
+        monster.x = 12;
+        monster.y = 10;
+        let id = monster.legend_id;
+        state.monsters.push(monster);
+        let visibility = state.compute_visibility();
+        state.note_visible_monsters(&visibility);
+        assert!(state.encountered_legends.contains(&id));
+        assert!(state
+            .encountered_monsters()
+            .contains(&EncounteredMonster::Legend(id)));
+        let info = state.monster_info(EncounteredMonster::Legend(id)).join(" ");
+        assert!(info.contains(def.name), "{info}");
+        assert!(info.contains(def.description), "{info}");
     }
 
 }

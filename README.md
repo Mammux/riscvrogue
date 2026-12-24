@@ -368,6 +368,13 @@ and orc archers can be found. Special abilities include:
   wendigo, draugr, ifrit, manticore, feathered serpent, taniwha, bunyip, and
   rusalka. Each has its own damage type, resistances or weaknesses, and a
   one-sentence description visible via `#monster`.
+- **714 additional legendary creatures** are generated from the linked names
+  on Wikipedia's [List of legendary creatures by
+  type](https://en.wikipedia.org/wiki/List_of_legendary_creatures_by_type) and
+  mapped to a suitable existing monster archetype, depth, glyph, color, and
+  original one-sentence description. They begin appearing at depth 3. The
+  `#monster` chooser pages through encountered entries in groups of 18 using
+  `<` and `>` (letters `a`–`r` choose the current page's entries).
 - Bats sometimes appear in small groups and have a 40% chance to inflict
 
 ### Named monsters
