@@ -1657,6 +1657,14 @@ const MIN_ROOM_W: i32 = 4;
 const MIN_ROOM_H: i32 = 3;
 const LOS_RADIUS: i32 = 12;
 const MESSAGE_LINES: usize = 3;
+const MESSAGE_WIDTH: usize = 78;
+
+struct DisplayLine {
+    text: alloc::string::String,
+    message_index: usize,
+    line_index: usize,
+    total_lines: usize,
+}
 const MONSTER_PAGE_SIZE: usize = 18;
 const MESSAGE_HISTORY: usize = 64;
 
@@ -1756,6 +1764,7 @@ pub struct DungeonState {
     pub(crate) action_serial: u64,
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
+    pub(crate) message_line_offset: usize,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
 }
@@ -1821,6 +1830,7 @@ impl DungeonState {
             action_serial: 0,
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
+            message_line_offset: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
         }
@@ -1836,7 +1846,12 @@ impl DungeonState {
         if self.messages.len() > MESSAGE_HISTORY {
             let drop = self.messages.len() - MESSAGE_HISTORY;
             self.messages.drain(0..drop);
-            self.message_shown = self.message_shown.saturating_sub(drop);
+            if self.message_shown < drop {
+                self.message_shown = 0;
+                self.message_line_offset = 0;
+            } else {
+                self.message_shown -= drop;
+            }
         }
     }
 
@@ -1848,37 +1863,63 @@ impl DungeonState {
         }
     }
 
-    fn packed_message_page(&self) -> (Vec<alloc::string::String>, usize, bool) {
-        const WIDTH: usize = 78;
-        let mut lines: Vec<alloc::string::String> = Vec::new();
-        let mut index = self.message_shown.min(self.messages.len());
-        while index < self.messages.len() {
-            let text = core::str::from_utf8(&self.messages[index]).unwrap_or("");
-            if let Some(last) = lines.last_mut() {
-                if last.len() + 1 + text.len() <= WIDTH {
-                    last.push(' ');
-                    last.push_str(text);
-                    index += 1;
+    fn wrapped_message_page(&self) -> (Vec<DisplayLine>, bool) {
+        let mut lines: Vec<DisplayLine> = Vec::new();
+        let mut message_index = self.message_shown.min(self.messages.len());
+        while message_index < self.messages.len() {
+            let text = core::str::from_utf8(&self.messages[message_index]).unwrap_or("");
+            let wrapped = wrap_message_text(text, MESSAGE_WIDTH);
+            let total = wrapped.len();
+            for (line_index, line) in wrapped.into_iter().enumerate() {
+                if message_index == self.message_shown && line_index < self.message_line_offset {
                     continue;
                 }
+                if line_index == 0 {
+                    if let Some(last) = lines.last_mut() {
+                        if last.line_index + 1 == last.total_lines
+                            && last.text.len() + 1 + line.len() <= MESSAGE_WIDTH
+                        {
+                            last.text.push(' ');
+                            last.text.push_str(&line);
+                            last.message_index = message_index;
+                            last.line_index = line_index;
+                            last.total_lines = total;
+                            continue;
+                        }
+                    }
+                }
+                lines.push(DisplayLine {
+                    text: line,
+                    message_index,
+                    line_index,
+                    total_lines: total,
+                });
             }
-            if lines.len() >= MESSAGE_LINES {
-                break;
-            }
-            lines.push(alloc::string::String::from(text));
-            index += 1;
+            message_index += 1;
         }
-        let more = index < self.messages.len();
-        (lines, index, more)
+        let more = lines.len() > MESSAGE_LINES;
+        (lines, more)
     }
 
     fn has_more_messages(&self) -> bool {
-        self.packed_message_page().2
+        self.wrapped_message_page().1
     }
 
     fn acknowledge_messages(&mut self) {
-        let (_, end, _) = self.packed_message_page();
-        self.message_shown = end;
+        let (lines, more) = self.wrapped_message_page();
+        if !more || lines.is_empty() {
+            self.message_shown = self.messages.len();
+            self.message_line_offset = 0;
+            return;
+        }
+        let last = &lines[MESSAGE_LINES - 1];
+        if last.line_index + 1 < last.total_lines {
+            self.message_shown = last.message_index;
+            self.message_line_offset = last.line_index + 1;
+        } else {
+            self.message_shown = last.message_index + 1;
+            self.message_line_offset = 0;
+        }
     }
 
     fn note_visible_monsters(&mut self, visibility: &[bool]) {
@@ -2393,10 +2434,8 @@ impl DungeonState {
                 }
             }
             ItemPrompt::Examine => {
-                if let Some(lines) = self.examine_item(letter) {
-                    for line in lines {
-                        self.set_message(&line);
-                    }
+                if let Some(text) = self.examine_item(letter) {
+                    self.set_message(&text);
                     self.record_debug(alloc::format!(
                         "Player examined inventory letter {}.",
                         letter as char
@@ -2460,19 +2499,19 @@ impl DungeonState {
         }
     }
 
-    fn examine_item(&self, letter: u8) -> Option<Vec<alloc::string::String>> {
+    fn examine_item(&self, letter: u8) -> Option<alloc::string::String> {
         if let Some(stack) = self
             .potion_stacks
             .iter()
             .find(|stack| stack.letter == letter)
         {
             let effect = match stack.kind {
-                ItemKind::Potion => "restores 8 + WIS/2 hit points",
-                ItemKind::CurePoisonPotion => "cures poison",
-                ItemKind::CureDiseasePotion => "cures disease",
+                ItemKind::Potion => "each restores 8 + WIS/2 hit points",
+                ItemKind::CurePoisonPotion => "each cures poison",
+                ItemKind::CureDiseasePotion => "each cures disease",
                 _ => "has no effect",
             };
-            return Some(vec![alloc::format!("{}: {}.", stack.name(), effect)]);
+            return Some(alloc::format!("{}: {}.", stack.name(), effect));
         }
         let gear = self
             .inventory
@@ -2486,62 +2525,136 @@ impl DungeonState {
             })
             .copied()?;
 
-        let mut lines = Vec::new();
         let kind = gear.kind;
-        if gear.unique > 0 {
-            lines.push(alloc::format!(
-                "{} -- unique {}.",
-                gear.name(),
-                kind.name()
-            ));
-            if let Some(def) = unique_def(gear.unique) {
-                lines.push(alloc::string::String::from(def.description));
+        let mut text = alloc::string::String::new();
+        let mut parts = alloc::string::String::new();
+
+        let attributes = kind.attribute_bonuses();
+        let names = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
+        for (index, bonus) in attributes.iter().enumerate() {
+            if *bonus != 0 {
+                if !parts.is_empty() {
+                    parts.push_str(", ");
+                }
+                parts.push_str(&alloc::format!("{} {:+}", names[index], bonus));
             }
-        } else {
-            lines.push(alloc::format!("{}.", gear.name()));
+        }
+        if !parts.is_empty() {
+            text.push_str(&alloc::format!("It grants {}. ", parts));
+        }
+        if kind.sight_bonus() > 0 {
+            text.push_str(&alloc::format!(
+                "It extends sight radius by {} squares. ",
+                kind.sight_bonus()
+            ));
+        }
+        if kind.speed_bonus() > 0 {
+            text.push_str(&alloc::format!(
+                "It increases speed by 0.{}. ",
+                kind.speed_bonus()
+            ));
         }
 
         if kind.is_weapon() {
             let die = kind.weapon_dice();
-            lines.push(alloc::format!(
-                "Damage {}d{} {}, {} saves; crit x{}; magic +{} to hit and damage.",
-                die.count,
-                die.sides,
-                gear.damage_type().label(),
-                if kind.weapon_uses_dexterity() { "DEX" } else { "STR" },
-                kind.critical_multiplier(),
-                gear.bonus
-            ));
-        } else if !kind.is_jewelry() || kind.gear_ac() + gear.ac_bonus() > 0 {
-            lines.push(alloc::format!(
-                "Base AC {} + magic {} = {} AC.",
-                kind.gear_ac(),
-                gear.bonus,
-                kind.gear_ac() + gear.ac_bonus()
+            let ability = if kind.weapon_uses_dexterity() { "DEX" } else { "STR" };
+            if gear.unique > 0 {
+                if let Some(def) = unique_def(gear.unique) {
+                    text.push_str(&alloc::format!(
+                        "{} It is {}, a unique {} +{} that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits.",
+                        def.description,
+                        gear.name(),
+                        kind.name(),
+                        gear.bonus,
+                        die.count,
+                        die.sides,
+                        gear.damage_type().label(),
+                        gear.bonus,
+                        kind.critical_multiplier()
+                    ));
+                }
+            } else if gear.bonus > 0 {
+                text.push_str(&alloc::format!(
+                    "The magical {} is a {} weapon that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits; its ability is {}.",
+                    gear.name(),
+                    gear.damage_type().label(),
+                    die.count,
+                    die.sides,
+                    gear.damage_type().label(),
+                    gear.bonus,
+                    kind.critical_multiplier(),
+                    ability
+                ));
+            } else {
+                text.push_str(&alloc::format!(
+                    "The mundane {} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}.",
+                    gear.name(),
+                    gear.damage_type().label(),
+                    die.count,
+                    die.sides,
+                    gear.damage_type().label(),
+                    kind.critical_multiplier(),
+                    ability
+                ));
+            }
+            return Some(alloc::string::String::from(text.trim_end()));
+        }
+
+        let total_ac = kind.gear_ac() + gear.ac_bonus();
+        if kind.is_jewelry() {
+            let mut effects = alloc::string::String::new();
+            if total_ac > 0 {
+                effects.push_str(&alloc::format!("{} AC", total_ac));
+            }
+            if !parts.is_empty() {
+                if !effects.is_empty() {
+                    effects.push_str(" and ");
+                }
+                effects.push_str(&parts);
+            }
+            if kind.sight_bonus() > 0 || kind.speed_bonus() > 0 {
+                return Some(alloc::format!(
+                    "The {} is jewelry. {}",
+                    gear.name(),
+                    text.trim_end()
+                ));
+            }
+            if effects.is_empty() {
+                return Some(alloc::format!("The {} is inert jewelry.", gear.name()));
+            }
+            return Some(alloc::format!(
+                "The {} is jewelry that grants {}.",
+                gear.name(),
+                effects
             ));
         }
 
-        let attrs = kind.attribute_bonuses();
-        let names = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
-        let mut attr_text = alloc::string::String::new();
-        for (index, bonus) in attrs.iter().enumerate() {
-            if *bonus != 0 {
-                if !attr_text.is_empty() {
-                    attr_text.push_str(", ");
-                }
-                attr_text.push_str(&alloc::format!("{} {:+}", names[index], bonus));
+        if gear.unique > 0 {
+            if let Some(def) = unique_def(gear.unique) {
+                text.push_str(&alloc::format!(
+                    "{} It is {}, a unique {} +{} that gives {} base AC plus {} magical AC ({} total).",
+                    def.description,
+                    gear.name(),
+                    kind.name(),
+                    gear.bonus,
+                    kind.gear_ac(),
+                    gear.bonus,
+                    total_ac
+                ));
             }
-        }
-        if !attr_text.is_empty() {
-            lines.push(alloc::format!("Ability bonuses: {}.", attr_text));
-        }
-        if kind.sight_bonus() > 0 {
-            lines.push(alloc::format!("Sight radius +{} squares.", kind.sight_bonus()));
-        }
-        if kind.speed_bonus() > 0 {
-            lines.push(alloc::format!(
-                "Speed +0.{} (speed bonus).",
-                kind.speed_bonus()
+        } else if gear.bonus > 0 {
+            text.push_str(&alloc::format!(
+                "The magical {} gives {} base AC plus {} magical AC ({} total).",
+                gear.name(),
+                kind.gear_ac(),
+                gear.bonus,
+                total_ac
+            ));
+        } else {
+            text.push_str(&alloc::format!(
+                "The mundane {} gives {} base AC.",
+                gear.name(),
+                kind.gear_ac()
             ));
         }
 
@@ -2554,8 +2667,8 @@ impl DungeonState {
                     modifiers.push_str(", ");
                 }
                 modifiers.push_str(&alloc::format!(
-                    "{} AC {:+}",
-                    damage_type.short_label(),
+                    "{} {:+}",
+                    damage_type.label(),
                     delta
                 ));
             }
@@ -2566,21 +2679,35 @@ impl DungeonState {
                 }
                 soaks.push_str(&alloc::format!(
                     "{} {}",
-                    damage_type.short_label(),
+                    damage_type.label(),
                     soak
                 ));
             }
         }
-        if !modifiers.is_empty() {
-            lines.push(alloc::format!("AC modifiers: {}.", modifiers));
+        if !modifiers.is_empty() || !soaks.is_empty() {
+            text.push(' ');
+            if !modifiers.is_empty() {
+                text.push_str(&alloc::format!(
+                    "Against specific damage types its AC is adjusted by {}",
+                    modifiers
+                ));
+                if !soaks.is_empty() {
+                    text.push_str(" and");
+                }
+            }
+            if !soaks.is_empty() {
+                if modifiers.is_empty() {
+                    text.push_str(&alloc::format!(
+                        "It soaks {} damage",
+                        soaks
+                    ));
+                } else {
+                    text.push_str(&alloc::format!(" it soaks {}", soaks));
+                }
+            }
+            text.push('.');
         }
-        if !soaks.is_empty() {
-            lines.push(alloc::format!("Damage soak: {}.", soaks));
-        }
-        if lines.len() == 1 {
-            lines.push(alloc::string::String::from("It has no special properties."));
-        }
-        Some(lines)
+        Some(alloc::string::String::from(text.trim()))
     }
 
     fn quaff_potion(&mut self, letter: u8) -> bool {
@@ -3025,10 +3152,10 @@ impl DungeonState {
         // message rows plus one prompt row. The constant height means the
         // map never shifts as messages change.
         ctx.put_char(b'\n');
-        let (lines, _, more) = self.packed_message_page();
+        let (lines, more) = self.wrapped_message_page();
         for row in 0..MESSAGE_LINES {
             if let Some(line) = lines.get(row) {
-                ctx.print(line);
+                ctx.print(&line.text);
             }
             ctx.put_char(b'\n');
         }
@@ -3815,6 +3942,7 @@ impl DungeonState {
 
     fn begin_action(&mut self) {
         self.message_shown = self.messages.len();
+        self.message_line_offset = 0;
         self.action_serial = self.message_serial;
     }
 
@@ -3823,11 +3951,13 @@ impl DungeonState {
             // Keep the most recent line visible when an action produces no
             // new message of its own.
             self.message_shown = self.messages.len() - 1;
+            self.message_line_offset = 0;
         }
     }
 
     fn replace_message(&mut self, text: &str) {
         self.message_shown = self.messages.len();
+        self.message_line_offset = 0;
         self.set_message(text);
     }
 
@@ -5443,6 +5573,40 @@ fn random_magic_gear<R: RngCore>(depth: u32, rng: &mut R) -> Gear {
     roll_magic_bonus(kind, depth, rng)
 }
 
+fn wrap_message_text(text: &str, width: usize) -> Vec<alloc::string::String> {
+    let mut lines: Vec<alloc::string::String> = Vec::new();
+    let mut current = alloc::string::String::new();
+    for word in text.split_whitespace() {
+        if word.len() > width {
+            if !current.is_empty() {
+                lines.push(core::mem::take(&mut current));
+            }
+            let mut chunk = alloc::string::String::new();
+            for ch in word.chars() {
+                if chunk.len() + ch.len_utf8() > width {
+                    lines.push(core::mem::take(&mut chunk));
+                }
+                chunk.push(ch);
+            }
+            if !chunk.is_empty() {
+                lines.push(chunk);
+            }
+            continue;
+        }
+        if !current.is_empty() && current.len() + 1 + word.len() > width {
+            lines.push(core::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
 fn wrap_debug_text(text: &str, width: usize, out: &mut Vec<alloc::string::String>) {
     let mut line = alloc::string::String::new();
     for word in text.split(' ') {
@@ -6980,10 +7144,9 @@ mod tests {
         state.message_shown = 0;
         state.set_message("You miss the rat.");
         state.set_message("The rat hits you.");
-        let (lines, end, more) = state.packed_message_page();
+        let (lines, more) = state.wrapped_message_page();
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0], "You miss the rat. The rat hits you.");
-        assert_eq!(end, 2);
+        assert_eq!(lines[0].text, "You miss the rat. The rat hits you.");
         assert!(!more);
     }
 
@@ -7695,18 +7858,17 @@ mod tests {
         chain.letter = b'b';
         state.inventory.push(chain);
 
-        let unique_lines = state.examine_item(b'a').unwrap();
-        let unique_text = unique_lines.join(" ");
+        let unique_text = state.examine_item(b'a').unwrap();
         assert!(unique_text.contains("Restbringer"), "{unique_text}");
+        assert!(unique_text.contains("unique steel longsword +2"), "{unique_text}");
         assert!(unique_text.contains("holy"), "{unique_text}");
-        assert!(unique_text.contains("magic +2"), "{unique_text}");
+        assert!(unique_text.contains("+2 to hit and damage"), "{unique_text}");
 
-        let armor_lines = state.examine_item(b'b').unwrap();
-        let armor_text = armor_lines.join(" ");
-        assert!(armor_text.contains("Base AC 4 + magic 1 = 5"), "{armor_text}");
-        assert!(armor_text.contains("slash AC +2"), "{armor_text}");
-        assert!(armor_text.contains("blunt AC -2"), "{armor_text}");
-        assert!(armor_text.contains("slash 1"), "{armor_text}");
+        let armor_text = state.examine_item(b'b').unwrap();
+        assert!(armor_text.contains("gives 4 base AC plus 1 magical AC (5 total)"), "{armor_text}");
+        assert!(armor_text.contains("slashing +2"), "{armor_text}");
+        assert!(armor_text.contains("bludgeoning -2"), "{armor_text}");
+        assert!(armor_text.contains("slashing 1"), "{armor_text}");
 
         for ch in b"#ex" {
             state.handle_command_key(GameKey::Char(*ch));
@@ -7792,15 +7954,15 @@ mod tests {
         protection.letter = b'c';
         state.inventory.push(protection);
 
-        let haste_text = state.examine_item(b'a').unwrap().join(" ");
+        let haste_text = state.examine_item(b'a').unwrap();
         assert!(!haste_text.contains("AC"), "{haste_text}");
-        assert!(haste_text.contains("Speed"), "{haste_text}");
+        assert!(haste_text.contains("speed"), "{haste_text}");
 
-        let strength_text = state.examine_item(b'b').unwrap().join(" ");
+        let strength_text = state.examine_item(b'b').unwrap();
         assert!(!strength_text.contains("AC"), "{strength_text}");
         assert!(strength_text.contains("STR +2"), "{strength_text}");
 
-        let protection_text = state.examine_item(b'c').unwrap().join(" ");
+        let protection_text = state.examine_item(b'c').unwrap();
         assert!(protection_text.contains("1 AC"), "{protection_text}");
     }
 
@@ -8028,6 +8190,36 @@ mod tests {
         let info = state.monster_info(EncounteredMonster::Legend(id)).join(" ");
         assert!(info.contains(def.name), "{info}");
         assert!(info.contains(def.description), "{info}");
+    }
+
+    #[test]
+    fn long_messages_word_wrap_and_page_without_mid_word_breaks() {
+        let mut state = DungeonState::new_with_seed(126);
+        state.messages.clear();
+        state.message_shown = 0;
+        state.message_line_offset = 0;
+        let text = "The mundane battleaxe has a broad hammered iron edge, and does 1d10 of slashing damage, with a potential for x2 critical hits, which makes it a reliable weapon for a careful adventurer exploring the deeper corridors of the dungeon.";
+        state.set_message(text);
+        let mut collected = alloc::string::String::new();
+        let mut pages = 0;
+        loop {
+            let (lines, more) = state.wrapped_message_page();
+            for line in lines.iter().take(MESSAGE_LINES) {
+                assert!(line.text.len() <= MESSAGE_WIDTH, "line too long: {}", line.text);
+                if !collected.is_empty() {
+                    collected.push(' ');
+                }
+                collected.push_str(&line.text);
+            }
+            pages += 1;
+            if !more {
+                break;
+            }
+            state.acknowledge_messages();
+            assert!(pages < 20, "pagination did not advance");
+        }
+        assert!(pages > 1);
+        assert_eq!(collected, text);
     }
 
 }

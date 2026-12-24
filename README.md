@@ -162,17 +162,18 @@ features implemented by the game:
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
   also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
-  `#examine` opens the inventory prompt; enter an item letter to see its
-  damage/AC, magic bonus, ability bonuses, sight/speed effect, AC modifiers
-  by damage type, soak values, and unique-item lore. `#monster` lists monsters
+  `#examine` opens the inventory prompt; enter an item letter to see a clean
+  prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
+  effect, typed AC modifiers, soak values, and unique-item lore. `#monster` lists monsters
   you have encountered (tracked in the save); choose a letter to see its
   description, stats, damage type, abilities, immunities, and vulnerabilities.
   Examining or looking up lore takes no turn. Ctrl-C also asks for
   confirmation.
 
-Status messages appear at the top of the screen. Short consecutive messages
-share a line when they fit; if a turn produces more than three display lines,
-the rest wait behind `--more--` and any key pages through them. Monster hit
+Status messages appear at the top of the screen. Long messages are word-wrapped
+to 78 columns, and short consecutive messages share a line when they fit. If
+a turn produces more than three display lines, the rest wait behind `--more--`
+and any key pages through them without breaking words. Monster hit
 messages use creature verbs such as `The rat bites you.`
 
 ## Doors
