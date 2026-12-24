@@ -305,11 +305,33 @@ impl MonsterKind {
         if self == MonsterKind::Skeleton { 2 } else { 0 }
     }
 
-    pub(crate) fn ranged_range(self) -> i32 {
+    pub(crate) fn ranged_profile(self) -> Option<RangedProfile> {
         match self {
-            MonsterKind::GoblinArcher => 6,
-            MonsterKind::OrcArcher => 7,
-            _ => 0,
+            MonsterKind::GoblinArcher => Some(RangedProfile {
+                min_range: 1,
+                ideal_min: 3,
+                ideal_max: 5,
+                max_range: 6,
+            }),
+            MonsterKind::OrcArcher => Some(RangedProfile {
+                min_range: 1,
+                ideal_min: 3,
+                ideal_max: 5,
+                max_range: 7,
+            }),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn ranged_range(self) -> i32 {
+        self.ranged_profile().map(|p| p.max_range).unwrap_or(0)
+    }
+
+    pub(crate) fn melee_attack_verb(self) -> &'static str {
+        if self.ranged_profile().is_some() {
+            "strikes"
+        } else {
+            self.attack_verb()
         }
     }
 
@@ -435,6 +457,11 @@ pub enum ItemKind {
     FoodApple = 70,
     FoodJerky = 71,
     FoodMeat = 72,
+    ShortBow = 73,
+    Bow = 74,
+    Longbow = 75,
+    Crossbow = 76,
+    SiegeBallista = 77,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -519,7 +546,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 73] = [
+const ITEM_KINDS: [ItemKind; 78] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -593,6 +620,11 @@ const ITEM_KINDS: [ItemKind; 73] = [
     ItemKind::FoodApple,
     ItemKind::FoodJerky,
     ItemKind::FoodMeat,
+    ItemKind::ShortBow,
+    ItemKind::Bow,
+    ItemKind::Longbow,
+    ItemKind::Crossbow,
+    ItemKind::SiegeBallista,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -706,7 +738,12 @@ impl ItemKind {
             | ItemKind::Trident
             | ItemKind::Claymore
             | ItemKind::WoodenShield
-            | ItemKind::SteelShield => b')',
+            | ItemKind::SteelShield
+            | ItemKind::ShortBow
+            | ItemKind::Bow
+            | ItemKind::Longbow
+            | ItemKind::Crossbow
+            | ItemKind::SiegeBallista => b')',
             ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
@@ -852,6 +889,58 @@ impl ItemKind {
             ItemKind::FoodApple => "red apple",
             ItemKind::FoodJerky => "strip of jerky",
             ItemKind::FoodMeat => "raw meat",
+            ItemKind::ShortBow => "short bow",
+            ItemKind::Bow => "bow",
+            ItemKind::Longbow => "longbow",
+            ItemKind::Crossbow => "crossbow",
+            ItemKind::SiegeBallista => "siege ballista",
+        }
+    }
+
+    pub(crate) fn is_ranged_weapon(self) -> bool {
+        matches!(
+            self,
+            ItemKind::ShortBow
+                | ItemKind::Bow
+                | ItemKind::Longbow
+                | ItemKind::Crossbow
+                | ItemKind::SiegeBallista
+        )
+    }
+
+    pub(crate) fn ranged_profile(self) -> Option<RangedProfile> {
+        match self {
+            ItemKind::ShortBow => Some(RangedProfile {
+                min_range: 1,
+                ideal_min: 2,
+                ideal_max: 4,
+                max_range: 6,
+            }),
+            ItemKind::Bow => Some(RangedProfile {
+                min_range: 1,
+                ideal_min: 3,
+                ideal_max: 5,
+                max_range: 7,
+            }),
+            ItemKind::Longbow => Some(RangedProfile {
+                min_range: 1,
+                ideal_min: 4,
+                ideal_max: 6,
+                max_range: 9,
+            }),
+            ItemKind::Crossbow => Some(RangedProfile {
+                min_range: 1,
+                ideal_min: 2,
+                ideal_max: 6,
+                max_range: 8,
+            }),
+            ItemKind::SiegeBallista => Some(RangedProfile {
+                min_range: 3,
+                ideal_min: 4,
+                ideal_max: 8,
+                max_range: 10,
+            }),
+            _ => None,
         }
     }
 
@@ -1031,6 +1120,10 @@ impl ItemKind {
             | ItemKind::Battleaxe
             | ItemKind::Flail => 4,
             ItemKind::Claymore => 5,
+            ItemKind::ShortBow => 2,
+            ItemKind::Bow => 3,
+            ItemKind::Longbow | ItemKind::Crossbow => 4,
+            ItemKind::SiegeBallista => 12,
             ItemKind::WoodenShield => 2,
             ItemKind::SteelShield => 3,
             ItemKind::TowerShield => 5,
@@ -1137,6 +1230,10 @@ impl ItemKind {
             | ItemKind::FoodApple
             | ItemKind::FoodJerky
             | ItemKind::FoodMeat => 1,
+            ItemKind::ShortBow => 2,
+            ItemKind::Bow => 3,
+            ItemKind::Longbow | ItemKind::Crossbow => 4,
+            ItemKind::SiegeBallista => 7,
             ItemKind::CurePoisonPotion | ItemKind::ScrollEnchantArmor => 2,
             ItemKind::CureDiseasePotion | ItemKind::ScrollDestroyArmor => 3,
         }
@@ -1165,6 +1262,11 @@ impl ItemKind {
             | ItemKind::Spear
             | ItemKind::Trident
             | ItemKind::Claymore
+            | ItemKind::ShortBow
+            | ItemKind::Bow
+            | ItemKind::Longbow
+            | ItemKind::Crossbow
+            | ItemKind::SiegeBallista
             | ItemKind::Lantern => &WEAPON_SLOTS,
             ItemKind::WoodenShield
             | ItemKind::SteelShield
@@ -1279,6 +1381,11 @@ impl ItemKind {
                 | ItemKind::Spear
                 | ItemKind::Trident
                 | ItemKind::Claymore
+                | ItemKind::ShortBow
+                | ItemKind::Bow
+                | ItemKind::Longbow
+                | ItemKind::Crossbow
+                | ItemKind::SiegeBallista
         )
     }
 
@@ -1303,6 +1410,10 @@ impl ItemKind {
             | ItemKind::Battleaxe
             | ItemKind::Trident => Dice::new(1, 10),
             ItemKind::RunedSword | ItemKind::Claymore => Dice::new(1, 12),
+            ItemKind::ShortBow => Dice::new(1, 6),
+            ItemKind::Bow => Dice::new(1, 8),
+            ItemKind::Longbow | ItemKind::Crossbow => Dice::new(1, 10),
+            ItemKind::SiegeBallista => Dice::new(2, 8),
             _ => Dice::new(1, 2),
         }
     }
@@ -1320,7 +1431,12 @@ impl ItemKind {
             | ItemKind::Rapier
             | ItemKind::ShortSword
             | ItemKind::Spear
-            | ItemKind::Trident => DamageType::Piercing,
+            | ItemKind::Trident
+            | ItemKind::ShortBow
+            | ItemKind::Bow
+            | ItemKind::Longbow
+            | ItemKind::Crossbow
+            | ItemKind::SiegeBallista => DamageType::Piercing,
             ItemKind::Warhammer | ItemKind::Flail => DamageType::Bludgeoning,
             ItemKind::FlamingLongsword => DamageType::Fire,
             ItemKind::FrostLongsword => DamageType::Cold,
@@ -1334,6 +1450,7 @@ impl ItemKind {
 
     pub(crate) fn weapon_uses_dexterity(self) -> bool {
         matches!(self, ItemKind::RustyDagger | ItemKind::Rapier)
+            || self.is_ranged_weapon()
     }
 
     pub(crate) fn is_light_weapon(self) -> bool {
@@ -1353,6 +1470,11 @@ impl ItemKind {
             ItemKind::Flail => "bashes",
             ItemKind::RadiantMace => "smashes",
             ItemKind::Scythe | ItemKind::NecroticScythe => "reaps",
+            ItemKind::ShortBow
+            | ItemKind::Bow
+            | ItemKind::Longbow
+            | ItemKind::Crossbow
+            | ItemKind::SiegeBallista => "shoots",
             _ => "slashes",
         }
     }
@@ -1815,6 +1937,49 @@ impl DamageParts {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RangedProfile {
+    pub(crate) min_range: i32,
+    pub(crate) ideal_min: i32,
+    pub(crate) ideal_max: i32,
+    pub(crate) max_range: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RangeBand {
+    Ideal,
+    Poor,
+    Impossible,
+}
+
+impl RangedProfile {
+    pub(crate) fn band(self, distance: i32) -> RangeBand {
+        if distance < self.min_range || distance > self.max_range {
+            RangeBand::Impossible
+        } else if distance >= self.ideal_min && distance <= self.ideal_max {
+            RangeBand::Ideal
+        } else {
+            RangeBand::Poor
+        }
+    }
+
+    pub(crate) fn hit_penalty(self, distance: i32) -> i32 {
+        if self.band(distance) == RangeBand::Poor {
+            -2
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn damage_after_range(self, damage: i32, distance: i32) -> i32 {
+        match self.band(distance) {
+            RangeBand::Ideal => damage,
+            RangeBand::Poor => (damage / 2).max(1),
+            RangeBand::Impossible => 0,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct ResolvedDamage {
     pub(crate) parts: DamageParts,
@@ -2168,6 +2333,7 @@ pub struct DungeonState {
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
     pub(crate) look_cursor: Option<(usize, usize)>,
+    pub(crate) fire_mode: bool,
 }
 
 impl DungeonState {
@@ -2250,6 +2416,7 @@ impl DungeonState {
             command_buf: Vec::new(),
             confirm_quit: false,
             look_cursor: None,
+            fire_mode: false,
         }
     }
 
@@ -4013,9 +4180,18 @@ impl DungeonState {
     #[allow(dead_code)]
     fn wielded_weapon(&self) -> Option<Gear> {
         self.equipment[GearSlot::RightHand.index()]
-            .filter(|gear| gear.kind.is_weapon())
+            .filter(|gear| gear.kind.is_weapon() && !gear.kind.is_ranged_weapon())
             .or_else(|| {
-                self.equipment[GearSlot::LeftHand.index()].filter(|gear| gear.kind.is_weapon())
+                self.equipment[GearSlot::LeftHand.index()]
+                    .filter(|gear| gear.kind.is_weapon() && !gear.kind.is_ranged_weapon())
+            })
+    }
+
+    fn equipped_ranged_weapon(&self) -> Option<Gear> {
+        self.equipment[GearSlot::RightHand.index()]
+            .filter(|gear| gear.kind.is_ranged_weapon())
+            .or_else(|| {
+                self.equipment[GearSlot::LeftHand.index()].filter(|gear| gear.kind.is_ranged_weapon())
             })
     }
 
@@ -4077,8 +4253,10 @@ impl DungeonState {
     }
 
     fn attack_plan(&self) -> Vec<(Option<Gear>, bool, bool)> {
-        let right = self.equipment[GearSlot::RightHand.index()].filter(|gear| gear.kind.is_weapon());
-        let left = self.equipment[GearSlot::LeftHand.index()].filter(|gear| gear.kind.is_weapon());
+        let right = self.equipment[GearSlot::RightHand.index()]
+            .filter(|gear| gear.kind.is_weapon() && !gear.kind.is_ranged_weapon());
+        let left = self.equipment[GearSlot::LeftHand.index()]
+            .filter(|gear| gear.kind.is_weapon() && !gear.kind.is_ranged_weapon());
         match (right, left) {
             (Some(main), Some(off)) => {
                 let penalized =
@@ -4539,6 +4717,7 @@ impl DungeonState {
                 "Equip: w then letter",
                 "Unequip: T then letter",
                 "Eat: e then letter",
+                "Fire: f then direction",
                 "Drop: d then letter",
                 "Quaff: q   Read: r   Wait: .",
                 "Stairs: > or #down Enter",
@@ -5768,172 +5947,346 @@ impl DungeonState {
             ));
 
             if dead {
-                let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
-                self.gain_xp(gained);
-                if kind.is_goblinoid()
-                    && (self.rng.next_u32() % 100)
-                        < (45 + self.charisma.max(0) / 2).min(70) as u32
-                {
-                    let drop_kind = if self.rng.next_u32() % 2 == 0 {
-                        ItemKind::GoblinSword
-                    } else {
-                        ItemKind::GoblinArmor
-                    };
-                    let drop = roll_magic_bonus(drop_kind, self.depth, &mut self.rng);
-                    self.items.push(Item {
-                        x: mx,
-                        y: my,
-                        kind: drop.kind,
-                        amount: 0,
-                        bonus: drop.bonus,
-                        unique: drop.unique,
-                        myth_id: drop.myth_id,
-                    });
-                    let mut msg = alloc::string::String::from("It drops ");
-                    msg.push_str(drop.kind.article());
-                    msg.push(' ');
-                    msg.push_str(&drop.name());
-                    msg.push('.');
-                    self.set_message(&msg);
-                    self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
-                }
-                let drop_chance =
-                    (8 + self.depth * 2 + (self.charisma.max(0) / 2) as u32).min(50);
-                if self.rng.next_u32() % 100 < drop_chance {
-                    let drop = random_magic_gear(self.depth, &mut self.rng);
-                    self.items.push(Item {
-                        x: mx,
-                        y: my,
-                        kind: drop.kind,
-                        amount: 0,
-                        bonus: drop.bonus,
-                        unique: drop.unique,
-                        myth_id: drop.myth_id,
-                    });
-                    let mut msg = alloc::string::String::from("It drops ");
-                    msg.push_str(drop.kind.article());
-                    msg.push(' ');
-                    msg.push_str(&drop.name());
-                    msg.push('.');
-                    self.set_message(&msg);
-                    self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
-                }
-                let unique_chance = (1 + self.depth / 4).min(8);
-                if self.depth >= 3 && self.rng.next_u32() % 100 < unique_chance {
-                    let mut mask = self.unique_mask;
-                    if let Some(unique) =
-                        take_random_unique(self.depth, &mut self.rng, &mut mask)
-                    {
-                        self.unique_mask = mask;
-                        let name = unique.name();
-                        self.items.push(Item {
-                            x: mx,
-                            y: my,
-                            kind: unique.kind,
-                            amount: 0,
-                            bonus: unique.bonus,
-                            unique: unique.unique,
-                            myth_id: 0,
-                        });
-                        let mut msg = alloc::string::String::from("It drops ");
-                        msg.push_str(&name);
-                        msg.push('!');
-                        self.set_message(&msg);
-                        self.record_debug(alloc::format!(
-                            "{} dropped the unique item {}.",
-                            capitalize(monster_name),
-                            name
-                        ));
-                    }
-                }
-                let myth_chance = (2 + self.depth / 2).min(10);
-                if self.depth >= 2 && self.rng.next_u32() % 100 < myth_chance {
-                    let mut mask = self.mythic_mask.clone();
-                    if let Some(myth) = take_random_myth(self.depth, &mut self.rng, &mut mask) {
-                        self.mythic_mask = mask;
-                        let name = myth.name();
-                        self.items.push(Item {
-                            x: mx,
-                            y: my,
-                            kind: myth.kind,
-                            amount: 0,
-                            bonus: myth.bonus,
-                            unique: 0,
-                            myth_id: myth.myth_id,
-                        });
-                        let msg = alloc::format!("It drops {}!", name);
-                        self.set_message(&msg);
-                        self.record_debug(alloc::format!(
-                            "{} dropped the legendary object {}.",
-                            capitalize(monster_name),
-                            name
-                        ));
-                    }
-                }
-                if kind.is_goblinoid() && self.rng.next_u32() % 100 < 45 {
-                    let food = random_meal_kind(&mut self.rng);
-                    let label = alloc::format!("{} {}", food.article(), food.name());
-                    self.items.push(Item {
-                        x: mx,
-                        y: my,
-                        kind: food,
-                        amount: 0,
-                        bonus: 0,
-                        unique: 0,
-                        myth_id: 0,
-                    });
-                    self.set_message(&alloc::format!("It drops {}.", label));
-                    self.record_debug(alloc::format!(
-                        "{} dropped {}.",
-                        capitalize(monster_name),
-                        label
-                    ));
-                }
-                if let Some(food) = kind.edible_meat() {
-                    let label = alloc::format!("{} {}", food.article(), food.name());
-                    self.items.push(Item {
-                        x: mx,
-                        y: my,
-                        kind: food,
-                        amount: 0,
-                        bonus: 0,
-                        unique: 0,
-                        myth_id: 0,
-                    });
-                    self.set_message(&alloc::format!("It drops {}.", label));
-                    self.record_debug(alloc::format!(
-                        "{} dropped {}.",
-                        capitalize(monster_name),
-                        label
-                    ));
-                }
-                let scroll_chance = (1 + self.depth / 3).min(4);
-                if self.rng.next_u32() % 100 < scroll_chance {
-                    let kind = if self.rng.next_u32() % 100 < 80 {
-                        ItemKind::ScrollEnchantArmor
-                    } else {
-                        ItemKind::ScrollDestroyArmor
-                    };
-                    let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
-                    self.items.push(Item {
-                        x: mx,
-                        y: my,
-                        kind,
-                        amount: 0,
-                        bonus: 0,
-                        unique: 0,
-                        myth_id: 0,
-                    });
-                    self.set_message(&alloc::format!("It drops a {}.", label));
-                    self.record_debug(alloc::format!(
-                        "{} dropped {}.",
-                        capitalize(monster_name),
-                        label
-                    ));
-                }
+                self.handle_monster_death(mx, my, kind, monster_name);
                 break;
             }
         }
+    }
+
+    fn player_fire(&mut self, dx: i32, dy: i32) -> bool {
+        if dx == 0 && dy == 0 {
+            return false;
+        }
+        let Some(weapon) = self.equipped_ranged_weapon() else {
+            self.set_message("You have no ranged weapon ready.");
+            return false;
+        };
+        let Some(profile) = weapon.kind.ranged_profile() else {
+            return false;
+        };
+        let mut target: Option<(usize, i32)> = None;
+        for step in 1..=profile.max_range {
+            let tx = self.px as i32 + dx * step;
+            let ty = self.py as i32 + dy * step;
+            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+                break;
+            }
+            let ux = tx as usize;
+            let uy = ty as usize;
+            if let Some(monster_index) = self.find_monster_at(ux, uy) {
+                target = Some((monster_index, step));
+                break;
+            }
+            if is_opaque(self.tiles[uy * W + ux]) {
+                break;
+            }
+        }
+        let Some((monster_index, distance)) = target else {
+            let msg = alloc::format!(
+                "Your {} fires into the empty air.",
+                weapon.kind.name()
+            );
+            self.set_message(&msg);
+            self.record_debug(alloc::format!("Player fired {} with no target.", weapon.name()));
+            return true;
+        };
+        let band = profile.band(distance);
+        if band == RangeBand::Impossible {
+            let reason = if distance < profile.min_range {
+                "too close"
+            } else {
+                "out of range"
+            };
+            self.set_message(&alloc::format!(
+                "The {} cannot hit a target at distance {} ({}).",
+                weapon.kind.name(),
+                distance,
+                reason
+            ));
+            self.record_debug(alloc::format!(
+                "Player could not fire {} at distance {} ({}).",
+                weapon.name(),
+                distance,
+                reason
+            ));
+            return true;
+        }
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let monster_ac = monster_kind.def().ac;
+        let range_penalty = profile.hit_penalty(distance);
+        let raw_roll = ((self.rng.next_u32() % 20) + 1) as i32;
+        let total_roll = raw_roll + weapon.to_hit_bonus() + range_penalty;
+        let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
+        if !hit {
+            let mut text = alloc::format!(
+                "Your shot from the {} misses {}.",
+                weapon.kind.name(),
+                monster_ref
+            );
+            if band == RangeBand::Poor {
+                text.push_str(" The shot is poorly ranged.");
+            }
+            self.set_message(&text);
+            self.record_debug(alloc::format!(
+                "Player fired {} at {} at distance {} ({:?}, hit {:?}), rolled {} to hit plus {} magic = {} against AC {}; missed.",
+                weapon.name(),
+                monster_name,
+                distance,
+                band,
+                range_penalty,
+                raw_roll,
+                weapon.to_hit_bonus(),
+                total_roll,
+                monster_ac
+            ));
+            return true;
+        }
+        let parts = self.weapon_damage_parts(Some(weapon), false);
+        let roll = parts.dice.roll(&mut self.rng);
+        let base_damage = parts.total_for(roll);
+        let ranged_damage = profile.damage_after_range(base_damage, distance);
+        let damage_type = weapon.damage_type();
+        let type_multiplier = monster_kind.damage_multiplier(damage_type);
+        let soak = if matches!(damage_type, DamageType::Slashing | DamageType::Piercing) {
+            monster_kind.damage_soak()
+        } else {
+            0
+        };
+        let damage = if type_multiplier == 0 {
+            0
+        } else {
+            ((ranged_damage * type_multiplier) - soak).max(1)
+        };
+        self.monsters[monster_index].hp -= damage;
+        let dead = self.monsters[monster_index].hp <= 0;
+        let mut text = if dead {
+            alloc::format!("You slay {} with your {}.", monster_ref, weapon.name())
+        } else {
+            alloc::format!(
+                "Your {} hits {} for {} damage.",
+                weapon.name(),
+                monster_ref,
+                damage
+            )
+        };
+        if band == RangeBand::Poor {
+            text.push_str(" The shot is poorly ranged.");
+        }
+        if type_multiplier == 0 {
+            text.push_str(&alloc::format!(
+                " It is immune to {} damage!",
+                damage_type.label()
+            ));
+        } else if type_multiplier == 2 {
+            text.push_str(&alloc::format!(
+                " It {} vulnerable to {} damage!",
+                if dead { "was" } else { "is" },
+                damage_type.label()
+            ));
+        }
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Player fired {} at {} at distance {} ({:?}, hit {:?}), rolled {} to hit plus {} magic = {} against AC {}; hit for {}d{} (rolled {}) + {} = {} base, {} after range, {} {} final; target hp {}.",
+            weapon.name(),
+            monster_name,
+            distance,
+            band,
+            range_penalty,
+            raw_roll,
+            weapon.to_hit_bonus(),
+            total_roll,
+            monster_ac,
+            parts.dice.count,
+            parts.dice.sides,
+            roll,
+            parts.modifier_total(),
+            base_damage,
+            ranged_damage,
+            damage,
+            damage_type.label(),
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn handle_monster_death(
+        &mut self,
+        mx: usize,
+        my: usize,
+        kind: MonsterKind,
+        monster_name: &str,
+    ) {
+            let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
+            self.gain_xp(gained);
+            if kind.is_goblinoid()
+                && (self.rng.next_u32() % 100)
+                    < (45 + self.charisma.max(0) / 2).min(70) as u32
+            {
+                let drop_kind = if self.rng.next_u32() % 2 == 0 {
+                    ItemKind::GoblinSword
+                } else {
+                    ItemKind::GoblinArmor
+                };
+                let drop = roll_magic_bonus(drop_kind, self.depth, &mut self.rng);
+                self.items.push(Item {
+                    x: mx,
+                    y: my,
+                    kind: drop.kind,
+                    amount: 0,
+                    bonus: drop.bonus,
+                    unique: drop.unique,
+                    myth_id: drop.myth_id,
+                });
+                let mut msg = alloc::string::String::from("It drops ");
+                msg.push_str(drop.kind.article());
+                msg.push(' ');
+                msg.push_str(&drop.name());
+                msg.push('.');
+                self.set_message(&msg);
+                self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
+            }
+            let drop_chance =
+                (8 + self.depth * 2 + (self.charisma.max(0) / 2) as u32).min(50);
+            if self.rng.next_u32() % 100 < drop_chance {
+                let drop = random_magic_gear(self.depth, &mut self.rng);
+                self.items.push(Item {
+                    x: mx,
+                    y: my,
+                    kind: drop.kind,
+                    amount: 0,
+                    bonus: drop.bonus,
+                    unique: drop.unique,
+                    myth_id: drop.myth_id,
+                });
+                let mut msg = alloc::string::String::from("It drops ");
+                msg.push_str(drop.kind.article());
+                msg.push(' ');
+                msg.push_str(&drop.name());
+                msg.push('.');
+                self.set_message(&msg);
+                self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
+            }
+            let unique_chance = (1 + self.depth / 4).min(8);
+            if self.depth >= 3 && self.rng.next_u32() % 100 < unique_chance {
+                let mut mask = self.unique_mask;
+                if let Some(unique) =
+                    take_random_unique(self.depth, &mut self.rng, &mut mask)
+                {
+                    self.unique_mask = mask;
+                    let name = unique.name();
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: unique.kind,
+                        amount: 0,
+                        bonus: unique.bonus,
+                        unique: unique.unique,
+                        myth_id: 0,
+                    });
+                    let mut msg = alloc::string::String::from("It drops ");
+                    msg.push_str(&name);
+                    msg.push('!');
+                    self.set_message(&msg);
+                    self.record_debug(alloc::format!(
+                        "{} dropped the unique item {}.",
+                        capitalize(monster_name),
+                        name
+                    ));
+                }
+            }
+            let myth_chance = (2 + self.depth / 2).min(10);
+            if self.depth >= 2 && self.rng.next_u32() % 100 < myth_chance {
+                let mut mask = self.mythic_mask.clone();
+                if let Some(myth) = take_random_myth(self.depth, &mut self.rng, &mut mask) {
+                    self.mythic_mask = mask;
+                    let name = myth.name();
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: myth.kind,
+                        amount: 0,
+                        bonus: myth.bonus,
+                        unique: 0,
+                        myth_id: myth.myth_id,
+                    });
+                    let msg = alloc::format!("It drops {}!", name);
+                    self.set_message(&msg);
+                    self.record_debug(alloc::format!(
+                        "{} dropped the legendary object {}.",
+                        capitalize(monster_name),
+                        name
+                    ));
+                }
+            }
+            if kind.is_goblinoid() && self.rng.next_u32() % 100 < 45 {
+                let food = random_meal_kind(&mut self.rng);
+                let label = alloc::format!("{} {}", food.article(), food.name());
+                self.items.push(Item {
+                    x: mx,
+                    y: my,
+                    kind: food,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                });
+                self.set_message(&alloc::format!("It drops {}.", label));
+                self.record_debug(alloc::format!(
+                    "{} dropped {}.",
+                    capitalize(monster_name),
+                    label
+                ));
+            }
+            if let Some(food) = kind.edible_meat() {
+                let label = alloc::format!("{} {}", food.article(), food.name());
+                self.items.push(Item {
+                    x: mx,
+                    y: my,
+                    kind: food,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                });
+                self.set_message(&alloc::format!("It drops {}.", label));
+                self.record_debug(alloc::format!(
+                    "{} dropped {}.",
+                    capitalize(monster_name),
+                    label
+                ));
+            }
+            let scroll_chance = (1 + self.depth / 3).min(4);
+            if self.rng.next_u32() % 100 < scroll_chance {
+                let kind = if self.rng.next_u32() % 100 < 80 {
+                    ItemKind::ScrollEnchantArmor
+                } else {
+                    ItemKind::ScrollDestroyArmor
+                };
+                let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
+                self.items.push(Item {
+                    x: mx,
+                    y: my,
+                    kind,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                });
+                self.set_message(&alloc::format!("It drops a {}.", label));
+                self.record_debug(alloc::format!(
+                    "{} dropped {}.",
+                    capitalize(monster_name),
+                    label
+                ));
+            }
     }
 
     fn monster_turn(&mut self, index: usize) {
@@ -5974,7 +6327,7 @@ impl DungeonState {
                 self.apply_damage(dealt);
                 let mut msg = Self::monster_subject(name, proper);
                 msg.push(' ');
-                msg.push_str(kind.attack_verb());
+                msg.push_str(kind.melee_attack_verb());
                 msg.push_str(" you.");
                 if dealt == 0 && soak > 0 {
                     msg.push_str(" Your gear absorbs it.");
@@ -6059,14 +6412,17 @@ impl DungeonState {
             }
             return;
         }
-        let range = kind.ranged_range();
-        if range > 0
-            && dx.abs().max(dy.abs()) <= range
-            && self.has_line_of_sight(mx, my, px, py)
-        {
-            self.monster_ranged_attack(name, proper, kind, attack);
-            return;
+        let distance = dx.abs().max(dy.abs());
+        let profile = kind.ranged_profile();
+        if let Some(profile) = profile {
+            if profile.band(distance) != RangeBand::Impossible
+                && self.has_line_of_sight(mx, my, px, py)
+            {
+                self.monster_ranged_attack(name, proper, kind, attack, profile, distance);
+                return;
+            }
         }
+        let range = kind.ranged_range();
         // Ranged attackers that lose line of sight still try to advance
         // toward the player. Other monsters need sight before chasing.
         if dx.abs().max(dy.abs()) > 8
@@ -6145,10 +6501,14 @@ impl DungeonState {
         proper: bool,
         kind: MonsterKind,
         attack: i32,
+        profile: RangedProfile,
+        distance: i32,
     ) {
         let attack_type = DamageType::Piercing;
+        let band = profile.band(distance);
+        let range_penalty = profile.hit_penalty(distance);
         let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
-        let total_roll = raw_roll + attack;
+        let total_roll = raw_roll + attack + range_penalty;
         let ac = self.armor_class_vs(attack_type);
         let hit = if raw_roll == 20 {
             true
@@ -6160,17 +6520,24 @@ impl DungeonState {
         if hit {
             let dice = kind.ranged_dice();
             let raw_damage = dice.roll(&mut self.rng);
-            let (dealt, soak, halved) = self.mitigate_incoming(raw_damage, attack_type);
+            let ranged_damage = profile.damage_after_range(raw_damage, distance);
+            let (dealt, soak, halved) = self.mitigate_incoming(ranged_damage, attack_type);
             self.apply_damage(dealt);
             let mut msg = Self::monster_subject(name, proper);
             msg.push_str(" shoots you.");
+            if band == RangeBand::Poor {
+                msg.push_str(" The shot is poorly ranged.");
+            }
             if dealt == 0 && soak > 0 {
                 msg.push_str(" Your gear absorbs it.");
             }
             self.set_message(&msg);
             self.record_debug(alloc::format!(
-                "{} shot player, rolled {} to hit plus {} attack = {} against AC {} (piercing); hit with {}d{} (rolled {}) for {} piercing damage [soak {},{}]. Player has {}/{} hit points.",
+                "{} shot player at range {} ({:?}; hit {:?}), rolled {} to hit plus {} attack = {} against AC {} (piercing); hit with {}d{} (rolled {}, poor-range {} ) for {} piercing damage [soak {},{}]. Player has {}/{} hit points.",
                 capitalize(name),
+                distance,
+                band,
+                range_penalty,
                 raw_roll,
                 attack,
                 total_roll,
@@ -6178,6 +6545,7 @@ impl DungeonState {
                 dice.count,
                 dice.sides,
                 raw_damage,
+                ranged_damage,
                 dealt,
                 soak,
                 if halved { "halved" } else { "not halved" },
@@ -6187,10 +6555,16 @@ impl DungeonState {
         } else {
             let mut msg = Self::monster_subject(name, proper);
             msg.push_str(" shoots at you and misses.");
+            if band == RangeBand::Poor {
+                msg.push_str(" The shot is poorly ranged.");
+            }
             self.set_message(&msg);
             self.record_debug(alloc::format!(
-                "{} shot player, rolled {} to hit plus {} attack = {} against AC {} (piercing); missed. Player has {}/{} hit points.",
+                "{} shot player at range {} ({:?}; hit {:?}), rolled {} to hit plus {} attack = {} against AC {} (piercing); missed. Player has {}/{} hit points.",
                 capitalize(name),
+                distance,
+                band,
+                range_penalty,
                 raw_roll,
                 attack,
                 total_roll,
@@ -6422,8 +6796,23 @@ impl GameState for DungeonState {
                 self.command_buf.clear();
                 self.confirm_quit = false;
                 self.look_cursor = None;
+                self.fire_mode = false;
             } else if self.look_cursor.is_some() {
                 self.handle_look_cursor(key);
+            } else if self.fire_mode {
+                self.fire_mode = false;
+                match key {
+                    GameKey::Move { dx, dy } | GameKey::Run { dx, dy }
+                        if dx != 0 || dy != 0 =>
+                    {
+                        self.begin_action();
+                        if self.player_fire(dx, dy) {
+                            self.end_turn();
+                        }
+                        self.finish_action();
+                    }
+                    _ => self.replace_message("Firing cancelled."),
+                }
             } else if matches!(key, GameKey::Char(b'D'))
                 && self.command_buf.is_empty()
                 && self.pickup_edit.is_none()
@@ -6522,6 +6911,14 @@ impl GameState for DungeonState {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Equip);
                         self.replace_message("Equip which carried item? [a-z]");
+                    }
+                    GameKey::Char(b'f') => {
+                        if self.equipped_ranged_weapon().is_some() {
+                            self.fire_mode = true;
+                            self.replace_message("Fire which direction? [move key, Esc cancels]");
+                        } else {
+                            self.set_message("You have no ranged weapon ready.");
+                        }
                     }
                     GameKey::Char(b'T') => {
                         self.options.inventory_open = true;
@@ -7583,7 +7980,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 56] = [
+const GEAR_LOOT: [ItemKind; 61] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -7640,6 +8037,11 @@ const GEAR_LOOT: [ItemKind; 56] = [
     ItemKind::RingOfWisdom,
     ItemKind::RingOfPresence,
     ItemKind::RingOfLight,
+    ItemKind::ShortBow,
+    ItemKind::Bow,
+    ItemKind::Longbow,
+    ItemKind::Crossbow,
+    ItemKind::SiegeBallista,
 ];
 
 /// Pick level-appropriate loot. Deeper levels unlock stronger base items and
@@ -8901,7 +9303,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 56);
+        assert_eq!(GEAR_LOOT.len(), 61);
     }
 
     #[test]
@@ -12682,6 +13084,195 @@ mod tests {
         let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(text.contains("quaff it with q"), "{text}");
         assert!(state.quaff_potion(potion_letter));
+    }
+
+    #[test]
+    fn ranged_weapons_have_ideal_poor_and_impossible_ranges() {
+        let bow = ItemKind::Bow.ranged_profile().unwrap();
+        assert_eq!(bow.band(1), RangeBand::Poor);
+        assert_eq!(bow.band(2), RangeBand::Poor);
+        assert_eq!(bow.band(3), RangeBand::Ideal);
+        assert_eq!(bow.band(5), RangeBand::Ideal);
+        assert_eq!(bow.band(6), RangeBand::Poor);
+        assert_eq!(bow.band(7), RangeBand::Poor);
+        assert_eq!(bow.band(8), RangeBand::Impossible);
+        assert_eq!(bow.hit_penalty(4), 0);
+        assert_eq!(bow.hit_penalty(2), -2);
+        assert_eq!(bow.damage_after_range(10, 4), 10);
+        assert_eq!(bow.damage_after_range(10, 2), 5);
+        assert_eq!(bow.damage_after_range(10, 8), 0);
+
+        let siege = ItemKind::SiegeBallista.ranged_profile().unwrap();
+        assert_eq!(siege.band(1), RangeBand::Impossible);
+        assert_eq!(siege.band(2), RangeBand::Impossible);
+        assert_eq!(siege.band(3), RangeBand::Poor);
+        assert_eq!(siege.band(4), RangeBand::Ideal);
+        assert_eq!(siege.band(8), RangeBand::Ideal);
+        assert_eq!(siege.band(10), RangeBand::Poor);
+        assert_eq!(siege.band(11), RangeBand::Impossible);
+        assert!(ItemKind::Bow.is_ranged_weapon());
+        assert!(ItemKind::SiegeBallista.is_ranged_weapon());
+        assert!(ItemKind::Bow.weapon_uses_dexterity());
+        assert!(!ItemKind::IronLongsword.is_ranged_weapon());
+    }
+
+    #[test]
+    fn ranged_monsters_prefer_ideal_range_and_use_melee_adjacent() {
+        let make_state = |archer_x: usize, roll: i32| {
+            let mut state = DungeonState::new_with_seed(250);
+            state.select_class(CharacterClass::Warrior);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.items.clear();
+            state.monsters.clear();
+            state.equipment = [None; SLOT_COUNT];
+            state.dexterity = 10;
+            state.hit_points = 100;
+            state.px = 10;
+            state.py = 10;
+            state.monsters.push(Monster {
+                x: archer_x,
+                y: 10,
+                hp: 20,
+                max_hp: 20,
+                attack: 2,
+                energy: 0,
+                name_id: 0,
+                legend_id: 0,
+                kind: MonsterKind::GoblinArcher,
+            });
+            state.rng = rng_with_first_d20(roll as u32);
+            state
+        };
+
+        // Ideal range 3-5: attack 2, d20 roll 9 => 11 vs AC 10 hits.
+        let mut ideal = make_state(14, 9);
+        ideal.end_turn();
+        assert!(ideal.hit_points < 100, "ideal-range shot should hit");
+        let msg = core::str::from_utf8(ideal.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("goblin archer shoots you"), "{msg}");
+        assert!(!msg.contains("poorly ranged"), "{msg}");
+
+        // Too close (distance 2): same roll with -2 penalty misses.
+        let mut close = make_state(12, 9);
+        close.end_turn();
+        assert_eq!(close.hit_points, 100);
+        let msg = core::str::from_utf8(close.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("misses"), "{msg}");
+        assert!(msg.contains("poorly ranged"), "{msg}");
+
+        // Too far but still within max range 6: same penalty misses.
+        let mut far = make_state(16, 9);
+        far.end_turn();
+        assert_eq!(far.hit_points, 100);
+        let msg = core::str::from_utf8(far.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("misses"), "{msg}");
+        assert!(msg.contains("poorly ranged"), "{msg}");
+
+        // Beyond max range: it advances instead of firing.
+        let mut beyond = make_state(17, 9);
+        beyond.end_turn();
+        assert_eq!(beyond.hit_points, 100);
+        assert_eq!(beyond.monsters[0].x, 16);
+        assert_eq!(beyond.monsters[0].y, 10);
+
+        // Adjacent archers switch to melee instead of shooting.
+        let mut adjacent = make_state(11, 20);
+        adjacent.end_turn();
+        let msg = core::str::from_utf8(adjacent.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("goblin archer strikes you"), "{msg}");
+        assert!(!msg.contains("shoots"), "{msg}");
+    }
+
+    #[test]
+    fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
+        let mut state = DungeonState::new_with_seed(251);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.items.clear();
+        state.monsters.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.dexterity = 10;
+        state.strength = 10;
+        state.level = 1;
+        state.px = 10;
+        state.py = 10;
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Bow));
+        assert!(state.wielded_weapon().is_none());
+        assert!(state.equipped_ranged_weapon().is_some());
+        state.monsters.push(Monster {
+            x: 14,
+            y: 10,
+            hp: 100,
+            max_hp: 100,
+            attack: 0,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Rat,
+        });
+
+        let parts = state.weapon_damage_parts(Some(Gear::new(ItemKind::Bow)), false);
+        state.rng = rng_with_first_d20(20);
+        let mut sim = state.rng;
+        let _hit = sim.next_u32();
+        let roll = (sim.next_u32() % 8 + 1) as i32;
+        let ideal_damage = parts.total_for(roll);
+        assert!(state.player_fire(1, 0));
+        assert_eq!(state.monsters[0].hp, 100 - ideal_damage);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Your bow hits"), "{msg}");
+        assert!(!msg.contains("poorly ranged"), "{msg}");
+
+        // At distance 2 a normal bow is poorly ranged: half damage.
+        state.monsters[0].x = 12;
+        state.monsters[0].hp = 100;
+        state.rng = rng_with_first_d20(20);
+        let mut sim = state.rng;
+        let _hit = sim.next_u32();
+        let roll = (sim.next_u32() % 8 + 1) as i32;
+        let poor_damage = (parts.total_for(roll) / 2).max(1);
+        assert!(state.player_fire(1, 0));
+        assert_eq!(state.monsters[0].hp, 100 - poor_damage);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("poorly ranged"), "{msg}");
+
+        // A siege ballista cannot be used at 1 or 2 spaces.
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::new(ItemKind::SiegeBallista));
+        state.monsters[0].x = 12;
+        state.monsters[0].hp = 100;
+        state.rng = rng_with_first_d20(20);
+        assert!(state.player_fire(1, 0));
+        assert_eq!(state.monsters[0].hp, 100);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("too close"), "{msg}");
+
+        // At ideal distance the siege ballista works and can kill via the ranged path.
+        state.monsters[0].x = 14;
+        state.monsters[0].hp = 1;
+        state.rng = rng_with_first_d20(20);
+        let xp_before = state.xp;
+        assert!(state.player_fire(1, 0));
+        assert!(!state.monsters[0].is_alive());
+        assert!(state.xp > xp_before);
+        assert!(state.items.iter().any(|item| item.kind == ItemKind::FoodMeat));
+
+        // f enters firing mode and a direction key fires.
+        let mut prompt_state = DungeonState::new_with_seed(252);
+        prompt_state.select_class(CharacterClass::Warrior);
+        prompt_state.equipment = [None; SLOT_COUNT];
+        prompt_state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Bow));
+        prompt_state.tiles = vec![TILE_ROOM; W * H];
+        prompt_state.lit = vec![true; W * H];
+        prompt_state.monsters.clear();
+        tick_keys(&mut prompt_state, b"f");
+        assert!(prompt_state.fire_mode);
+        let (lines, _) = prompt_state.wrapped_message_page();
+        assert!(lines.iter().any(|line| line.text.contains("Fire which direction")));
+        tick_keys(&mut prompt_state, b"l");
+        assert!(!prompt_state.fire_mode);
     }
 
 }

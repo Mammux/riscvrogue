@@ -534,6 +534,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         command_buf: Vec::new(),
         confirm_quit: false,
         look_cursor: None,
+        fire_mode: false,
     })
 }
 

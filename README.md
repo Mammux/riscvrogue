@@ -151,6 +151,8 @@ features implemented by the game:
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
   potion.
 - `r`, then a scroll letter: read a spell scroll.
+- `f`, then a movement direction: fire your equipped ranged weapon in that
+  direction. `Esc` cancels the firing prompt.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
@@ -285,6 +287,11 @@ unarmed) and the ability that weapon uses:
 | Silvered sword | d10 | STR |
 | Scythe | d10 | STR |
 | Runed longsword | d12 | STR |
+| Short bow | d6 | DEX, piercing, ideal 2–4 |
+| Bow | d8 | DEX, piercing, ideal 3–5 |
+| Longbow | d10 | DEX, piercing, ideal 4–6 |
+| Crossbow | d10 | DEX, piercing, ideal 2–6 |
+| Siege ballista | 2d8 | DEX, piercing, ideal 4–8, minimum range 3 |
 
 Each hit rolls the weapon's damage die and adds the weapon's magical bonus and
 the weapon's ability contribution (`ability / 3`). Warriors use `STR / 2`,
@@ -296,6 +303,16 @@ a hit (for both the player and monsters). If the player's total attack roll
 exceeds the target's AC by 10 or more, the hit is critical: weapon damage is
 doubled, or tripled for a scythe. Critical hits are announced in the combat
 messages and detailed in the debug log.
+
+Ranged weapons use their ideal range band for full accuracy and damage.
+Outside the ideal band but inside the weapon's usable range, shots take a −2
+to-hit penalty and deal half damage (minimum 1). Outside the usable range, or
+inside a siege weapon's minimum range (the siege ballista cannot fire at 1 or
+2 spaces), the shot is ineffective. Ranged weapons cannot be used as melee
+weapons; equip a melee weapon in the other hand if needed. Goblin and orc
+archers have ideal range 3–5 (maximum 6 and 7 respectively); they use melee
+when adjacent, shoot with poor-range penalties closer or farther than ideal,
+and advance when beyond maximum range.
 
 Damage has one of ten types: slashing, piercing, bludgeoning, fire, cold,
 poison, holy, unholy, necrotic, or radiant. Daggers, rapiers, and short swords
@@ -539,8 +556,11 @@ include:
 - **Goblinoids** (goblins, hobgoblins, orcs, bugbears, and their archers)
   spawn in warbands; the chance of a group and its size increase with depth.
 - **Goblin and orc archers** make ranged attacks with d6/d8 damage while the
-  player is in range and line of sight. If line of sight is broken, they try
-  to move closer until they can shoot again.
+  player is in range and line of sight. Their ideal range is 3–5 spaces
+  (maximum 6 for goblins and 7 for orcs); outside ideal range they shoot with
+  a −2 hit penalty and half damage. Adjacent archers switch to melee, and
+  beyond maximum range or without line of sight they advance toward the
+  player.
 - **Wraiths** drain life, healing themselves by the damage they inflict.
 - **Snakes** add 2 poison damage to a successful bite and poison the player
   for 6 turns (1 damage per turn).
