@@ -240,9 +240,6 @@ impl ItemKind {
             | ItemKind::Rapier
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
-            ItemKind::LeatherCap
-            | ItemKind::IronHelmet
-            | ItemKind::HelmOfInsight => b'^',
             ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
@@ -256,7 +253,10 @@ impl ItemKind {
             | ItemKind::ChainMail
             | ItemKind::PlateArmor
             | ItemKind::RunicArmor
-            | ItemKind::GoblinArmor => b'[',
+            | ItemKind::GoblinArmor
+            | ItemKind::LeatherCap
+            | ItemKind::IronHelmet
+            | ItemKind::HelmOfInsight => b'[',
             ItemKind::ClothGloves
             | ItemKind::LeatherGloves
             | ItemKind::GauntletsOfStrength
@@ -4560,6 +4560,14 @@ mod tests {
             visible.iter().any(|m| m.contains("rat hits you") || m.contains("rat misses you")),
             "{visible:?}"
         );
+    }
+
+    #[test]
+    fn headwear_does_not_use_the_trap_symbol() {
+        for kind in [ItemKind::LeatherCap, ItemKind::IronHelmet, ItemKind::HelmOfInsight] {
+            assert_eq!(kind.glyph(), b'[');
+            assert_ne!(kind.glyph(), b'^');
+        }
     }
 
 }
