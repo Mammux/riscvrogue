@@ -189,10 +189,13 @@ features implemented by the game:
   regeneration, ranged attacks, life drain, immunities, or weaknesses. Basic
   stat blocks (HP, AC, attack, damage, and XP) are omitted. Examining or
   looking up lore takes no turn. Ctrl-C also asks for confirmation.
-- The bottom status area shows an extra red line whenever the player is
-  affected: `Status: Overweight`, `Status: Poisoned (N turns)`, and/or
-  `Status: Diseased`. The same line always ends with a `? Help` hint for
-  opening the controls overlay.
+- The bottom status area uses separate lines for vitals (HP/MP, AC, class and
+  level, XP, depth/turn, gold, potions) and for the six ability scores in full
+  labels (`STR`, `DEX`, `CON`, `INT`, `WIS`, `CHA`), keeping the scores readable
+  instead of compressing them into one long line. Below that, an extra red line
+  appears whenever the player is affected: `Status: Overweight`,
+  `Status: Poisoned (N turns)`, and/or `Status: Diseased`. The final line always
+  ends with a `? Help` hint for opening the controls overlay.
 - Toggling the inventory, options, or help overlays does not clear or reset
   the current message display. Starting an extended command with `#` closes
   any open inventory, options, or help overlay first.

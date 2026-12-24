@@ -4897,7 +4897,7 @@ impl DungeonState {
         }
     }
 
-    fn format_hud_parts(&self) -> (alloc::string::String, alloc::string::String) {
+    fn format_hud_parts(&self) -> (alloc::string::String, alloc::string::String, alloc::string::String) {
         let hp = compact_count(self.hit_points.max(0) as u64);
         let max_hp = compact_count(self.max_hp() as u64);
         let ac = compact_count(self.armor_class().max(0) as u64);
@@ -4924,72 +4924,60 @@ impl DungeonState {
             alloc::format!(" HP {}/{}", hp, max_hp)
         };
         let roomy_rest = alloc::format!(
-            " | AC {} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
+            " | AC {} | {} L{} | XP {}/{} | D{} T{} ${} P{}",
             ac,
             self.class.label(),
             level,
             xp,
             next,
-            strength,
-            dex,
-            con,
-            int,
-            wis,
-            cha,
             depth,
             turn,
             gold,
             potions
         );
-        if hp_part.len() + roomy_rest.len() <= 79 {
-            return (hp_part, roomy_rest);
-        }
-        let medium_rest = alloc::format!(
-            " AC{} {} L{} XP {}/{} | S{} D{} C{} I{} W{} Ch{} | D{} T{} ${} P{}",
-            ac,
-            class,
-            level,
-            xp,
-            next,
-            strength,
-            dex,
-            con,
-            int,
-            wis,
-            cha,
-            depth,
-            turn,
-            gold,
-            potions
+        let rest_part = if hp_part.len() + roomy_rest.len() <= 79 {
+            roomy_rest
+        } else {
+            let medium_rest = alloc::format!(
+                " AC{} {} L{} XP {}/{} | D{} T{} ${} P{}",
+                ac,
+                class,
+                level,
+                xp,
+                next,
+                depth,
+                turn,
+                gold,
+                potions
+            );
+            if hp_part.len() + medium_rest.len() <= 79 {
+                medium_rest
+            } else {
+                alloc::format!(
+                    " AC{} {}L{} XP{}/{} D{} T{} ${} P{}",
+                    ac,
+                    class,
+                    level,
+                    xp,
+                    next,
+                    depth,
+                    turn,
+                    gold,
+                    potions
+                )
+            }
+        };
+        let ability_line = alloc::format!(
+            " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {}",
+            strength, dex, con, int, wis, cha
         );
-        if hp_part.len() + medium_rest.len() <= 79 {
-            return (hp_part, medium_rest);
-        }
-        let compact_rest = alloc::format!(
-            " AC{} {}L{} XP{}/{} S{}D{}C{}I{}W{}Ch{} D{} T{} ${} P{}",
-            ac,
-            class,
-            level,
-            xp,
-            next,
-            strength,
-            dex,
-            con,
-            int,
-            wis,
-            cha,
-            depth,
-            turn,
-            gold,
-            potions
-        );
-        (hp_part, compact_rest)
+        (hp_part, rest_part, ability_line)
     }
 
     #[allow(dead_code)]
     fn format_hud(&self) -> alloc::string::String {
-        let (hp, rest) = self.format_hud_parts();
-        alloc::format!("{}{}", hp, rest)
+        let (hp, rest, abilities) = self.format_hud_parts();
+        alloc::format!("{}{}\n{}", hp, rest, abilities)
     }
 
     pub(crate) fn hunger_stage(&self) -> HungerStage {
@@ -5121,11 +5109,14 @@ impl DungeonState {
         }
 
         ctx.put_char(b'\n');
-        let (hp_part, rest_part) = self.format_hud_parts();
+        let (hp_part, rest_part, ability_line) = self.format_hud_parts();
         ctx.set_sgr(self.hp_color());
         ctx.print(&hp_part);
         ctx.set_sgr(96);
         ctx.print(&rest_part);
+        ctx.put_char(b'\n');
+        ctx.set_sgr(97);
+        ctx.print(&ability_line);
         ctx.put_char(b'\n');
         if let Some(status) = self.condition_status() {
             ctx.set_sgr(91);
@@ -9946,7 +9937,11 @@ mod tests {
         assert!(hud.contains("1M"), "{hud}");
         assert!(hud.contains("123k"), "{hud}");
         assert!(hud.contains("2k"), "{hud}");
-        assert!(hud.len() <= 79, "HUD overflowed: {hud}");
+        assert!(
+            hud.lines().all(|line| line.len() <= 79),
+            "HUD overflowed: {hud}"
+        );
+        assert!(hud.lines().any(|line| line.contains("STR 10  DEX 10  CON 10  INT 10  WIS 10  CHA 10")), "{hud}");
 
         state.turn = u64::MAX;
         state.money = u32::MAX;
@@ -9955,7 +9950,10 @@ mod tests {
         state.strength = i32::MAX;
         state.depth = u32::MAX;
         let hud = state.format_hud();
-        assert!(hud.len() <= 79, "extreme HUD overflowed: {hud}");
+        assert!(
+            hud.lines().all(|line| line.len() <= 79),
+            "extreme HUD overflowed: {hud}"
+        );
     }
 
     #[test]
@@ -10270,7 +10268,16 @@ mod tests {
             "MP {}/{}",
             state.mana, state.max_mana()
         )), "{hud}");
-        assert!(hud.contains("WIZ"), "{hud}");
+        assert!(hud.contains("Wizard"), "{hud}");
+        assert!(hud.contains(&alloc::format!(
+            "STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {}",
+            state.strength,
+            state.dexterity,
+            state.constitution,
+            state.intelligence,
+            state.wisdom,
+            state.charisma
+        )), "{hud}");
 
         let base_mana = state.max_mana();
         state.intelligence += 2;
