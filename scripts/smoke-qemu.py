@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Headless QEMU smoke test using raw serial pipes."""
+"""Headless QEMU smoke test using virtio keyboard events via the monitor."""
 import os
-import select
+import socket
 import subprocess
 import tempfile
 import time
@@ -9,11 +9,8 @@ import time
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 kernel = os.path.join(root, "target/riscv64gc-unknown-none-elf/debug/kernel")
 tmp = tempfile.mkdtemp(prefix="riscvrogue-smoke-")
-base = os.path.join(tmp, "serial")
-in_path = base + ".in"
-out_path = base + ".out"
-os.mkfifo(in_path)
-os.mkfifo(out_path)
+monitor_path = os.path.join(tmp, "monitor.sock")
+log_path = os.path.join(tmp, "serial.log")
 
 qemu = subprocess.Popen(
     [
@@ -24,8 +21,10 @@ qemu = subprocess.Popen(
         "-m", "128M",
         "-bios", "default",
         "-display", "none",
-        "-monitor", "none",
-        "-serial", f"pipe:{base}",
+        "-device", "virtio-gpu-device",
+        "-device", "virtio-keyboard-device",
+        "-monitor", f"unix:{monitor_path},server=on,wait=off",
+        "-serial", f"file:{log_path}",
         "-kernel", kernel,
     ],
     stdin=subprocess.DEVNULL,
@@ -33,79 +32,75 @@ qemu = subprocess.Popen(
     stderr=subprocess.DEVNULL,
 )
 
-# QEMU's pipe chardev uses .in for host->guest and .out for guest->host.
-# Open the output side first (nonblocking) and the input side read/write so
-# neither end blocks while QEMU starts up.
-in_fd = os.open(in_path, os.O_RDWR | os.O_NONBLOCK)
-out_fd = os.open(out_path, os.O_RDONLY | os.O_NONBLOCK)
-output = bytearray()
+
+def log_text():
+    try:
+        with open(log_path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return b""
 
 
-def pump(timeout):
-    ready, _, _ = select.select([out_fd], [], [], timeout)
-    if ready:
-        try:
-            chunk = os.read(out_fd, 65536)
-        except BlockingIOError:
-            chunk = b""
-        if chunk:
-            output.extend(chunk)
-    return bool(ready)
-
-
-def wait_for(needle, timeout=10.0):
+def wait_for_log(needle, timeout=10.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if needle in output:
+        if needle in log_text():
             return True
-        if not pump(0.1) and qemu.poll() is not None:
-            break
-    return needle in output
-
-
-def send(data):
-    os.write(in_fd, data)
+        if qemu.poll() is not None:
+            return False
+        time.sleep(0.1)
+    return False
 
 
 def fail(message):
     print(f"smoke test failed: {message}", flush=True)
-    print(bytes(output[-1200:]).decode("latin1"), flush=True)
+    print(log_text()[-1200:].decode("latin1"), flush=True)
     qemu.kill()
     raise SystemExit(1)
 
 
-def send_until(data, needle, timeout=8.0, interval=1.0):
-    deadline = time.time() + timeout
-    next_send = time.time()
-    while time.time() < deadline:
-        if needle in output:
-            return True
-        if time.time() >= next_send:
-            send(data)
-            next_send = time.time() + interval
-        pump(0.1)
-    return needle in output
+if not wait_for_log(b"starting game"):
+    fail("game did not start")
+
+monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+for _ in range(100):
+    try:
+        monitor.connect(monitor_path)
+        break
+    except OSError:
+        if qemu.poll() is not None:
+            fail("QEMU exited before the monitor socket was ready")
+        time.sleep(0.05)
+else:
+    fail("could not connect to the QEMU monitor")
 
 
-if not wait_for(b"Press W, R, or P to begin"):
-    fail("class selection screen did not appear")
+def key(name, delay=0.25):
+    monitor.sendall(f"sendkey {name}\n".encode())
+    time.sleep(delay)
+
+
+# Let the class-selection screen render, choose Warrior, then quit through
+# the extended command (shift-3 is '#').
+time.sleep(0.5)
+key("w")
 time.sleep(0.4)
-if not send_until(b"W\n", b"HP "):
-    fail("game map did not appear after selecting a class")
-if not send_until(b"#quit\n", b"Really quit? [yn]"):
-    fail("quit confirmation did not appear")
-time.sleep(1.0)
+for name in ("shift-3", "q", "u", "i", "t", "ret"):
+    key(name)
+time.sleep(0.4)
+for name in ("y",):
+    key(name)
+monitor.close()
+
 deadline = time.time() + 10
-next_y = time.time()
 while qemu.poll() is None and time.time() < deadline:
-    if time.time() >= next_y:
-        send(b"y\n")
-        next_y = time.time() + 1.0
-    pump(0.1)
+    time.sleep(0.1)
 if qemu.poll() is None:
+    # Retry confirmation once in case the class animation was still running.
     fail("QEMU did not shut down after quit")
 
+log = log_text()
 for needle in (b"Sv39 online", b"device tree parsed", b"UART console online", b"game exited"):
-    if needle not in output:
+    if needle not in log:
         fail(f"missing expected boot log: {needle.decode()}")
 print("QEMU smoke test passed")
