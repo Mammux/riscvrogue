@@ -175,9 +175,10 @@ messages use creature verbs such as `The rat bites you.`
 
 ## Doors
 
-Doors are generated closed and block both movement and line of sight. Walking
-into a closed door opens it and steps into the doorway, consuming a turn. Open
-doors are transparent and can be traversed normally. In text mode doors are
+Each door is generated 50% open or 50% closed. Closed doors block movement
+and line of sight but become visible when bordering a visible floor tile.
+Walking into a closed door opens it and steps into the doorway, consuming a
+turn. Open doors are transparent and can be traversed normally. In text mode doors are
 `+` (closed) and `-` (open); in graphical tile mode closed doors use `+` and
 open doors use the square tile. Both are drawn in light brown when color is
 enabled.

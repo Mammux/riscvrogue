@@ -3290,7 +3290,7 @@ impl DungeonState {
         for y in 0..H {
             for x in 0..W {
                 let index = y * W + x;
-                if self.tiles[index] != TILE_WALL {
+                if !matches!(self.tiles[index], TILE_WALL | TILE_DOOR) {
                     continue;
                 }
                 let mut borders_visible_open = false;
@@ -5603,8 +5603,10 @@ fn carve_room_link<R: RngCore>(tiles: &mut [u8], a: &Room, b: &Room, rng: &mut R
     let a_door = a.random_door_towards(b, rng);
     let b_door = b.random_door_towards(a, rng);
 
-    set_door_tile(tiles, a_door.wall_x, a_door.wall_y);
-    set_door_tile(tiles, b_door.wall_x, b_door.wall_y);
+    let a_open = rng.next_u32() % 2 == 0;
+    let b_open = rng.next_u32() % 2 == 0;
+    set_door_tile(tiles, a_door.wall_x, a_door.wall_y, a_open);
+    set_door_tile(tiles, b_door.wall_x, b_door.wall_y, b_open);
 
     // Corridor starts just outside each room wall (single contact with room),
     // then moves outward before turning to avoid wall-hugging runs.
@@ -5728,13 +5730,13 @@ fn set_corridor_floor(tiles: &mut [u8], x: i32, y: i32) {
     }
 }
 
-fn set_door_tile(tiles: &mut [u8], x: i32, y: i32) {
+fn set_door_tile(tiles: &mut [u8], x: i32, y: i32, open: bool) {
     if x <= 0 || y <= 0 || x >= (W as i32 - 1) || y >= (H as i32 - 1) {
         return;
     }
     let index = (y as usize) * W + (x as usize);
     if tiles[index] == TILE_ROCK || tiles[index] == TILE_WALL {
-        tiles[index] = TILE_DOOR;
+        tiles[index] = if open { TILE_DOOR_OPEN } else { TILE_DOOR };
     }
 }
 
@@ -7583,6 +7585,7 @@ mod tests {
         state.tiles[10 * W + 11] = TILE_DOOR;
         state.tiles[10 * W + 12] = TILE_ROOM;
         let visible = state.compute_visibility();
+        assert!(visible[10 * W + 11], "closed door next to visible floor should be seen");
         assert!(!visible[10 * W + 12], "closed door should block sight");
         state.player_move(1, 0);
         assert_eq!(state.tiles[10 * W + 11], TILE_DOOR_OPEN);
@@ -7775,6 +7778,19 @@ mod tests {
         assert_eq!(ItemKind::EarringOfLight.article(), "an");
         assert_eq!(ItemKind::IronLongsword.article(), "an");
         assert_eq!(ItemKind::ClothGloves.article(), "a pair of");
+    }
+
+    #[test]
+    fn generated_doors_begin_both_open_and_closed() {
+        let mut open = 0usize;
+        let mut closed = 0usize;
+        for seed in 0..30u64 {
+            let (tiles, _, _) = generate_level(seed, 1);
+            open += tiles.iter().filter(|tile| **tile == TILE_DOOR_OPEN).count();
+            closed += tiles.iter().filter(|tile| **tile == TILE_DOOR).count();
+        }
+        assert!(open > 0, "expected some generated open doors");
+        assert!(closed > 0, "expected some generated closed doors");
     }
 
 }
