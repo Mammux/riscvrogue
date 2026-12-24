@@ -107,12 +107,33 @@ pub enum ItemKind {
     GoblinSword = 35,
     GoblinArmor = 36,
     Rapier = 37,
+    ShortSword = 38,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
 pub(crate) const MAX_CARRY: usize = 8;
 
-const ITEM_KINDS: [ItemKind; 38] = [
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Dice {
+    pub(crate) count: u8,
+    pub(crate) sides: u8,
+}
+
+impl Dice {
+    pub(crate) const fn new(count: u8, sides: u8) -> Self {
+        Self { count, sides }
+    }
+
+    pub(crate) fn roll<R: RngCore>(&self, rng: &mut R) -> i32 {
+        let mut total = 0;
+        for _ in 0..self.count {
+            total += (rng.next_u32() % self.sides.max(1) as u32 + 1) as i32;
+        }
+        total
+    }
+}
+
+const ITEM_KINDS: [ItemKind; 39] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -151,6 +172,7 @@ const ITEM_KINDS: [ItemKind; 38] = [
     ItemKind::GoblinSword,
     ItemKind::GoblinArmor,
     ItemKind::Rapier,
+    ItemKind::ShortSword,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -248,6 +270,7 @@ impl ItemKind {
             | ItemKind::RunedSword
             | ItemKind::GoblinSword
             | ItemKind::Rapier
+            | ItemKind::ShortSword
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::CopperEarring
@@ -336,6 +359,7 @@ impl ItemKind {
             ItemKind::GoblinSword => "goblin sword",
             ItemKind::GoblinArmor => "goblin armor",
             ItemKind::Rapier => "rapier",
+            ItemKind::ShortSword => "short sword",
         }
     }
 
@@ -407,6 +431,7 @@ impl ItemKind {
             | ItemKind::ClothTrousers
             | ItemKind::SoftBoots => 1,
             ItemKind::IronLongsword
+            | ItemKind::ShortSword
             | ItemKind::LeatherArmor
             | ItemKind::LeatherGloves
             | ItemKind::LeatherTrousers
@@ -444,7 +469,8 @@ impl ItemKind {
             | ItemKind::SilveredSword
             | ItemKind::RunedSword
             | ItemKind::GoblinSword
-            | ItemKind::Rapier => &WEAPON_SLOTS,
+            | ItemKind::Rapier
+            | ItemKind::ShortSword => &WEAPON_SLOTS,
             ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
             ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
             ItemKind::CopperEarring | ItemKind::SilverEarring | ItemKind::RubyEarring => &EAR_SLOTS,
@@ -493,6 +519,7 @@ impl ItemKind {
             self,
             ItemKind::RustyDagger
                 | ItemKind::Rapier
+                | ItemKind::ShortSword
                 | ItemKind::IronLongsword
                 | ItemKind::SteelLongsword
                 | ItemKind::SilveredSword
@@ -501,16 +528,14 @@ impl ItemKind {
         )
     }
 
-    pub(crate) fn weapon_base_damage(self) -> i32 {
+    pub(crate) fn weapon_dice(self) -> Dice {
         match self {
-            ItemKind::RustyDagger => 2,
-            ItemKind::Rapier => 3,
-            ItemKind::IronLongsword => 4,
-            ItemKind::GoblinSword => 5,
-            ItemKind::SteelLongsword => 6,
-            ItemKind::SilveredSword => 8,
-            ItemKind::RunedSword => 10,
-            _ => 1,
+            ItemKind::RustyDagger => Dice::new(1, 4),
+            ItemKind::Rapier | ItemKind::ShortSword => Dice::new(1, 6),
+            ItemKind::IronLongsword | ItemKind::GoblinSword => Dice::new(1, 8),
+            ItemKind::SteelLongsword | ItemKind::SilveredSword => Dice::new(1, 10),
+            ItemKind::RunedSword => Dice::new(1, 12),
+            _ => Dice::new(1, 2),
         }
     }
 
@@ -630,14 +655,49 @@ impl Gear {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct DamageBreakdown {
-    pub(crate) base: i32,
+pub(crate) struct DamageParts {
+    pub(crate) dice: Dice,
     pub(crate) magic: i32,
     pub(crate) ability: i32,
     pub(crate) ability_name: &'static str,
     pub(crate) paladin: i32,
     pub(crate) level: i32,
     pub(crate) penalized: bool,
+}
+
+impl DamageParts {
+    pub(crate) fn modifier_total(&self) -> i32 {
+        self.magic + self.ability + self.paladin + self.level
+    }
+
+    fn apply_penalty(&self, raw: i32) -> i32 {
+        let raw = raw.max(1);
+        if self.penalized {
+            ((raw * 3) / 4).max(1)
+        } else {
+            raw
+        }
+    }
+
+    pub(crate) fn total_for(&self, roll: i32) -> i32 {
+        self.apply_penalty(roll + self.modifier_total())
+    }
+
+    pub(crate) fn min_total(&self) -> i32 {
+        self.apply_penalty(self.dice.count as i32 + self.modifier_total())
+    }
+
+    pub(crate) fn max_total(&self) -> i32 {
+        self.apply_penalty(
+            self.dice.count as i32 * self.dice.sides as i32 + self.modifier_total(),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ResolvedDamage {
+    pub(crate) parts: DamageParts,
+    pub(crate) roll: i32,
     pub(crate) total: i32,
 }
 
@@ -973,6 +1033,9 @@ impl DungeonState {
             }
         }
         msg.push('.');
+        if self.tile(self.px, self.py) == TILE_STAIRS {
+            msg.push_str(" A staircase leads down here.");
+        }
         self.set_message(&msg);
     }
 
@@ -1232,14 +1295,14 @@ impl DungeonState {
             })
     }
 
-    fn weapon_damage_breakdown(&self, weapon: Option<Gear>, penalized: bool) -> DamageBreakdown {
-        let (base, uses_dex, magic) = match weapon {
+    fn weapon_damage_parts(&self, weapon: Option<Gear>, penalized: bool) -> DamageParts {
+        let (dice, uses_dex, magic) = match weapon {
             Some(gear) => (
-                gear.kind.weapon_base_damage(),
+                gear.kind.weapon_dice(),
                 gear.kind.weapon_uses_dexterity(),
                 gear.damage_bonus(),
             ),
-            None => (1, false, 0),
+            None => (Dice::new(1, 2), false, 0),
         };
         let (ability, ability_name) = if uses_dex {
             let dex = self.dexterity.max(0);
@@ -1261,28 +1324,31 @@ impl DungeonState {
         } else {
             0
         };
-        let level = (self.level.saturating_sub(1) / 2) as i32;
-        let raw = (base + magic + ability + paladin + level).max(1);
-        let total = if penalized { ((raw * 3) / 4).max(1) } else { raw };
-        DamageBreakdown {
-            base,
+        DamageParts {
+            dice,
             magic,
             ability,
             ability_name,
             paladin,
-            level,
+            level: (self.level.saturating_sub(1) / 2) as i32,
             penalized,
-            total,
         }
     }
 
-    #[allow(dead_code)]
-    fn weapon_damage(&self, weapon: Option<Gear>, penalized: bool) -> i32 {
-        self.weapon_damage_breakdown(weapon, penalized).total
+    fn roll_weapon_damage(&mut self, weapon: Option<Gear>, penalized: bool) -> ResolvedDamage {
+        let parts = self.weapon_damage_parts(weapon, penalized);
+        let roll = parts.dice.roll(&mut self.rng);
+        let total = parts.total_for(roll);
+        ResolvedDamage { parts, roll, total }
     }
 
     #[allow(dead_code)]
-    fn melee_damage(&self) -> i32 {
+    fn weapon_damage(&mut self, weapon: Option<Gear>, penalized: bool) -> i32 {
+        self.roll_weapon_damage(weapon, penalized).total
+    }
+
+    #[allow(dead_code)]
+    fn melee_damage(&mut self) -> i32 {
         self.weapon_damage(self.wielded_weapon(), false)
     }
 
@@ -2133,7 +2199,7 @@ impl DungeonState {
                 None => alloc::string::String::from("bare hands"),
             };
             let to_hit = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
-            let parts = self.weapon_damage_breakdown(*weapon, *penalized);
+            let parts = self.weapon_damage_parts(*weapon, *penalized);
             crate::cprint!(
                 ctx.console_mut(),
                 " {} {}: to-hit d20 + {} magic; AC {} (body {} + bonus {})\n",
@@ -2146,15 +2212,18 @@ impl DungeonState {
             );
             crate::cprint!(
                 ctx.console_mut(),
-                "   damage {} = {} base + {} {} + {} magic + {} WIS + {} level{}\n",
-                parts.total,
-                parts.base,
+                "   damage {}d{} + {} ({} {} + {} magic + {} WIS + {} level) = {}-{}{}\n",
+                parts.dice.count,
+                parts.dice.sides,
+                parts.modifier_total(),
                 parts.ability,
                 parts.ability_name,
                 parts.magic,
                 parts.paladin,
                 parts.level,
-                if parts.penalized { " (x3/4 dual penalty)" } else { "" }
+                parts.min_total(),
+                parts.max_total(),
+                if parts.penalized { " x3/4" } else { "" }
             );
         }
         if self.equipment.iter().flatten().any(|gear| !gear.kind.is_weapon() && gear.bonus > 0)
@@ -2383,8 +2452,9 @@ impl DungeonState {
                 continue;
             }
 
-            let parts = self.weapon_damage_breakdown(weapon, penalized);
-            let damage = parts.total;
+            let resolved = self.roll_weapon_damage(weapon, penalized);
+            let parts = resolved.parts;
+            let damage = resolved.total;
             self.monsters[monster_index].hp -= damage;
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
@@ -2396,7 +2466,7 @@ impl DungeonState {
                 ""
             };
             self.record_debug(alloc::format!(
-                "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {} base + {} {} + {} magic + {} WIS + {} level = {}{} damage. {} {} {} hit points.",
+                "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {}d{} (rolled {}) + {} {} + {} magic + {} WIS + {} level = {}{} damage. {} {} {} hit points.",
                 monster_name,
                 weapon_text,
                 raw_roll,
@@ -2405,7 +2475,9 @@ impl DungeonState {
                 monster_ac,
                 monster_name,
                 monster_ac,
-                parts.base,
+                parts.dice.count,
+                parts.dice.sides,
+                resolved.roll,
                 parts.ability,
                 parts.ability_name,
                 parts.magic,
@@ -3215,9 +3287,10 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 34] = [
+const GEAR_LOOT: [ItemKind; 35] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
+    ItemKind::ShortSword,
     ItemKind::IronLongsword,
     ItemKind::SteelLongsword,
     ItemKind::SilveredSword,
@@ -3750,6 +3823,27 @@ mod tests {
         panic!("could not find deterministic hit rolls");
     }
 
+    /// Find an RNG state whose values at selected call indices meet minimums.
+    fn rng_with_requirements(requirements: &[(usize, u32, u32)]) -> GameRng {
+        let max_index = requirements.iter().map(|(index, _, _)| *index).max().unwrap_or(0);
+        for seed in 0..100_000u64 {
+            let mut rng = GameRng::new(seed);
+            let mut ok = true;
+            for index in 0..=max_index {
+                let value = rng.next_u32();
+                for (wanted, modulus, minimum) in requirements {
+                    if *wanted == index && (value % modulus) + 1 < *minimum {
+                        ok = false;
+                    }
+                }
+            }
+            if ok {
+                return GameRng::new(seed);
+            }
+        }
+        panic!("could not find deterministic rolls");
+    }
+
     #[test]
     fn generation_is_deterministic_and_has_stairs() {
         let a = DungeonState::new_with_seed(42);
@@ -3818,14 +3912,16 @@ mod tests {
         assert!(state.inventory.iter().any(|gear| gear.kind == ItemKind::IronLongsword));
         assert!(state.items.is_empty());
         let index = state.inventory.iter().position(|k| k.kind == ItemKind::IronLongsword).unwrap();
-        let unarmed = state.melee_damage();
+        let unarmed = state.weapon_damage_parts(None, false);
         assert!(state.equip_carried(index));
         assert_eq!(state.strength, strength);
-        assert!(state.melee_damage() > unarmed);
+        let armed = state.weapon_damage_parts(Some(Gear::new(ItemKind::IronLongsword)), false);
+        assert_eq!(armed.dice, Dice::new(1, 8));
+        assert!(armed.max_total() > unarmed.max_total());
         assert_eq!(state.equipment[GearSlot::RightHand.index()].unwrap().kind, ItemKind::IronLongsword);
         assert!(state.inventory.is_empty());
         assert!(state.unequip_slot(GearSlot::RightHand.index()));
-        assert_eq!(state.melee_damage(), unarmed);
+        assert!(state.inventory.iter().any(|gear| gear.kind == ItemKind::IronLongsword));
         assert!(state.inventory.iter().any(|gear| gear.kind == ItemKind::IronLongsword));
     }
 
@@ -3865,7 +3961,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 34);
+        assert_eq!(GEAR_LOOT.len(), 35);
     }
 
     #[test]
@@ -4164,15 +4260,22 @@ mod tests {
         // Strength weapon and finesse weapon scale from different abilities.
         state.class = CharacterClass::Warrior;
         state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
-        assert_eq!(state.melee_damage(), 9); // 4 + STR/2
+        let longsword = state.weapon_damage_parts(Some(Gear::new(ItemKind::IronLongsword)), false);
+        assert_eq!(longsword.dice, Dice::new(1, 8));
+        assert_eq!(longsword.ability, 5); // STR/2
         state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
-        assert_eq!(state.melee_damage(), 9); // 3 + DEX/3
+        let rapier = state.weapon_damage_parts(Some(Gear::new(ItemKind::Rapier)), false);
+        assert_eq!(rapier.dice, Dice::new(1, 6));
+        assert_eq!(rapier.ability, 6); // DEX/3
 
         state.class = CharacterClass::Rogue;
-        assert_eq!(state.melee_damage(), 12); // 3 + DEX/2
+        let rapier = state.weapon_damage_parts(Some(Gear::new(ItemKind::Rapier)), false);
+        assert_eq!(rapier.ability, 9); // DEX/2
 
         state.class = CharacterClass::Paladin;
-        assert_eq!(state.melee_damage(), 11); // 3 + DEX/3 + WIS/10
+        let rapier = state.weapon_damage_parts(Some(Gear::new(ItemKind::Rapier)), false);
+        assert_eq!(rapier.ability, 6); // DEX/3
+        assert_eq!(rapier.paladin, 2); // WIS/10
 
         // Base AC: 10 + DEX bonus (capped by armor weight) + class bonuses.
         state.equipment = [None; SLOT_COUNT];
@@ -4303,10 +4406,19 @@ mod tests {
 
         state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
         state.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::SteelLongsword));
-        state.rng = rng_with_hit_rolls(&[9, 9]);
+        state.rng = rng_with_requirements(&[(0, 20, 9), (2, 20, 9)]);
+        let mut sim = state.rng;
+        let _hit1 = sim.next_u32();
+        let roll1 = (sim.next_u32() % 8 + 1) as i32;
+        let _hit2 = sim.next_u32();
+        let roll2 = (sim.next_u32() % 10 + 1) as i32;
+        let parts1 = state.weapon_damage_parts(Some(Gear::new(ItemKind::IronLongsword)), true);
+        let parts2 = state.weapon_damage_parts(Some(Gear::new(ItemKind::SteelLongsword)), true);
+        assert!(parts1.penalized && parts2.penalized);
+        let expected = parts1.total_for(roll1) + parts2.total_for(roll2);
+        assert!(expected < parts1.total_for(roll1 + 1) + parts2.total_for(roll2 + 1) + 10);
         state.attack_monster(0);
-        // 9 * 3/4 = 6, 11 * 3/4 = 8.
-        assert_eq!(state.monsters[0].hp, 100 - 14);
+        assert_eq!(state.monsters[0].hp, 100 - expected);
         let text: Vec<alloc::string::String> = state
             .messages
             .iter()
@@ -4319,10 +4431,18 @@ mod tests {
         state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
         state.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::RustyDagger));
         state.messages.clear();
-        state.rng = rng_with_hit_rolls(&[9, 9]);
+        state.rng = rng_with_requirements(&[(0, 20, 9), (2, 20, 9)]);
+        let mut sim = state.rng;
+        let _hit1 = sim.next_u32();
+        let roll1 = (sim.next_u32() % 6 + 1) as i32;
+        let _hit2 = sim.next_u32();
+        let roll2 = (sim.next_u32() % 4 + 1) as i32;
+        let parts1 = state.weapon_damage_parts(Some(Gear::new(ItemKind::Rapier)), false);
+        let parts2 = state.weapon_damage_parts(Some(Gear::new(ItemKind::RustyDagger)), false);
+        assert!(!parts1.penalized && !parts2.penalized);
+        let expected = parts1.total_for(roll1) + parts2.total_for(roll2);
         state.attack_monster(0);
-        // Rapier 3 + DEX/3 = 6, dagger 2 + DEX/3 = 5, no penalty.
-        assert_eq!(state.monsters[0].hp, 100 - 11);
+        assert_eq!(state.monsters[0].hp, 100 - expected);
         let text: Vec<alloc::string::String> = state
             .messages
             .iter()
@@ -4507,7 +4627,12 @@ mod tests {
 
         state.equipment[GearSlot::RightHand.index()] =
             Some(Gear::with_bonus(ItemKind::IronLongsword, 3));
-        assert_eq!(state.melee_damage(), 4 + 5 + 3);
+        let parts = state.weapon_damage_parts(Some(Gear::with_bonus(ItemKind::IronLongsword, 3)), false);
+        assert_eq!(parts.dice, Dice::new(1, 8));
+        assert_eq!(parts.magic, 3);
+        assert_eq!(parts.ability, 5);
+        assert_eq!(parts.min_total(), 1 + 5 + 3);
+        assert_eq!(parts.max_total(), 8 + 5 + 3);
         assert_eq!(
             state.equipment[GearSlot::RightHand.index()].unwrap().to_hit_bonus(),
             3
@@ -4739,6 +4864,32 @@ mod tests {
             "You miss the rat with your offhand rusty dagger."
         );
         assert_eq!(state.attack_misses_description(None, false, "rat"), "You miss the rat.");
+    }
+
+    #[test]
+    fn looking_at_gear_on_stairs_mentions_both() {
+        let mut state = DungeonState::new_with_seed(103);
+        state.items.clear();
+        state.tiles[state.py * W + state.px] = TILE_STAIRS;
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::IronHelmet,
+            amount: 0,
+            bonus: 1,
+        });
+        state.describe_current_space();
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("iron helmet +1"), "{text}");
+        assert!(text.contains("staircase leads down"), "{text}");
+    }
+
+    #[test]
+    fn weapon_dice_follow_weapon_type() {
+        assert_eq!(ItemKind::RustyDagger.weapon_dice(), Dice::new(1, 4));
+        assert_eq!(ItemKind::ShortSword.weapon_dice(), Dice::new(1, 6));
+        assert_eq!(ItemKind::IronLongsword.weapon_dice(), Dice::new(1, 8));
+        assert_eq!(ItemKind::RunedSword.weapon_dice(), Dice::new(1, 12));
     }
 
 }

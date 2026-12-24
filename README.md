@@ -126,7 +126,8 @@ features implemented by the game:
   stop a straight run across the room. Terrain passed during the run is
   revealed normally.
 - `,`: pick up the item or gold under the player.
-- `:`: describe what is on the current square without taking a turn.
+- `:`: describe what is on the current square without taking a turn (items,
+  gold, and stairs down when present).
 - `i`: toggle the inventory/equipment overlay on the right side. Gear and
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
@@ -182,18 +183,20 @@ yellow at 50% or below and red at 25% or below:
 Damage depends on the wielded weapon (right hand first, then left hand, or
 unarmed) and the ability that weapon uses:
 
-| Weapon | Base damage | Ability |
+| Weapon | Damage die | Ability |
 | --- | --- | --- |
-| Unarmed | 1 | STR |
-| Rusty dagger | 2 | DEX |
-| Rapier | 3 | DEX |
-| Iron longsword | 4 | STR |
-| Goblin sword | 5 | STR |
-| Steel longsword | 6 | STR |
-| Silvered sword | 8 | STR |
-| Runed longsword | 10 | STR |
+| Unarmed | d2 | STR |
+| Rusty dagger | d4 | DEX |
+| Rapier | d6 | DEX |
+| Short sword | d6 | STR |
+| Iron longsword | d8 | STR |
+| Goblin sword | d8 | STR |
+| Steel longsword | d10 | STR |
+| Silvered sword | d10 | STR |
+| Runed longsword | d12 | STR |
 
-The weapon's ability adds `ability / 3` to damage. Warriors use `STR / 2`,
+Each hit rolls the weapon's damage die and adds the weapon's magical bonus and
+the weapon's ability contribution (`ability / 3`). Warriors use `STR / 2`,
 Rogues use `DEX / 2` with finesse weapons, and Paladins add `WIS / 10` to any
 weapon. Character level adds `(level - 1) / 2` damage.
 
