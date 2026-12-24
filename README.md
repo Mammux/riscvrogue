@@ -134,9 +134,10 @@ features implemented by the game:
   item (or the last potion in the stack) is dropped.
 - `e`, then an item letter: equip carried gear.
 - `T`, then an equipment letter: unequip gear.
-- `q`: quaff a healing potion.
-- `d`, then an item letter: drop carried gear or one potion from the stack.
-  Potions stack in a single inventory slot.
+- `q`, then a potion letter: quaff a healing, cure poison, or cure disease
+  potion.
+- `d`, then an item letter: drop carried gear or one potion from its stack.
+  Each potion type stacks in its own inventory slot with its own sticky letter.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
@@ -231,6 +232,14 @@ magical gear more likely and allow larger bonuses. Player attacks also roll
 `d20 + weapon bonus` against the monster's AC, and a miss is reported with the
 weapon name.
 
+## Potions
+
+Potions are found on dungeon floors from depth 1 onward. Healing potions are
+common; potions of cure poison begin appearing at depth 2 and potions of cure
+disease at depth 3. Each potion type stacks separately and keeps its own
+inventory letter. Quaffing a cure removes the matching condition (or is simply
+consumed if you are not affected).
+
 ## Monsters
 
 Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
@@ -243,7 +252,8 @@ and orc archers can be found. Special abilities include:
 - **Goblin and orc archers** make ranged attacks with d6/d8 damage while the
   player is in range and line of sight, instead of moving closer.
 - **Wraiths** drain life, healing themselves by the damage they inflict.
-- **Snakes** add 2 poison damage to a successful bite.
+- **Snakes** add 2 poison damage to a successful bite and poison the player
+  for 6 turns (1 damage per turn).
 - **Skeletons** absorb 2 points from each physical hit.
 - Bats sometimes appear in small groups.
 

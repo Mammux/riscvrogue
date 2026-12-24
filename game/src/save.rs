@@ -5,12 +5,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 11;
+const VERSION: u16 = 12;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -54,8 +54,14 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_i32(&mut payload, state.charisma);
     push_i32(&mut payload, state.xp);
     push_u32(&mut payload, state.money);
-    push_u16(&mut payload, state.potions);
-    payload.push(state.potion_letter);
+    payload.push(state.potion_stacks.len() as u8);
+    for stack in &state.potion_stacks {
+        payload.push(stack.kind as u8);
+        push_u16(&mut payload, stack.count);
+        payload.push(stack.letter);
+    }
+    payload.push(state.poisoned_turns);
+    payload.push(state.diseased as u8);
     push_u64(&mut payload, state.rng.state());
     push_u16(&mut payload, state.tiles.len() as u16);
     payload.extend_from_slice(&state.tiles);
@@ -196,8 +202,25 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let charisma = r.i32()?;
     let xp = r.i32()?;
     let money = r.u32()?;
-    let potions = r.u16()?;
-    let potion_letter = r.u8()?;
+    let stack_len = r.u8()? as usize;
+    if stack_len > MAX_CARRY {
+        return None;
+    }
+    let mut potion_stacks = Vec::with_capacity(stack_len);
+    for _ in 0..stack_len {
+        let kind = ItemKind::from_u8(r.u8()?)?;
+        if !kind.is_potion() {
+            return None;
+        }
+        let count = r.u16()?;
+        if count == 0 {
+            return None;
+        }
+        let letter = r.u8()?;
+        potion_stacks.push(PotionStack { kind, count, letter });
+    }
+    let poisoned_turns = r.u8()?;
+    let diseased = r.u8()? != 0;
     let rng = GameRng::from_state(r.u64()?);
 
     let tile_len = r.u16()? as usize;
@@ -319,8 +342,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         rng,
         items,
         inventory,
-        potions,
-        potion_letter,
+        potion_stacks,
+        poisoned_turns,
+        diseased,
         equipment,
         money,
         item_prompt: None,
@@ -418,8 +442,18 @@ mod tests {
         state.hit_points = 13;
         state.px = 5;
         state.py = 6;
-        state.potions = 3;
-        state.potion_letter = b'c';
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 3,
+            letter: b'c',
+        });
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::CurePoisonPotion,
+            count: 2,
+            letter: b'p',
+        });
+        state.poisoned_turns = 4;
+        state.diseased = true;
         state.money = 42;
         state.wisdom = 15;
         state.charisma = 13;
@@ -446,7 +480,9 @@ mod tests {
         assert_eq!(loaded.tiles, state.tiles);
         assert_eq!(loaded.monsters.len(), state.monsters.len());
         assert_eq!(loaded.inventory, state.inventory);
-        assert_eq!(loaded.potions, 3);
+        assert_eq!(loaded.potion_stacks.len(), 2);
+        assert_eq!(loaded.potion_stacks[1].kind, ItemKind::CurePoisonPotion);
+        assert_eq!(loaded.potion_stacks[1].count, 2);
         assert_eq!(loaded.money, 42);
         assert_eq!(loaded.wisdom, 15);
         assert_eq!(loaded.charisma, 13);
@@ -458,7 +494,10 @@ mod tests {
         assert_eq!(loaded.equipment[5].unwrap().letter, b'b');
         assert_eq!(loaded.inventory.last().unwrap().bonus, 4);
         assert_eq!(loaded.inventory.last().unwrap().letter, b'q');
-        assert_eq!(loaded.potion_letter, b'c');
+        assert_eq!(loaded.potion_stacks[0].letter, b'c');
+        assert_eq!(loaded.potion_stacks[1].letter, b'p');
+        assert_eq!(loaded.poisoned_turns, 4);
+        assert!(loaded.diseased);
         assert_eq!(encode(&loaded), bytes);
     }
 

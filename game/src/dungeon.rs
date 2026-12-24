@@ -184,6 +184,8 @@ pub enum ItemKind {
     RingOfPresence = 41,
     RingOfLight = 42,
     Scythe = 43,
+    CurePoisonPotion = 44,
+    CureDiseasePotion = 45,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -209,7 +211,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 44] = [
+const ITEM_KINDS: [ItemKind; 46] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -254,6 +256,8 @@ const ITEM_KINDS: [ItemKind; 44] = [
     ItemKind::RingOfPresence,
     ItemKind::RingOfLight,
     ItemKind::Scythe,
+    ItemKind::CurePoisonPotion,
+    ItemKind::CureDiseasePotion,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -342,7 +346,7 @@ impl ItemKind {
 
     pub(crate) fn glyph(self) -> u8 {
         match self {
-            ItemKind::Potion => b'!',
+            ItemKind::Potion | ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion => b'!',
             ItemKind::Gold => b'$',
             ItemKind::RustyDagger
             | ItemKind::IronLongsword
@@ -398,6 +402,10 @@ impl ItemKind {
             93
         } else if matches!(self, ItemKind::GoblinSword | ItemKind::GoblinArmor) {
             92
+        } else if matches!(self, ItemKind::CurePoisonPotion) {
+            92
+        } else if matches!(self, ItemKind::CureDiseasePotion) {
+            96
         } else if matches!(self, ItemKind::Potion) {
             95
         } else {
@@ -408,6 +416,8 @@ impl ItemKind {
     pub(crate) fn name(self) -> &'static str {
         match self {
             ItemKind::Potion => "healing potion",
+            ItemKind::CurePoisonPotion => "potion of cure poison",
+            ItemKind::CureDiseasePotion => "potion of cure disease",
             ItemKind::Gold => "gold",
             ItemKind::RustyDagger => "rusty dagger",
             ItemKind::IronLongsword => "iron longsword",
@@ -482,6 +492,13 @@ impl ItemKind {
         !self.slots().is_empty()
     }
 
+    pub(crate) fn is_potion(self) -> bool {
+        matches!(
+            self,
+            ItemKind::Potion | ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion
+        )
+    }
+
     pub(crate) fn is_magic(self) -> bool {
         matches!(
             self,
@@ -554,6 +571,8 @@ impl ItemKind {
             ItemKind::HelmOfInsight | ItemKind::ElvenBoots => 7,
             ItemKind::RunedSword | ItemKind::RunicArmor => 8,
             ItemKind::Potion | ItemKind::Gold => 1,
+            ItemKind::CurePoisonPotion => 2,
+            ItemKind::CureDiseasePotion => 3,
         }
     }
 
@@ -598,7 +617,10 @@ impl ItemKind {
             | ItemKind::LeatherBoots
             | ItemKind::IronBoots
             | ItemKind::ElvenBoots => &BOOTS_ONLY,
-            ItemKind::Potion | ItemKind::Gold => &NO_SLOTS,
+            ItemKind::Potion
+            | ItemKind::CurePoisonPotion
+            | ItemKind::CureDiseasePotion
+            | ItemKind::Gold => &NO_SLOTS,
         }
     }
 
@@ -889,11 +911,35 @@ const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
 const TILE_STAIRS: u8 = b'>';
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PotionStack {
+    pub(crate) kind: ItemKind,
+    pub(crate) count: u16,
+    pub(crate) letter: u8,
+}
+
+impl PotionStack {
+    fn name(self) -> alloc::string::String {
+        if self.count == 1 {
+            alloc::string::String::from(self.kind.name())
+        } else {
+            let name = match self.kind {
+                ItemKind::Potion => "healing potions",
+                ItemKind::CurePoisonPotion => "potions of cure poison",
+                ItemKind::CureDiseasePotion => "potions of cure disease",
+                _ => self.kind.name(),
+            };
+            alloc::format!("{} {}", self.count, name)
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
     Drop,
+    Quaff,
 }
 
 pub struct DungeonState {
@@ -922,8 +968,9 @@ pub struct DungeonState {
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
     pub(crate) inventory: Vec<Gear>,
-    pub(crate) potions: u16,
-    pub(crate) potion_letter: u8,
+    pub(crate) potion_stacks: Vec<PotionStack>,
+    pub(crate) poisoned_turns: u8,
+    pub(crate) diseased: bool,
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
@@ -975,8 +1022,9 @@ impl DungeonState {
             rng,
             items,
             inventory: Vec::new(),
-            potions: 0,
-            potion_letter: 0,
+            potion_stacks: Vec::new(),
+            poisoned_turns: 0,
+            diseased: false,
             equipment: [None; SLOT_COUNT],
             money: 0,
             item_prompt: None,
@@ -1087,24 +1135,35 @@ impl DungeonState {
             self.record_debug(alloc::format!("Player picked up {} gold.", amount));
             return true;
         }
-        if item.kind == ItemKind::Potion {
-            if self.potions == 0 {
+        if item.kind.is_potion() {
+            if let Some(stack) = self
+                .potion_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind)
+            {
+                stack.count = stack.count.saturating_add(1);
+            } else {
                 if self.carried_len() >= MAX_CARRY {
                     self.items.push(item);
                     self.set_message("Your pack is full.");
                     return false;
                 }
-                if let Some(letter) = self.allocate_letter() {
-                    self.potion_letter = letter;
-                } else {
+                let Some(letter) = self.allocate_letter() else {
                     self.items.push(item);
                     self.set_message("No free inventory letter.");
                     return false;
-                }
+                };
+                self.potion_stacks.push(PotionStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                });
             }
-            self.potions = self.potions.saturating_add(1);
-            self.set_message("You pick up a healing potion.");
-            self.record_debug(alloc::string::String::from("Player picked up a healing potion."));
+            let mut msg = alloc::string::String::from("You pick up a ");
+            msg.push_str(item.kind.name());
+            msg.push('.');
+            self.set_message(&msg);
+            self.record_debug(alloc::format!("Player picked up a {}.", item.kind.name()));
             return true;
         }
         if self.carried_len() >= MAX_CARRY {
@@ -1158,6 +1217,10 @@ impl DungeonState {
                 msg.push_str(gear.kind.article());
                 msg.push(' ');
                 msg.push_str(&gear.name());
+            } else {
+                msg.push_str(item.kind.article());
+                msg.push(' ');
+                msg.push_str(item.kind.name());
             }
         }
         msg.push('.');
@@ -1168,7 +1231,7 @@ impl DungeonState {
     }
 
     fn carried_len(&self) -> usize {
-        self.inventory.len() + usize::from(self.potions > 0)
+        self.inventory.len() + self.potion_stacks.len()
     }
 
     fn drop_inventory_index(&mut self, index: usize) -> bool {
@@ -1191,17 +1254,25 @@ impl DungeonState {
         true
     }
 
-    fn drop_one_potion(&mut self) -> bool {
-        if self.potions == 0 {
+    fn drop_one_potion(&mut self, letter: u8) -> bool {
+        let Some(index) = self
+            .potion_stacks
+            .iter()
+            .position(|stack| stack.letter == letter)
+        else {
             return false;
+        };
+        let kind = self.potion_stacks[index].kind;
+        self.potion_stacks[index].count -= 1;
+        if self.potion_stacks[index].count == 0 {
+            self.potion_stacks.remove(index);
         }
-        self.potions -= 1;
-        if self.potions == 0 {
-            self.potion_letter = 0;
-        }
-        self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
-        self.set_message("You drop a healing potion.");
-        self.record_debug(alloc::string::String::from("Player dropped a healing potion."));
+        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0 });
+        let mut msg = alloc::string::String::from("You drop a ");
+        msg.push_str(kind.name());
+        msg.push('.');
+        self.set_message(&msg);
+        self.record_debug(alloc::format!("Player dropped a {}.", kind.name()));
         true
     }
 
@@ -1216,13 +1287,23 @@ impl DungeonState {
     }
 
     fn letter_in_use(&self, letter: u8) -> bool {
-        (self.potions > 0 && self.potion_letter == letter)
+        self.potion_stacks.iter().any(|stack| stack.letter == letter)
             || self.inventory.iter().any(|gear| gear.letter == letter)
             || self
                 .equipment
                 .iter()
                 .flatten()
                 .any(|gear| gear.letter == letter)
+    }
+
+    fn potion_stack_for_letter(&self, letter: u8) -> Option<usize> {
+        self.potion_stacks.iter().position(|stack| stack.letter == letter)
+    }
+
+    fn total_potions(&self) -> u16 {
+        self.potion_stacks
+            .iter()
+            .fold(0u16, |sum, stack| sum.saturating_add(stack.count))
     }
 
     fn allocate_letter(&self) -> Option<u8> {
@@ -1335,8 +1416,8 @@ impl DungeonState {
                 None => self.set_message("No gear with that letter."),
             },
             ItemPrompt::Drop => {
-                let dropped = if self.potions > 0 && self.potion_letter == letter {
-                    self.drop_one_potion()
+                let dropped = if self.potion_stack_for_letter(letter).is_some() {
+                    self.drop_one_potion(letter)
                 } else if let Some(index) = self.carried_index_for_letter(letter) {
                     self.drop_inventory_index(index)
                 } else {
@@ -1348,25 +1429,60 @@ impl DungeonState {
                     self.set_message("No carried item with that letter.");
                 }
             }
+            ItemPrompt::Quaff => {
+                if self.quaff_potion(letter) {
+                    self.end_turn();
+                }
+            }
         }
     }
 
-    fn quaff_potion(&mut self) -> bool {
-        if self.potions == 0 {
-            self.set_message("You have no potions.");
+    fn quaff_potion(&mut self, letter: u8) -> bool {
+        let Some(index) = self.potion_stack_for_letter(letter) else {
+            self.set_message("No potion with that letter.");
             return false;
+        };
+        let kind = self.potion_stacks[index].kind;
+        self.potion_stacks[index].count -= 1;
+        if self.potion_stacks[index].count == 0 {
+            self.potion_stacks.remove(index);
         }
-        self.potions -= 1;
-        let before = self.hit_points;
-        let heal = 8 + (self.wisdom.max(0) / 2);
-        self.hit_points = (self.hit_points + heal).min(self.max_hp());
-        self.set_message("You feel better.");
-        self.record_debug(alloc::format!(
-            "Player drank a healing potion, restoring {} hit points ({}/{}).",
-            self.hit_points - before,
-            self.hit_points,
-            self.max_hp()
-        ));
+        match kind {
+            ItemKind::CurePoisonPotion => {
+                if self.poisoned_turns > 0 {
+                    self.poisoned_turns = 0;
+                    self.set_message("The poison leaves your body.");
+                } else {
+                    self.set_message("You were not poisoned.");
+                }
+                self.record_debug(alloc::string::String::from(
+                    "Player drank a potion of cure poison.",
+                ));
+            }
+            ItemKind::CureDiseasePotion => {
+                if self.diseased {
+                    self.diseased = false;
+                    self.set_message("Your disease is cured.");
+                } else {
+                    self.set_message("You were not diseased.");
+                }
+                self.record_debug(alloc::string::String::from(
+                    "Player drank a potion of cure disease.",
+                ));
+            }
+            _ => {
+                let before = self.hit_points;
+                let heal = 8 + (self.wisdom.max(0) / 2);
+                self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                self.set_message("You feel better.");
+                self.record_debug(alloc::format!(
+                    "Player drank a healing potion, restoring {} hit points ({}/{}).",
+                    self.hit_points - before,
+                    self.hit_points,
+                    self.max_hp()
+                ));
+            }
+        }
         true
     }
 
@@ -1403,7 +1519,8 @@ impl DungeonState {
     }
 
     fn max_hp(&self) -> i32 {
-        (4 + self.constitution.max(0) * 2
+        let con = self.constitution.max(0) - if self.diseased { 2 } else { 0 };
+        (4 + con.max(0) * 2
             + (self.level.saturating_sub(1) as i32) * 4
             + (self.depth as i32 - 1) * 4)
             .max(1)
@@ -1649,7 +1766,7 @@ impl DungeonState {
         let depth = compact_count(self.depth as u64);
         let turn = compact_count(self.turn);
         let gold = compact_count(self.money as u64);
-        let potions = compact_count(self.potions as u64);
+        let potions = compact_count(self.total_potions() as u64);
         let class = self.class.short_label();
 
         let hp_part = alloc::format!(" HP {}/{}", hp, max_hp);
@@ -1822,18 +1939,17 @@ impl DungeonState {
             row += 1;
             line(ctx, row, 93, "Carried:");
             row += 1;
-            if self.inventory.is_empty() && self.potions == 0 {
+            if self.inventory.is_empty() && self.potion_stacks.is_empty() {
                 line(ctx, row, 90, "  (none)");
                 row += 1;
             }
             for letter in b'a'..=b'z' {
-                if self.potions > 0 && self.potion_letter == letter {
-                    let text = alloc::format!(
-                        "{} - {} healing potion{}",
-                        letter as char,
-                        self.potions,
-                        if self.potions == 1 { "" } else { "s" }
-                    );
+                if let Some(stack) = self
+                    .potion_stacks
+                    .iter()
+                    .find(|stack| stack.letter == letter)
+                {
+                    let text = alloc::format!("{} - {}", letter as char, stack.name());
                     ctx.goto(row, COL);
                     ctx.print(&text);
                     row += 1;
@@ -1877,6 +1993,7 @@ impl DungeonState {
                         ItemPrompt::Equip => "Equip which item? [a-z]",
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
                         ItemPrompt::Drop => "Drop which item? [a-z]",
+                        ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                     },
                 );
                 row += 1;
@@ -2314,10 +2431,17 @@ impl DungeonState {
             .sum();
         crate::cprint!(
             ctx.console_mut(),
-            " Gear AC +{}  DEX AC cap +{}  Potions {}\n",
+            " Gear AC +{}  DEX AC cap +{}  Potions {}  Poison {}\n",
             gear_ac,
             self.armor_weight_cap(),
-            self.potions
+            self.total_potions(),
+            self.poisoned_turns
+        );
+        crate::cprint!(
+            ctx.console_mut(),
+            " Status: {}{}\n",
+            if self.diseased { "diseased" } else { "healthy" },
+            if self.poisoned_turns > 0 { ", poisoned" } else { "" }
         );
 
         let plan = self.attack_plan();
@@ -2745,6 +2869,21 @@ impl DungeonState {
                 msg.push(' ');
                 msg.push_str(kind.attack_verb());
                 msg.push_str(" you.");
+                if venom > 0 {
+                    self.poisoned_turns = self.poisoned_turns.max(6);
+                    msg.push_str(" You are poisoned.");
+                    self.record_debug(alloc::string::String::from(
+                        "Player is poisoned for 6 turns.",
+                    ));
+                }
+                if kind == MonsterKind::Bat && !self.diseased && self.rng.next_u32() % 100 < 40 {
+                    self.diseased = true;
+                    self.hit_points = self.hit_points.min(self.max_hp());
+                    msg.push_str(" You feel diseased.");
+                    self.record_debug(alloc::string::String::from(
+                        "Player contracted a disease (-2 CON while diseased).",
+                    ));
+                }
                 self.set_message(&msg);
                 let venom_note = if venom > 0 {
                     alloc::format!(" (including {} venom)", venom)
@@ -2915,6 +3054,22 @@ impl DungeonState {
             if self.is_dead() {
                 self.set_message("You die in the dungeon.");
                 break;
+            }
+        }
+        if !self.is_dead() && self.poisoned_turns > 0 {
+            self.apply_damage(1);
+            self.poisoned_turns -= 1;
+            self.record_debug(alloc::format!(
+                "Poison dealt 1 damage. Player has {}/{} hit points; {} poison turn(s) left.",
+                self.hit_points,
+                self.max_hp(),
+                self.poisoned_turns
+            ));
+            if self.poisoned_turns == 0 {
+                self.set_message("The poison wears off.");
+            }
+            if self.is_dead() {
+                self.set_message("You die in the dungeon.");
             }
         }
     }
@@ -3131,9 +3286,9 @@ impl GameState for DungeonState {
                         self.replace_message("Unequip which equipped item? [a-z]");
                     }
                     GameKey::Char(b'q') => {
-                        if self.quaff_potion() {
-                            self.end_turn();
-                        }
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Quaff);
+                        self.replace_message("Quaff which potion? [a-z]");
                     }
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
@@ -3767,6 +3922,17 @@ pub(crate) fn compact_count(value: u64) -> alloc::string::String {
     alloc::format!("{}k", value / 1000)
 }
 
+fn random_potion_kind<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind {
+    let roll = rng.next_u32() % 100;
+    if depth >= 3 && roll < 25 {
+        ItemKind::CureDiseasePotion
+    } else if depth >= 2 && roll < 50 {
+        ItemKind::CurePoisonPotion
+    } else {
+        ItemKind::Potion
+    }
+}
+
 fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item> {
     let mut items = Vec::new();
     for (index, room) in rooms.iter().enumerate() {
@@ -3774,7 +3940,8 @@ fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item>
             continue;
         }
         if rng.next_u32() % 100 < 35 {
-            place_item(&mut items, room, rng, ItemKind::Potion, 0, 0);
+            let kind = random_potion_kind(depth, rng);
+            place_item(&mut items, room, rng, kind, 0, 0);
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
@@ -4242,12 +4409,16 @@ mod tests {
         let mut state = DungeonState::new_with_seed(3);
         state.hit_points = 11;
         state.strength = 14;
-        state.potions = 2;
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 2,
+            letter: b'a',
+        });
         state.descend();
         assert_eq!(state.depth, 2);
         assert_eq!(state.hit_points, 11);
         assert_eq!(state.strength, 14);
-        assert_eq!(state.potions, 2);
+        assert_eq!(state.total_potions(), 2);
     }
     #[test]
     fn long_message_batches_page_with_more() {
@@ -4560,7 +4731,7 @@ mod tests {
         let mut state = DungeonState::new_with_seed(51);
         state.items.clear();
         state.inventory.clear();
-        state.potions = 0;
+        state.potion_stacks.clear();
         for _ in 0..3 {
             state.items.push(Item {
                 x: state.px,
@@ -4571,7 +4742,7 @@ mod tests {
         });
             assert!(state.pick_item_at_player());
         }
-        assert_eq!(state.potions, 3);
+        assert_eq!(state.total_potions(), 3);
         assert!(state.inventory.is_empty());
         assert_eq!(state.carried_len(), 1);
 
@@ -4583,8 +4754,9 @@ mod tests {
             .iter()
             .any(|i| i.kind == ItemKind::SteelLongsword && i.x == state.px && i.y == state.py));
 
-        assert!(state.drop_one_potion());
-        assert_eq!(state.potions, 2);
+        let letter = state.potion_stacks[0].letter;
+        assert!(state.drop_one_potion(letter));
+        assert_eq!(state.total_potions(), 2);
     }
 
     #[test]
@@ -4592,7 +4764,7 @@ mod tests {
         let mut state = DungeonState::new_with_seed(61);
         state.items.clear();
         state.inventory.clear();
-        state.potions = 0;
+        state.potion_stacks.clear();
         state.money = 0;
         state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 });
         state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
@@ -4601,13 +4773,13 @@ mod tests {
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
         assert_eq!(state.money, 7);
-        assert_eq!(state.potions, 0);
+        assert_eq!(state.total_potions(), 0);
         assert!(state.inventory.is_empty());
         assert_eq!(state.items.len(), 2);
 
         state.options.autopickup = AutoPickup::from_text(b"all");
         assert!(state.auto_pickup_at_player());
-        assert_eq!(state.potions, 1);
+        assert_eq!(state.total_potions(), 1);
         assert_eq!(state.inventory.len(), 1);
         assert_eq!(state.inventory[0].kind, ItemKind::IronLongsword);
         assert!(state.items.is_empty());
@@ -5202,8 +5374,7 @@ mod tests {
         let mut state = DungeonState::new_with_seed(101);
         state.items.clear();
         state.inventory.clear();
-        state.potions = 0;
-        state.potion_letter = 0;
+        state.potion_stacks.clear();
         state.equipment = [None; SLOT_COUNT];
 
         let place = |state: &mut DungeonState, kind: ItemKind| {
@@ -5244,10 +5415,10 @@ mod tests {
 
         // A potion stack also keeps its assigned letter while it exists.
         place(&mut state, ItemKind::Potion);
-        let potion_letter = state.potion_letter;
+        let potion_letter = state.potion_stacks[0].letter;
         assert!(potion_letter >= b'c');
         place(&mut state, ItemKind::IronHelmet);
-        assert_eq!(state.potion_letter, potion_letter);
+        assert_eq!(state.potion_stacks[0].letter, potion_letter);
     }
 
     #[test]
@@ -5463,6 +5634,131 @@ mod tests {
         let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
         assert!(log.contains("shot player"), "{log}");
         assert!(log.contains("1d6"), "{log}");
+    }
+
+    #[test]
+    fn potion_types_stack_separately_and_cure_poison_and_disease() {
+        let mut state = DungeonState::new_with_seed(108);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.constitution = 10;
+        state.level = 1;
+        state.depth = 1;
+        let healthy_max = state.max_hp();
+        for kind in [
+            ItemKind::CurePoisonPotion,
+            ItemKind::CurePoisonPotion,
+            ItemKind::CureDiseasePotion,
+            ItemKind::Potion,
+            ItemKind::Potion,
+        ] {
+            state.items.push(Item {
+                x: state.px,
+                y: state.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+            });
+            assert!(state.pick_item_at_player());
+        }
+        assert_eq!(state.potion_stacks.len(), 3);
+        assert_eq!(state.total_potions(), 5);
+        assert_eq!(state.carried_len(), 3);
+
+        state.poisoned_turns = 4;
+        state.diseased = true;
+        assert_eq!(state.max_hp(), healthy_max - 4);
+        let poison_letter = state
+            .potion_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::CurePoisonPotion)
+            .unwrap()
+            .letter;
+        let disease_letter = state
+            .potion_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::CureDiseasePotion)
+            .unwrap()
+            .letter;
+        assert!(state.quaff_potion(poison_letter));
+        assert_eq!(state.poisoned_turns, 0);
+        assert!(state.quaff_potion(disease_letter));
+        assert!(!state.diseased);
+        assert_eq!(state.max_hp(), healthy_max);
+    }
+
+    #[test]
+    fn snakes_poison_and_the_poison_ticks_each_turn_until_cured() {
+        let mut state = DungeonState::new_with_seed(109);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.dexterity = 0;
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 8,
+            max_hp: 8,
+            attack: 2,
+            kind: MonsterKind::Snake,
+        });
+        state.rng = rng_with_first_d20(20);
+        let hp = state.hit_points;
+        state.end_turn();
+        // 2 bite + 2 venom, then 1 poison tick; poison has 5 turns left.
+        assert_eq!(state.hit_points, hp - 5);
+        assert_eq!(state.poisoned_turns, 5);
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::CurePoisonPotion,
+            count: 1,
+            letter: b'a',
+        });
+        assert!(state.quaff_potion(b'a'));
+        assert_eq!(state.poisoned_turns, 0);
+    }
+
+    #[test]
+    fn bats_can_disease_the_player_and_cure_disease_restores_max_hp() {
+        let mut state = DungeonState::new_with_seed(110);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.dexterity = 0;
+        state.constitution = 10;
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 5,
+            max_hp: 5,
+            attack: 1,
+            kind: MonsterKind::Bat,
+        });
+        // Find a seed where the bat hits naturally and its disease roll succeeds.
+        let mut chosen = None;
+        for seed in 0..10_000u64 {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 20 + 1 == 20 && rng.next_u32() % 100 < 40 {
+                chosen = Some(GameRng::new(seed));
+                break;
+            }
+        }
+        state.rng = chosen.unwrap();
+        let max_before = state.max_hp();
+        state.end_turn();
+        assert!(state.diseased);
+        assert_eq!(state.max_hp(), max_before - 4);
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::CureDiseasePotion,
+            count: 1,
+            letter: b'a',
+        });
+        assert!(state.quaff_potion(b'a'));
+        assert!(!state.diseased);
+        assert_eq!(state.max_hp(), max_before);
     }
 
 }
