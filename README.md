@@ -247,7 +247,7 @@ yellow at 50% or below and red at 25% or below:
 | Attribute | Game effect |
 | --- | --- |
 | Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`STR × 2`); magic items and gloves can add to STR. |
-| Dexterity (DEX) | Adds to AC (`DEX/4`, or `DEX/2` for Rogues). Armor caps this bonus. |
+| Dexterity (DEX) | Adds the D&D ability modifier (`floor((DEX-10)/2)`): 8–9 gives −1, 10–11 gives 0, 12–13 gives +1, and so on. The positive bonus is capped by armor weight. |
 | Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
 | Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
 | Wisdom (WIS) | Healing potions restore `8 + WIS/2` HP; Paladins also gain damage and AC from WIS. |
@@ -315,11 +315,16 @@ kept short but name the weapon and whether it was an offhand attack, for
 example `Your iron longsword slashes the goblin.` or `Your offhand rusty
 dagger stabs the rat.` Unarmed attacks use `You punch ...`.
 
-Every piece of armor, shield, helmet, gloves, trousers, and boots gives an
-AC bonus; sturdier gear gives more (`padded 1`, `leather 2`, `goblin 3`,
-`chain 4`, `plate 6`, `runic 7`). Magic armor adds its `+1` to `+5`
-enhancement on top of its base AC. Armor Class starts at 10, adds equipped AC,
-and adds a dexterity bonus capped by the heaviest armor worn: light armor
+Body armor, shields, and sturdier head, hand, leg, and foot gear give AC;
+sturdier gear gives more (`padded 1`, `leather 2`, `goblin 3`, `chain 4`,
+`plate 6`, `runic 7`). Hats, gloves, boots, and trousers had their base AC
+reduced by 1 (minimum 0): leather cap, cloth/leather gloves, cloth/leather
+trousers, and soft/leather/elven/swiftness boots give 0 base AC; iron helmet
+and helm of insight give 1, great helm 2, gauntlets of strength 1, studded
+trousers 1, and iron boots 1. Magic armor adds its `+1` to `+5` enhancement on
+top of its base AC. Armor Class starts at 10, adds equipped AC, and adds the
+D&D Dexterity modifier (8–9 = −1, 10–11 = 0, 12–13 = +1, and so on). The
+positive Dexterity bonus is capped by the heaviest armor worn: light armor
 caps it at +5, medium armor at +2, and heavy armor at +0. Paladins add another
 `WIS / 10` to AC. Monsters hit when `d20 + attack >= AC`, so higher AC makes
 attacks miss more often. There is no separate flat damage reduction.
@@ -334,10 +339,12 @@ against fire; wooden shields resist piercing but are weak to fire; steel
 shields resist slashing/piercing but are weak to bludgeoning. Scale mail
 (AC 4) adds +1 slashing / −1 piercing and soaks 1 slashing; tower shields
 (AC 3) add +2 piercing / +1 slashing / −2 bludgeoning and soak 1 piercing;
-great helms (AC 3) add +1 slashing / −1 piercing; robes give AC 1 and are
+great helms (AC 2) add +1 slashing / −1 piercing; robes give AC 1 and are
 warm against cold (+1 AC, soak 1) but weak to fire (−1 AC); robes give AC 1
-with the same cold warmth and fire weakness. The debug overlay
-lists every active typed AC modifier and soak value.
+with the same cold warmth and fire weakness. Each item's net AC contribution
+for a damage type is floored at 0, so a type penalty on a zero-AC item never
+turns into a negative armor contribution. The debug overlay lists every active
+typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5` (shown in inventory and messages, e.g. `rapier +2`). Jewelry
@@ -540,8 +547,8 @@ Every character starts at level 1 and gains XP from kills. Reaching
 adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
 
 - **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
-- **Rogue:** Dexterity adds `DEX / 2` to AC instead of `DEX / 4`, still subject
-  to the armor weight cap, and finesse weapons gain `DEX / 2` damage.
+- **Rogue:** Finesse weapons gain `DEX / 2` damage; all classes use the
+  standard D&D Dexterity modifier for AC.
 - **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, and all
   incoming holy damage is halved (after gear soak).
 

@@ -1238,22 +1238,21 @@ impl ItemKind {
             ItemKind::WoodenShield => 1,
             ItemKind::SteelShield => 2,
             ItemKind::TowerShield => 3,
-            ItemKind::LeatherCap => 1,
-            ItemKind::IronHelmet => 2,
-            ItemKind::HelmOfInsight => 2,
-            ItemKind::GreatHelm => 3,
+            ItemKind::LeatherCap => 0,
+            ItemKind::IronHelmet | ItemKind::HelmOfInsight => 1,
+            ItemKind::GreatHelm => 2,
             ItemKind::CopperRing | ItemKind::CopperEarring => 1,
-            ItemKind::ClothGloves
+            ItemKind::LeatherTrousers
+            | ItemKind::ClothGloves
             | ItemKind::LeatherGloves
-            | ItemKind::LeatherTrousers
-            | ItemKind::LeatherBoots => 1,
+            | ItemKind::LeatherBoots => 0,
             ItemKind::GauntletsOfStrength
             | ItemKind::StuddedTrousers
-            | ItemKind::IronBoots => 2,
+            | ItemKind::IronBoots => 1,
             ItemKind::ClothTrousers
             | ItemKind::SoftBoots
             | ItemKind::ElvenBoots
-            | ItemKind::BootsOfSwiftness => 1,
+            | ItemKind::BootsOfSwiftness => 0,
             _ => 0,
         }
     }
@@ -3474,29 +3473,35 @@ impl DungeonState {
         }
     }
 
-    fn armor_class(&self) -> i32 {
+    fn dexterity_armor_bonus(&self) -> i32 {
+        // D&D ability modifier: 8-9 => -1, 10-11 => 0, 12-13 => +1, ...
+        let modifier = (self.dexterity - 10).div_euclid(2);
+        modifier.min(self.armor_weight_cap())
+    }
+
+    fn armor_class_with_modifier(&self, damage_type: Option<DamageType>) -> i32 {
         let mut ac = 10;
         for item in self.equipment.iter().flatten() {
-            ac += item.kind.gear_ac() + item.ac_bonus();
+            let base = item.kind.gear_ac() + item.ac_bonus();
+            let contribution = match damage_type {
+                Some(kind) => (base + item.kind.ac_modifier_vs(kind)).max(0),
+                None => base,
+            };
+            ac += contribution;
         }
-        let dex = self.dexterity.max(0);
-        let dex_bonus = match self.class {
-            CharacterClass::Rogue => dex / 2,
-            _ => dex / 4,
-        };
-        ac += dex_bonus.min(self.armor_weight_cap());
+        ac += self.dexterity_armor_bonus();
         if self.class == CharacterClass::Paladin {
             ac += self.wisdom.max(0) / 10;
         }
         ac.max(1)
     }
 
+    fn armor_class(&self) -> i32 {
+        self.armor_class_with_modifier(None)
+    }
+
     fn armor_class_vs(&self, damage_type: DamageType) -> i32 {
-        let mut ac = self.armor_class();
-        for gear in self.equipment.iter().flatten() {
-            ac += gear.kind.ac_modifier_vs(damage_type);
-        }
-        ac.max(1)
+        self.armor_class_with_modifier(Some(damage_type))
     }
 
     fn armor_soak_vs(&self, damage_type: DamageType) -> i32 {
@@ -3966,7 +3971,7 @@ impl DungeonState {
         ctx.set_sgr(92);
         ctx.print("  R - Rogue\n");
         ctx.reset_style();
-        ctx.print("      Dexterity gives extra AC (capped by armor).\n\n");
+        ctx.print("      Finesse weapons add half your Dexterity to damage.\n\n");
         ctx.set_sgr(95);
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
@@ -8278,23 +8283,23 @@ mod tests {
         assert_eq!(rapier.ability, 6); // DEX/3
         assert_eq!(rapier.paladin, 2); // WIS/10
 
-        // Base AC: 10 + DEX bonus (capped by armor weight) + class bonuses.
+        // Base AC: 10 + D&D DEX modifier (18 => +4), capped by armor weight.
         state.equipment = [None; SLOT_COUNT];
         state.class = CharacterClass::Warrior;
-        assert_eq!(state.armor_class(), 14); // 10 + 18/4
+        assert_eq!(state.armor_class(), 14); // 10 + 4
         state.class = CharacterClass::Rogue;
-        assert_eq!(state.armor_class(), 15); // 10 + min(9, 5)
+        assert_eq!(state.armor_class(), 14); // standard DEX modifier for all classes
         state.class = CharacterClass::Paladin;
         assert_eq!(state.armor_class(), 16); // 10 + 4 + 20/10
 
-        // Heavy armor removes the dexterity contribution entirely.
+        // Heavy armor removes the positive dexterity contribution entirely.
         state.class = CharacterClass::Rogue;
         state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
         assert_eq!(state.armor_class(), 16); // 10 + 6 plate + 0 dex
         state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::ChainMail));
         assert_eq!(state.armor_class(), 16); // 10 + 4 chain + 2 capped dex
         state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::LeatherArmor));
-        assert_eq!(state.armor_class(), 17); // 10 + 2 leather + 5 capped dex
+        assert_eq!(state.armor_class(), 16); // 10 + 2 leather + 4 dex
 
         state.class = CharacterClass::Warrior;
         state.equipment = [None; SLOT_COUNT];
@@ -8640,20 +8645,41 @@ mod tests {
     }
 
     #[test]
-    fn every_armor_piece_has_ac_and_advances_with_tier() {
+    fn armor_pieces_advance_with_tier_and_accessories_are_reduced() {
         for kind in ITEM_KINDS {
             if kind.is_gear()
                 && !kind.is_weapon()
                 && !kind.is_jewelry()
                 && kind != ItemKind::Lantern
             {
-                assert!(kind.gear_ac() > 0, "{} has no AC", kind.name());
+                assert!(kind.gear_ac() >= 0, "{} has negative AC", kind.name());
             }
         }
         assert!(ItemKind::PaddedArmor.gear_ac() < ItemKind::LeatherArmor.gear_ac());
         assert!(ItemKind::LeatherArmor.gear_ac() < ItemKind::ChainMail.gear_ac());
         assert!(ItemKind::ChainMail.gear_ac() < ItemKind::PlateArmor.gear_ac());
         assert!(ItemKind::PlateArmor.gear_ac() < ItemKind::RunicArmor.gear_ac());
+
+        // Hats, gloves, boots, and trousers lost 1 base AC, never below 0.
+        for kind in [
+            ItemKind::LeatherCap,
+            ItemKind::ClothGloves,
+            ItemKind::LeatherGloves,
+            ItemKind::ClothTrousers,
+            ItemKind::LeatherTrousers,
+            ItemKind::SoftBoots,
+            ItemKind::LeatherBoots,
+            ItemKind::ElvenBoots,
+            ItemKind::BootsOfSwiftness,
+        ] {
+            assert_eq!(kind.gear_ac(), 0, "{} should floor at 0 AC", kind.name());
+        }
+        assert_eq!(ItemKind::IronHelmet.gear_ac(), 1);
+        assert_eq!(ItemKind::HelmOfInsight.gear_ac(), 1);
+        assert_eq!(ItemKind::GreatHelm.gear_ac(), 2);
+        assert_eq!(ItemKind::GauntletsOfStrength.gear_ac(), 1);
+        assert_eq!(ItemKind::StuddedTrousers.gear_ac(), 1);
+        assert_eq!(ItemKind::IronBoots.gear_ac(), 1);
     }
 
     #[test]
@@ -9449,7 +9475,7 @@ mod tests {
 
         state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::ChainMail));
         let chain_ac = state.armor_class();
-        assert_eq!(chain_ac, 16);
+        assert_eq!(chain_ac, 14);
         assert_eq!(state.armor_class_vs(DamageType::Slashing), chain_ac + 2);
         assert_eq!(state.armor_class_vs(DamageType::Bludgeoning), chain_ac - 2);
         assert_eq!(state.armor_soak_vs(DamageType::Slashing), 1);
@@ -11118,6 +11144,59 @@ mod tests {
             state.condition_status().unwrap(),
             " Status: Overweight, Poisoned (2 turns), Diseased"
         );
+    }
+
+    #[test]
+    fn dexterity_ac_follows_dnd_modifier_table_and_typed_armor_never_goes_negative() {
+        let mut state = DungeonState::new_with_seed(215);
+        state.class = CharacterClass::Warrior;
+        state.equipment = [None; SLOT_COUNT];
+        for (dex, expected_modifier) in [
+            (8, -1),
+            (9, -1),
+            (10, 0),
+            (11, 0),
+            (12, 1),
+            (13, 1),
+            (14, 2),
+            (15, 2),
+            (16, 3),
+            (17, 3),
+            (18, 4),
+            (19, 4),
+            (20, 5),
+        ] {
+            state.dexterity = dex;
+            assert_eq!(
+                state.armor_class(),
+                10 + expected_modifier,
+                "DEX {dex} should give {expected_modifier} AC"
+            );
+        }
+
+        // Light armor caps the positive modifier at +5; medium at +2; heavy at 0.
+        state.dexterity = 20;
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::LeatherArmor));
+        assert_eq!(state.armor_class(), 10 + 2 + 5);
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::ChainMail));
+        assert_eq!(state.armor_class(), 10 + 4 + 2);
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
+        assert_eq!(state.armor_class(), 10 + 6);
+
+        // A zero-base hat with a type penalty must not reduce AC below base.
+        state.dexterity = 10;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::Head.index()] = Some(Gear::new(ItemKind::LeatherCap));
+        let leather_cap_base = state.armor_class();
+        assert_eq!(leather_cap_base, 10);
+        assert_eq!(state.armor_class_vs(DamageType::Fire), leather_cap_base);
+        assert_eq!(state.armor_class_vs(DamageType::Cold), leather_cap_base + 1);
+
+        state.equipment[GearSlot::Head.index()] = Some(Gear::new(ItemKind::IronHelmet));
+        let iron_helm_base = state.armor_class();
+        assert_eq!(iron_helm_base, 11);
+        assert_eq!(state.armor_class_vs(DamageType::Bludgeoning), iron_helm_base - 1);
+        assert_eq!(state.armor_class_vs(DamageType::Slashing), iron_helm_base + 1);
     }
 
 }
