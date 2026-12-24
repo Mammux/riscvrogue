@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 22;
+const VERSION: u16 = 23;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -80,6 +80,13 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.extend_from_slice(&state.scroll_labels);
     payload.push(state.scroll_stacks.len() as u8);
     for stack in &state.scroll_stacks {
+        payload.push(stack.kind as u8);
+        push_u16(&mut payload, stack.count);
+        payload.push(stack.letter);
+    }
+    push_i32(&mut payload, state.satiety);
+    payload.push(state.food_stacks.len() as u8);
+    for stack in &state.food_stacks {
         payload.push(stack.kind as u8);
         push_u16(&mut payload, stack.count);
         payload.push(stack.letter);
@@ -318,6 +325,24 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let letter = r.u8()?;
         scroll_stacks.push(ScrollStack { kind, count, letter });
     }
+    let satiety = r.i32()?;
+    let food_len = r.u8()? as usize;
+    if food_len > MAX_CARRY {
+        return None;
+    }
+    let mut food_stacks = Vec::with_capacity(food_len);
+    for _ in 0..food_len {
+        let kind = ItemKind::from_u8(r.u8()?)?;
+        if !kind.is_food() {
+            return None;
+        }
+        let count = r.u16()?;
+        if count == 0 {
+            return None;
+        }
+        let letter = r.u8()?;
+        food_stacks.push(FoodStack { kind, count, letter });
+    }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
     let rng = GameRng::from_state(r.u64()?);
@@ -478,6 +503,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         scroll_stacks,
         scrolls_identified,
         scroll_labels,
+        food_stacks,
+        satiety,
         poisoned_turns,
         diseased,
         equipment,
@@ -738,6 +765,28 @@ mod tests {
         assert_eq!(loaded.scroll_stacks, state.scroll_stacks);
         assert_eq!(loaded.scrolls_identified, 0b01);
         assert_eq!(loaded.scroll_labels, state.scroll_labels);
+        assert_eq!(encode(&loaded), bytes);
+    }
+
+    #[test]
+    fn round_trip_preserves_food_and_hunger() {
+        let mut state = DungeonState::new_with_seed(0x55aa);
+        state.food_stacks.clear();
+        state.food_stacks.push(FoodStack {
+            kind: ItemKind::FoodRation,
+            count: 2,
+            letter: b'd',
+        });
+        state.food_stacks.push(FoodStack {
+            kind: ItemKind::FoodMeat,
+            count: 1,
+            letter: b'e',
+        });
+        state.satiety = 137;
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.food_stacks, state.food_stacks);
+        assert_eq!(loaded.satiety, 137);
         assert_eq!(encode(&loaded), bytes);
     }
 

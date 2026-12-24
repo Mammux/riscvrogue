@@ -145,14 +145,15 @@ features implemented by the game:
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
   item (or the last potion in the stack) is dropped.
-- `e`, then an item letter: equip carried gear.
+- `w` or `W`, then an item letter: equip carried gear.
 - `T`, then an equipment letter: unequip gear.
+- `e`, then a food letter: eat one food item from that stack.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
   potion.
 - `r`, then a scroll letter: read a spell scroll.
-- `d`, then an item letter: drop carried gear, one potion, or one scroll from
-  its stack. Potions and scrolls stack by type, each with its own sticky
-  inventory letter.
+- `d`, then an item letter: drop carried gear, one potion, one scroll, or one
+  food item from its stack. Potions, scrolls, and food stack by type, each with
+  its own sticky inventory letter.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
@@ -405,6 +406,32 @@ identifies that spell for the rest of the run.
 
 Reading a scroll consumes it and takes a turn. Unidentified labels stay
 gibberish until that specific spell has been read at least once.
+
+## Food and hunger
+
+Several foods are found on dungeon floors: food rations, loaves of bread,
+wheels of cheese, red apples, and strips of jerky. Goblinoids sometimes drop
+prepared meals when killed, while edible creatures such as rats, bats, snakes,
+wolves, giant spiders, griffins, manticores, taniwha, and bunyips leave raw
+meat. Food stacks by type with sticky inventory letters and weighs 1 per item.
+
+The player starts **well-fed** with 600 satiety. Every turn consumes 2 satiety:
+
+| Satiety | Stage |
+| --- | --- |
+| 401–600 | Well Fed |
+| 251–400 | Normal |
+| 101–250 | Hungry |
+| 1–100 | Very Hungry |
+| 0 or less | Starving |
+
+Hungry, Very Hungry, and Starving appear in the bottom status line alongside
+poison, disease, and overweight. Once starving, the player takes 1 damage every
+2 turns until eating enough food; starvation can kill the character.
+
+Eating (`e` then the food letter) consumes one portion and restores satiety:
+food ration 400, wheel of cheese 300, loaf of bread 250, strip of jerky 200,
+raw meat 200, red apple 120 (capped at the 600 maximum).
 
 ## Unique items
 

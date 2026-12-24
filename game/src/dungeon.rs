@@ -342,6 +342,21 @@ impl MonsterKind {
             _ => 10,
         }
     }
+
+    pub(crate) fn edible_meat(self) -> Option<ItemKind> {
+        match self {
+            MonsterKind::Rat
+            | MonsterKind::Bat
+            | MonsterKind::Snake
+            | MonsterKind::Wolf
+            | MonsterKind::GiantSpider
+            | MonsterKind::Griffin
+            | MonsterKind::Manticore
+            | MonsterKind::Taniwha
+            | MonsterKind::Bunyip => Some(ItemKind::FoodMeat),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -414,6 +429,12 @@ pub enum ItemKind {
     Lantern = 64,
     ScrollEnchantArmor = 65,
     ScrollDestroyArmor = 66,
+    FoodRation = 67,
+    FoodBread = 68,
+    FoodCheese = 69,
+    FoodApple = 70,
+    FoodJerky = 71,
+    FoodMeat = 72,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -498,7 +519,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 67] = [
+const ITEM_KINDS: [ItemKind; 73] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -566,6 +587,12 @@ const ITEM_KINDS: [ItemKind; 67] = [
     ItemKind::Lantern,
     ItemKind::ScrollEnchantArmor,
     ItemKind::ScrollDestroyArmor,
+    ItemKind::FoodRation,
+    ItemKind::FoodBread,
+    ItemKind::FoodCheese,
+    ItemKind::FoodApple,
+    ItemKind::FoodJerky,
+    ItemKind::FoodMeat,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -718,11 +745,19 @@ impl ItemKind {
             | ItemKind::BootsOfSwiftness => b']',
             ItemKind::Lantern => b'(',
             ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor => b'?',
+            ItemKind::FoodRation
+            | ItemKind::FoodBread
+            | ItemKind::FoodCheese
+            | ItemKind::FoodApple
+            | ItemKind::FoodJerky
+            | ItemKind::FoodMeat => b'%',
         }
     }
 
     pub(crate) fn color(self) -> u8 {
-        if matches!(self, ItemKind::Lantern) {
+        if self.is_food() {
+            33
+        } else if matches!(self, ItemKind::Lantern) {
             93
         } else if self.is_magic() {
             95
@@ -811,6 +846,48 @@ impl ItemKind {
             ItemKind::Robes => "robes",
             ItemKind::Lantern => "lantern",
             ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor => "unidentified scroll",
+            ItemKind::FoodRation => "food ration",
+            ItemKind::FoodBread => "loaf of bread",
+            ItemKind::FoodCheese => "wheel of cheese",
+            ItemKind::FoodApple => "red apple",
+            ItemKind::FoodJerky => "strip of jerky",
+            ItemKind::FoodMeat => "raw meat",
+        }
+    }
+
+    pub(crate) fn is_food(self) -> bool {
+        matches!(
+            self,
+            ItemKind::FoodRation
+                | ItemKind::FoodBread
+                | ItemKind::FoodCheese
+                | ItemKind::FoodApple
+                | ItemKind::FoodJerky
+                | ItemKind::FoodMeat
+        )
+    }
+
+    pub(crate) fn food_nutrition(self) -> i32 {
+        match self {
+            ItemKind::FoodRation => 400,
+            ItemKind::FoodBread => 250,
+            ItemKind::FoodCheese => 300,
+            ItemKind::FoodApple => 120,
+            ItemKind::FoodJerky => 200,
+            ItemKind::FoodMeat => 200,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn food_plural_name(self) -> &'static str {
+        match self {
+            ItemKind::FoodRation => "food rations",
+            ItemKind::FoodBread => "loaves of bread",
+            ItemKind::FoodCheese => "wheels of cheese",
+            ItemKind::FoodApple => "red apples",
+            ItemKind::FoodJerky => "strips of jerky",
+            ItemKind::FoodMeat => "portions of raw meat",
+            _ => self.name(),
         }
     }
 
@@ -864,6 +941,7 @@ impl ItemKind {
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
             | ItemKind::EarringOfLight => "an",
+            ItemKind::FoodMeat => "some",
             _ => "a",
         }
     }
@@ -926,7 +1004,13 @@ impl ItemKind {
             | ItemKind::CurePoisonPotion
             | ItemKind::CureDiseasePotion
             | ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollDestroyArmor => 1,
+            | ItemKind::ScrollDestroyArmor
+            | ItemKind::FoodRation
+            | ItemKind::FoodBread
+            | ItemKind::FoodCheese
+            | ItemKind::FoodApple
+            | ItemKind::FoodJerky
+            | ItemKind::FoodMeat => 1,
             ItemKind::Gold => 1,
             ItemKind::RustyDagger => 1,
             ItemKind::Rapier | ItemKind::ShortSword | ItemKind::GoblinSword => 2,
@@ -1045,7 +1129,14 @@ impl ItemKind {
             | ItemKind::Claymore => 6,
             ItemKind::HolyBlade | ItemKind::UnholyBlade => 7,
             ItemKind::RunedSword | ItemKind::RunicArmor | ItemKind::NecroticScythe => 8,
-            ItemKind::Potion | ItemKind::Gold => 1,
+            ItemKind::Potion
+            | ItemKind::Gold
+            | ItemKind::FoodRation
+            | ItemKind::FoodBread
+            | ItemKind::FoodCheese
+            | ItemKind::FoodApple
+            | ItemKind::FoodJerky
+            | ItemKind::FoodMeat => 1,
             ItemKind::CurePoisonPotion | ItemKind::ScrollEnchantArmor => 2,
             ItemKind::CureDiseasePotion | ItemKind::ScrollDestroyArmor => 3,
         }
@@ -1119,7 +1210,13 @@ impl ItemKind {
             | ItemKind::CureDiseasePotion
             | ItemKind::Gold
             | ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollDestroyArmor => &NO_SLOTS,
+            | ItemKind::ScrollDestroyArmor
+            | ItemKind::FoodRation
+            | ItemKind::FoodBread
+            | ItemKind::FoodCheese
+            | ItemKind::FoodApple
+            | ItemKind::FoodJerky
+            | ItemKind::FoodMeat => &NO_SLOTS,
         }
     }
 
@@ -1851,6 +1948,11 @@ const MIN_ROOM_W: i32 = 4;
 const MIN_ROOM_H: i32 = 3;
 const FLAME_LIGHT_RADIUS: i32 = 2;
 const CAMPFIRE_LIGHT_RADIUS: i32 = 3;
+const MAX_SATIETY: i32 = 600;
+const HUNGER_PER_TURN: i32 = 2;
+const HUNGER_WELL_FED_ABOVE: i32 = 400;
+const HUNGER_HUNGRY_AT: i32 = 250;
+const HUNGER_VERY_HUNGRY_AT: i32 = 100;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -1942,11 +2044,37 @@ impl ScrollStack {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FoodStack {
+    pub(crate) kind: ItemKind,
+    pub(crate) count: u16,
+    pub(crate) letter: u8,
+}
+
+impl FoodStack {
+    pub(crate) fn name(self) -> alloc::string::String {
+        if self.count == 1 {
+            alloc::string::String::from(self.kind.name())
+        } else {
+            alloc::format!("{} {}", self.count, self.kind.food_plural_name())
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EncounteredMonster {
     Kind(MonsterKind),
     Named(u8),
     Legend(u16),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HungerStage {
+    WellFed,
+    Normal,
+    Hungry,
+    VeryHungry,
+    Starving,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1956,6 +2084,7 @@ pub(crate) enum ItemPrompt {
     Drop,
     Quaff,
     ReadScroll,
+    Eat,
     Examine,
     Pickup,
     Monster,
@@ -1996,6 +2125,8 @@ pub struct DungeonState {
     pub(crate) scroll_stacks: Vec<ScrollStack>,
     pub(crate) scrolls_identified: u8,
     pub(crate) scroll_labels: [u8; 2],
+    pub(crate) food_stacks: Vec<FoodStack>,
+    pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
@@ -2076,6 +2207,8 @@ impl DungeonState {
             scroll_stacks: Vec::new(),
             scrolls_identified: 0,
             scroll_labels,
+            food_stacks: Vec::new(),
+            satiety: MAX_SATIETY,
             poisoned_turns: 0,
             diseased: false,
             equipment,
@@ -2586,6 +2719,35 @@ impl DungeonState {
             self.record_debug(alloc::format!("Player picked up {}.", label));
             return true;
         }
+        if item.kind.is_food() {
+            if let Some(stack) = self
+                .food_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind)
+            {
+                stack.count = stack.count.saturating_add(1);
+            } else {
+                if self.carried_len() >= MAX_CARRY {
+                    self.items.push(item);
+                    self.set_message("Your pack is full.");
+                    return false;
+                }
+                let Some(letter) = self.allocate_letter() else {
+                    self.items.push(item);
+                    self.set_message("No free inventory letter.");
+                    return false;
+                };
+                self.food_stacks.push(FoodStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                });
+            }
+            let label = alloc::format!("{} {}", item.kind.article(), item.kind.name());
+            self.set_message(&alloc::format!("You pick up {}.", label));
+            self.record_debug(alloc::format!("Player picked up {}.", label));
+            return true;
+        }
         if self.carried_len() >= MAX_CARRY {
             self.items.push(item);
             self.set_message("Your pack is full.");
@@ -2787,7 +2949,10 @@ impl DungeonState {
     }
 
     fn carried_len(&self) -> usize {
-        self.inventory.len() + self.potion_stacks.len() + self.scroll_stacks.len()
+        self.inventory.len()
+            + self.potion_stacks.len()
+            + self.scroll_stacks.len()
+            + self.food_stacks.len()
     }
 
     fn drop_inventory_index(&mut self, index: usize) -> bool {
@@ -2867,6 +3032,34 @@ impl DungeonState {
         true
     }
 
+    fn drop_one_food(&mut self, letter: u8) -> bool {
+        let Some(index) = self
+            .food_stacks
+            .iter()
+            .position(|stack| stack.letter == letter)
+        else {
+            return false;
+        };
+        let kind = self.food_stacks[index].kind;
+        self.food_stacks[index].count -= 1;
+        if self.food_stacks[index].count == 0 {
+            self.food_stacks.remove(index);
+        }
+        self.items.push(Item {
+            x: self.px,
+            y: self.py,
+            kind,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+        });
+        let label = alloc::format!("{} {}", kind.article(), kind.name());
+        self.set_message(&alloc::format!("You drop {}.", label));
+        self.record_debug(alloc::format!("Player dropped {}.", label));
+        true
+    }
+
     fn occupied_slots(&self) -> Vec<usize> {
         let mut occupied = Vec::new();
         for slot in ALL_SLOTS {
@@ -2880,6 +3073,7 @@ impl DungeonState {
     fn letter_in_use(&self, letter: u8) -> bool {
         self.potion_stacks.iter().any(|stack| stack.letter == letter)
             || self.scroll_stacks.iter().any(|stack| stack.letter == letter)
+            || self.food_stacks.iter().any(|stack| stack.letter == letter)
             || self.inventory.iter().any(|gear| gear.letter == letter)
             || self
                 .equipment
@@ -2894,6 +3088,10 @@ impl DungeonState {
 
     fn scroll_stack_for_letter(&self, letter: u8) -> Option<usize> {
         self.scroll_stacks.iter().position(|stack| stack.letter == letter)
+    }
+
+    fn food_stack_for_letter(&self, letter: u8) -> Option<usize> {
+        self.food_stacks.iter().position(|stack| stack.letter == letter)
     }
 
     fn total_potions(&self) -> u16 {
@@ -3023,6 +3221,8 @@ impl DungeonState {
                     self.drop_one_potion(letter)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
                     self.drop_one_scroll(letter)
+                } else if self.food_stack_for_letter(letter).is_some() {
+                    self.drop_one_food(letter)
                 } else if let Some(index) = self.carried_index_for_letter(letter) {
                     self.drop_inventory_index(index)
                 } else {
@@ -3041,6 +3241,11 @@ impl DungeonState {
             }
             ItemPrompt::ReadScroll => {
                 if self.read_scroll(letter) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::Eat => {
+                if self.eat_food(letter) {
                     self.end_turn();
                 }
             }
@@ -3154,6 +3359,17 @@ impl DungeonState {
                 return Some(alloc::format!("{} The {} {}.", def.description, def.name, effect));
             }
             return Some(alloc::format!("{}: each {}.", stack.name(), effect));
+        }
+        if let Some(stack) = self
+            .food_stacks
+            .iter()
+            .find(|stack| stack.letter == letter)
+        {
+            return Some(alloc::format!(
+                "{}: eating one restores {} satiety.",
+                stack.name(),
+                stack.kind.food_nutrition()
+            ));
         }
         let gear = self
             .inventory
@@ -3414,6 +3630,29 @@ impl DungeonState {
             text.push('.');
         }
         Some(alloc::string::String::from(text.trim()))
+    }
+
+    fn eat_food(&mut self, letter: u8) -> bool {
+        let Some(index) = self.food_stack_for_letter(letter) else {
+            self.set_message("No food with that letter.");
+            return false;
+        };
+        let kind = self.food_stacks[index].kind;
+        self.food_stacks[index].count -= 1;
+        if self.food_stacks[index].count == 0 {
+            self.food_stacks.remove(index);
+        }
+        let before = self.satiety;
+        self.satiety = (self.satiety + kind.food_nutrition()).min(MAX_SATIETY);
+        self.set_message(&alloc::format!("You eat the {}.", kind.name()));
+        self.record_debug(alloc::format!(
+            "Player ate {} (satiety {} -> {}/{}).",
+            kind.name(),
+            before,
+            self.satiety,
+            MAX_SATIETY
+        ));
+        true
     }
 
     fn read_scroll(&mut self, letter: u8) -> bool {
@@ -4022,9 +4261,33 @@ impl DungeonState {
         alloc::format!("{}{}", hp, rest)
     }
 
+    pub(crate) fn hunger_stage(&self) -> HungerStage {
+        if self.satiety > HUNGER_WELL_FED_ABOVE {
+            HungerStage::WellFed
+        } else if self.satiety > HUNGER_HUNGRY_AT {
+            HungerStage::Normal
+        } else if self.satiety > HUNGER_VERY_HUNGRY_AT {
+            HungerStage::Hungry
+        } else if self.satiety > 0 {
+            HungerStage::VeryHungry
+        } else {
+            HungerStage::Starving
+        }
+    }
+
+    fn hunger_status_text(&self) -> Option<&'static str> {
+        match self.hunger_stage() {
+            HungerStage::Hungry => Some("Hungry"),
+            HungerStage::VeryHungry => Some("Very Hungry"),
+            HungerStage::Starving => Some("Starving"),
+            HungerStage::WellFed | HungerStage::Normal => None,
+        }
+    }
+
     fn condition_status(&self) -> Option<alloc::string::String> {
         let overweight = self.is_overweight();
-        if self.poisoned_turns == 0 && !self.diseased && !overweight {
+        let hunger = self.hunger_status_text();
+        if self.poisoned_turns == 0 && !self.diseased && !overweight && hunger.is_none() {
             return None;
         }
         let mut text = alloc::string::String::from(" Status:");
@@ -4052,6 +4315,14 @@ impl DungeonState {
                 text.push(',');
             }
             text.push_str(" Diseased");
+            any = true;
+        }
+        if let Some(hunger) = hunger {
+            if any {
+                text.push(',');
+            }
+            text.push(' ');
+            text.push_str(hunger);
         }
         Some(text)
     }
@@ -4151,8 +4422,9 @@ impl DungeonState {
                 "Run: Shift+arrows",
                 "Get: ,    Look: : or /",
                 "Inventory: i",
-                "Equip: e then letter",
+                "Equip: w then letter",
                 "Unequip: T then letter",
+                "Eat: e then letter",
                 "Drop: d then letter",
                 "Quaff: q   Read: r   Wait: .",
                 "Stairs: > or #down Enter",
@@ -4228,6 +4500,7 @@ impl DungeonState {
             if self.inventory.is_empty()
                 && self.potion_stacks.is_empty()
                 && self.scroll_stacks.is_empty()
+                && self.food_stacks.is_empty()
             {
                 line(ctx, row, 90, "  (none)");
                 row += 1;
@@ -4253,6 +4526,16 @@ impl DungeonState {
                         letter as char,
                         self.scroll_stack_name(*stack)
                     );
+                    ctx.goto(row, COL);
+                    ctx.print(&text);
+                    row += 1;
+                }
+                if let Some(stack) = self
+                    .food_stacks
+                    .iter()
+                    .find(|stack| stack.letter == letter)
+                {
+                    let text = alloc::format!("{} - {}", letter as char, stack.name());
                     ctx.goto(row, COL);
                     ctx.print(&text);
                     row += 1;
@@ -4298,6 +4581,7 @@ impl DungeonState {
                         ItemPrompt::Drop => "Drop which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
+                        ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
                         ItemPrompt::Monster => "Which monster? [a-r] < >",
@@ -5058,6 +5342,9 @@ impl DungeonState {
         for stack in &self.scroll_stacks {
             weight += stack.kind.weight() * stack.count as i32;
         }
+        for stack in &self.food_stacks {
+            weight += stack.kind.weight() * stack.count as i32;
+        }
         let gold_weight = (self.money / 100) + u32::from(self.money % 100 != 0);
         weight + gold_weight as i32
     }
@@ -5469,6 +5756,43 @@ impl DungeonState {
                         ));
                     }
                 }
+                if kind.is_goblinoid() && self.rng.next_u32() % 100 < 45 {
+                    let food = random_meal_kind(&mut self.rng);
+                    let label = alloc::format!("{} {}", food.article(), food.name());
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: food,
+                        amount: 0,
+                        bonus: 0,
+                        unique: 0,
+                        myth_id: 0,
+                    });
+                    self.set_message(&alloc::format!("It drops {}.", label));
+                    self.record_debug(alloc::format!(
+                        "{} dropped {}.",
+                        capitalize(monster_name),
+                        label
+                    ));
+                }
+                if let Some(food) = kind.edible_meat() {
+                    let label = alloc::format!("{} {}", food.article(), food.name());
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: food,
+                        amount: 0,
+                        bonus: 0,
+                        unique: 0,
+                        myth_id: 0,
+                    });
+                    self.set_message(&alloc::format!("It drops {}.", label));
+                    self.record_debug(alloc::format!(
+                        "{} dropped {}.",
+                        capitalize(monster_name),
+                        label
+                    ));
+                }
                 let scroll_chance = (1 + self.depth / 3).min(4);
                 if self.rng.next_u32() % 100 < scroll_chance {
                     let kind = if self.rng.next_u32() % 100 < 80 {
@@ -5763,6 +6087,34 @@ impl DungeonState {
         }
     }
 
+    fn tick_hunger(&mut self) {
+        let before = self.hunger_stage();
+        self.satiety = self.satiety.saturating_sub(HUNGER_PER_TURN);
+        let after = self.hunger_stage();
+        if after != before {
+            match after {
+                HungerStage::Hungry => self.set_message("You are getting hungry."),
+                HungerStage::VeryHungry => self.set_message("You are very hungry!"),
+                HungerStage::Starving => self.set_message("You are starving!"),
+                HungerStage::WellFed | HungerStage::Normal => {}
+            }
+        }
+        if self.satiety <= 0 && self.turn % 2 == 0 {
+            self.apply_damage(1);
+            self.record_debug(alloc::format!(
+                "Starvation dealt 1 damage. Player has {}/{} hit points; satiety {}.",
+                self.hit_points,
+                self.max_hp(),
+                self.satiety
+            ));
+            if self.is_dead() {
+                self.set_message("You starve to death.");
+            } else {
+                self.set_message("Hunger gnaws at you.");
+            }
+        }
+    }
+
     fn end_turn(&mut self) {
         self.turn += 1;
         let threshold = self.effective_speed() as u16;
@@ -5830,6 +6182,9 @@ impl DungeonState {
             }
         }
         let _ = poison_ticked;
+        if !self.is_dead() {
+            self.tick_hunger();
+        }
         if !self.is_dead() && self.hit_points > 0 && self.hit_points < self.max_hp() {
             let period = self.regeneration_period();
             if self.turn % period as u64 == 0 {
@@ -6045,6 +6400,11 @@ impl GameState for DungeonState {
                         self.start_look_mode();
                     }
                     GameKey::Char(b'e') => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Eat);
+                        self.replace_message("Eat which food? [a-z]");
+                    }
+                    GameKey::Char(b'w') | GameKey::Char(b'W') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Equip);
                         self.replace_message("Equip which carried item? [a-z]");
@@ -7413,6 +7773,25 @@ fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 2] {
     [first as u8, second as u8]
 }
 
+fn random_food_kind<R: RngCore>(rng: &mut R) -> ItemKind {
+    match rng.next_u32() % 5 {
+        0 => ItemKind::FoodRation,
+        1 => ItemKind::FoodBread,
+        2 => ItemKind::FoodCheese,
+        3 => ItemKind::FoodApple,
+        _ => ItemKind::FoodJerky,
+    }
+}
+
+fn random_meal_kind<R: RngCore>(rng: &mut R) -> ItemKind {
+    match rng.next_u32() % 4 {
+        0 => ItemKind::FoodRation,
+        1 => ItemKind::FoodBread,
+        2 => ItemKind::FoodCheese,
+        _ => ItemKind::FoodJerky,
+    }
+}
+
 fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
     if roll < 8 {
         Some(ItemKind::ScrollEnchantArmor)
@@ -7443,6 +7822,10 @@ fn spawn_items<R: RngCore>(
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
             place_item(tiles, &mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0);
+        }
+        if rng.next_u32() % 100 < 25 {
+            let food = random_food_kind(rng);
+            place_item(tiles, &mut items, room, rng, food, 0, 0, 0, 0);
         }
         if rng.next_u32() % 100 < 45 {
             let gear = random_magic_gear(depth, rng);
@@ -11912,6 +12295,199 @@ mod tests {
             seen.iter().any(|labels| *labels != seen[0]),
             "scroll aliases should vary between games"
         );
+    }
+
+    #[test]
+    fn food_stacks_eat_and_e_opens_eating_prompt() {
+        let mut state = DungeonState::new_with_seed(230);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        for _ in 0..2 {
+            state.items.push(Item {
+                x: state.px,
+                y: state.py,
+                kind: ItemKind::FoodApple,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+            });
+            assert!(state.pick_item_at_player());
+        }
+        assert_eq!(state.food_stacks.len(), 1);
+        assert_eq!(state.food_stacks[0].kind, ItemKind::FoodApple);
+        assert_eq!(state.food_stacks[0].count, 2);
+        assert_eq!(state.food_stacks[0].name(), "2 red apples");
+        assert_eq!(state.carried_weight(), 2);
+        let letter = state.food_stacks[0].letter;
+        let examined = state.examine_item(letter).unwrap();
+        assert!(examined.contains("120 satiety"), "{examined}");
+
+        state.satiety = 150;
+        assert_eq!(state.hunger_stage(), HungerStage::Hungry);
+        assert!(state.eat_food(letter));
+        assert_eq!(state.satiety, 270);
+        assert_eq!(state.food_stacks[0].count, 1);
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("red apple"), "{text}");
+        assert!(state.eat_food(letter));
+        assert_eq!(state.satiety, 390);
+        assert!(state.food_stacks.is_empty());
+
+        let mut prompt_state = DungeonState::new_with_seed(231);
+        prompt_state.select_class(CharacterClass::Warrior);
+        tick_keys(&mut prompt_state, b"e");
+        assert!(prompt_state.options.inventory_open);
+        assert!(matches!(prompt_state.item_prompt, Some(ItemPrompt::Eat)));
+        let (lines, _) = prompt_state.wrapped_message_page();
+        assert!(lines.iter().any(|line| line.text.contains("Eat which food")));
+        prompt_state.item_prompt = None;
+        tick_keys(&mut prompt_state, b"w");
+        assert!(matches!(prompt_state.item_prompt, Some(ItemPrompt::Equip)));
+    }
+
+    #[test]
+    fn hunger_progresses_status_and_starvation_kills() {
+        let mut state = DungeonState::new_with_seed(232);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT]
+        ;
+        assert_eq!(state.satiety, MAX_SATIETY);
+        assert_eq!(state.hunger_stage(), HungerStage::WellFed);
+        assert_eq!(state.condition_status(), None);
+
+        state.satiety = HUNGER_HUNGRY_AT;
+        assert_eq!(state.hunger_stage(), HungerStage::Hungry);
+        assert_eq!(state.condition_status().unwrap(), " Status: Hungry");
+
+        state.satiety = HUNGER_VERY_HUNGRY_AT;
+        state.poisoned_turns = 1;
+        state.diseased = true;
+        assert_eq!(state.hunger_stage(), HungerStage::VeryHungry);
+        assert_eq!(
+            state.condition_status().unwrap(),
+            " Status: Poisoned (1 turn), Diseased, Very Hungry"
+        );
+
+        state.poisoned_turns = 0;
+        state.diseased = false;
+        state.satiety = 0;
+        state.hit_points = 1;
+        assert_eq!(state.hunger_stage(), HungerStage::Starving);
+        state.end_turn();
+        assert!(!state.is_dead());
+        state.end_turn();
+        assert!(state.is_dead());
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("starve to death"), "{text}");
+    }
+
+    #[test]
+    fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
+        let mut food_kinds = alloc::collections::BTreeSet::new();
+        for seed in 0..300u64 {
+            let (tiles, rooms, _, _, _) = generate_level(seed, 4);
+            let mut rng = GameRng::new(seed ^ 0x1a2b);
+            let mut unique = 0u16;
+            let mut myth = alloc::vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
+            let items = spawn_items(
+                &tiles,
+                &rooms,
+                4,
+                &mut rng,
+                &mut unique,
+                &mut myth,
+            );
+            for item in items {
+                if item.kind.is_food() {
+                    food_kinds.insert(item.kind as u8);
+                }
+            }
+        }
+        assert!(
+            food_kinds.len() >= 3,
+            "expected various foods on dungeon floors, got {} kinds",
+            food_kinds.len()
+        );
+
+        assert_eq!(
+            MonsterKind::Rat.edible_meat(),
+            Some(ItemKind::FoodMeat)
+        );
+        assert_eq!(MonsterKind::Goblin.edible_meat(), None);
+
+        // Killing an edible animal leaves raw meat.
+        let mut state = DungeonState::new_with_seed(233);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.items.clear();
+        state.monsters.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::with_bonus(ItemKind::SteelLongsword, 5));
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 1,
+            max_hp: 1,
+            attack: 0,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Rat,
+        });
+        state.rng = rng_with_first_d20(20);
+        state.attack_monster(0);
+        assert!(state.monsters[0].hp <= 0);
+        assert!(state.items.iter().any(|item| item.kind == ItemKind::FoodMeat));
+
+        // Goblinoids sometimes drop a prepared meal when killed.
+        let mut meal_dropped = false;
+        for seed in 0..300u64 {
+            let mut state = DungeonState::new_with_seed(seed);
+            state.select_class(CharacterClass::Warrior);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.items.clear();
+            state.monsters.clear();
+            state.equipment = [None; SLOT_COUNT];
+            state.equipment[GearSlot::RightHand.index()] =
+                Some(Gear::with_bonus(ItemKind::SteelLongsword, 5));
+            state.monsters.push(Monster {
+                x: 11,
+                y: 10,
+                hp: 1,
+                max_hp: 1,
+                attack: 0,
+                energy: 0,
+                name_id: 0,
+                legend_id: 0,
+                kind: MonsterKind::Goblin,
+            });
+            state.rng = GameRng::new(seed ^ 0xbeef);
+            state.attack_monster(0);
+            if state.monsters[0].hp <= 0
+                && state.items.iter().any(|item| item.kind.is_food())
+            {
+                meal_dropped = true;
+                break;
+            }
+        }
+        assert!(meal_dropped, "goblins should sometimes drop a meal");
     }
 
 }
