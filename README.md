@@ -181,11 +181,12 @@ features implemented by the game:
   the current message display. Starting an extended command with `#` closes
   any open inventory, options, or help overlay first.
 
-Status messages appear at the top of the screen. Long messages are word-wrapped
-to 78 columns, and short consecutive messages share a line when they fit. If
-a turn produces more than three display lines, the rest wait behind `--more--`
-and any key pages through them without breaking words. Once a long message
-has been paged through, later silent moves do not restart it from the top. Monster hit
+Status messages appear at the top of the screen. Consecutive messages flow
+together word-by-word and wrap at 78 columns without forcing a new line at each
+message boundary. If a turn produces more than three display lines, the rest
+wait behind `--more--` and any key pages through them without breaking words.
+Once a long message has been paged through, later silent moves do not restart
+it from the top. Monster hit
 messages use creature verbs such as `The rat bites you.`
 
 ## Doors

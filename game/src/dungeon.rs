@@ -1755,9 +1755,6 @@ const MESSAGE_WIDTH: usize = 78;
 
 struct DisplayLine {
     text: alloc::string::String,
-    message_index: usize,
-    line_index: usize,
-    total_lines: usize,
 }
 const MONSTER_PAGE_SIZE: usize = 18;
 const MESSAGE_HISTORY: usize = 64;
@@ -1981,40 +1978,52 @@ impl DungeonState {
         }
     }
 
-    fn wrapped_message_page(&self) -> (Vec<DisplayLine>, bool) {
-        let mut lines: Vec<DisplayLine> = Vec::new();
-        let mut message_index = self.message_shown.min(self.messages.len());
-        while message_index < self.messages.len() {
-            let text = core::str::from_utf8(&self.messages[message_index]).unwrap_or("");
-            let wrapped = wrap_message_text(text, MESSAGE_WIDTH);
-            let total = wrapped.len();
-            for (line_index, line) in wrapped.into_iter().enumerate() {
-                if message_index == self.message_shown && line_index < self.message_line_offset {
+    fn flowed_message_lines(&self) -> Vec<alloc::string::String> {
+        let mut lines: Vec<alloc::string::String> = Vec::new();
+        let mut current = alloc::string::String::new();
+        let start = self.message_shown.min(self.messages.len());
+        for bytes in &self.messages[start..] {
+            let text = core::str::from_utf8(bytes).unwrap_or("");
+            for word in text.split_whitespace() {
+                if word.len() > MESSAGE_WIDTH {
+                    if !current.is_empty() {
+                        lines.push(core::mem::take(&mut current));
+                    }
+                    let mut chunk = alloc::string::String::new();
+                    for ch in word.chars() {
+                        if chunk.len() + ch.len_utf8() > MESSAGE_WIDTH {
+                            lines.push(core::mem::take(&mut chunk));
+                        }
+                        chunk.push(ch);
+                    }
+                    if !chunk.is_empty() {
+                        lines.push(chunk);
+                    }
                     continue;
                 }
-                if line_index == 0 {
-                    if let Some(last) = lines.last_mut() {
-                        if last.line_index + 1 == last.total_lines
-                            && last.text.len() + 1 + line.len() <= MESSAGE_WIDTH
-                        {
-                            last.text.push(' ');
-                            last.text.push_str(&line);
-                            last.message_index = message_index;
-                            last.line_index = line_index;
-                            last.total_lines = total;
-                            continue;
-                        }
-                    }
+                if !current.is_empty() && current.len() + 1 + word.len() > MESSAGE_WIDTH {
+                    lines.push(core::mem::take(&mut current));
                 }
-                lines.push(DisplayLine {
-                    text: line,
-                    message_index,
-                    line_index,
-                    total_lines: total,
-                });
+                if !current.is_empty() {
+                    current.push(' ');
+                }
+                current.push_str(word);
             }
-            message_index += 1;
         }
+        if !current.is_empty() {
+            lines.push(current);
+        }
+        lines
+    }
+
+    fn wrapped_message_page(&self) -> (Vec<DisplayLine>, bool) {
+        let all_lines = self.flowed_message_lines();
+        let offset = self.message_line_offset.min(all_lines.len());
+        let lines: Vec<DisplayLine> = all_lines
+            .into_iter()
+            .skip(offset)
+            .map(|text| DisplayLine { text })
+            .collect();
         let more = lines.len() > MESSAGE_LINES;
         (lines, more)
     }
@@ -2030,14 +2039,7 @@ impl DungeonState {
             self.message_line_offset = 0;
             return;
         }
-        let last = &lines[MESSAGE_LINES - 1];
-        if last.line_index + 1 < last.total_lines {
-            self.message_shown = last.message_index;
-            self.message_line_offset = last.line_index + 1;
-        } else {
-            self.message_shown = last.message_index + 1;
-            self.message_line_offset = 0;
-        }
+        self.message_line_offset = self.message_line_offset.saturating_add(MESSAGE_LINES);
     }
 
     fn note_visible_monsters(&mut self, visibility: &[bool]) {
@@ -7761,12 +7763,17 @@ mod tests {
             state.set_message(&msg);
         }
         assert!(state.has_more_messages());
-        assert_eq!(state.messages.len() - state.message_shown, 5);
+        let (first_page, more) = state.wrapped_message_page();
+        assert!(more);
+        assert_eq!(first_page.len(), 4);
         state.acknowledge_messages();
-        assert_eq!(state.messages.len() - state.message_shown, 2);
         assert!(!state.has_more_messages());
+        let (last_page, more) = state.wrapped_message_page();
+        assert!(!more);
+        assert!(!last_page.is_empty());
         state.begin_action();
         assert_eq!(state.message_shown, state.messages.len());
+        assert_eq!(state.message_line_offset, 0);
     }
 
     #[test]
@@ -10837,6 +10844,40 @@ mod tests {
             state.monsters[1].y == 9 || state.monsters[1].y == 11,
             "rear goblin should step diagonally around its ally, got {:?}",
             (state.monsters[1].x, state.monsters[1].y)
+        );
+    }
+
+    #[test]
+    fn messages_flow_across_sentence_boundaries_without_hard_breaks() {
+        let mut state = DungeonState::new_with_seed(211);
+        state.messages.clear();
+        state.message_shown = 0;
+        state.message_line_offset = 0;
+        state.set_message("You miss the skeleton with your Emberbrand.");
+        state.set_message("Your offhand radiant mace smashes the skeleton. It is vulnerable to radiant damage!");
+        state.set_message("The skeleton claws you.");
+        let (lines, more) = state.wrapped_message_page();
+        assert!(!more);
+        assert!(lines.len() >= 2);
+        for line in &lines {
+            assert!(line.text.len() <= MESSAGE_WIDTH, "line too long: {}", line.text);
+        }
+        assert!(
+            lines[0].text.contains("Your offhand"),
+            "next sentence should continue on the first line: {}",
+            lines[0].text
+        );
+        assert!(!lines[0].text.ends_with("Emberbrand."));
+        let mut combined = alloc::string::String::new();
+        for line in &lines {
+            if !combined.is_empty() {
+                combined.push(' ');
+            }
+            combined.push_str(&line.text);
+        }
+        assert_eq!(
+            combined,
+            "You miss the skeleton with your Emberbrand. Your offhand radiant mace smashes the skeleton. It is vulnerable to radiant damage! The skeleton claws you."
         );
     }
 
