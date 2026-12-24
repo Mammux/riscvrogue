@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 23;
+const VERSION: u16 = 24;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -90,6 +90,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(stack.kind as u8);
         push_u16(&mut payload, stack.count);
         payload.push(stack.letter);
+        push_u16(&mut payload, stack.myth_id);
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
@@ -333,15 +334,26 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let mut food_stacks = Vec::with_capacity(food_len);
     for _ in 0..food_len {
         let kind = ItemKind::from_u8(r.u8()?)?;
-        if !kind.is_food() {
-            return None;
-        }
         let count = r.u16()?;
         if count == 0 {
             return None;
         }
         let letter = r.u8()?;
-        food_stacks.push(FoodStack { kind, count, letter });
+        let myth_id = r.u16()?;
+        if myth_id as usize > MYTH_ITEMS.len() {
+            return None;
+        }
+        if myth_id == 0 {
+            if !kind.is_food() {
+                return None;
+            }
+        } else {
+            let def = MYTH_ITEMS.get(myth_id as usize - 1)?;
+            if !def.food || !kind.is_potion() {
+                return None;
+            }
+        }
+        food_stacks.push(FoodStack { kind, count, letter, myth_id });
     }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
@@ -776,11 +788,24 @@ mod tests {
             kind: ItemKind::FoodRation,
             count: 2,
             letter: b'd',
+            myth_id: 0,
         });
         state.food_stacks.push(FoodStack {
             kind: ItemKind::FoodMeat,
             count: 1,
             letter: b'e',
+            myth_id: 0,
+        });
+        let golden_id = MYTH_ITEMS
+            .iter()
+            .position(|def| def.name == "Golden apple")
+            .unwrap() as u16
+            + 1;
+        state.food_stacks.push(FoodStack {
+            kind: MYTH_ITEMS[golden_id as usize - 1].base,
+            count: 1,
+            letter: b'f',
+            myth_id: golden_id,
         });
         state.satiety = 137;
         let bytes = encode(&state);

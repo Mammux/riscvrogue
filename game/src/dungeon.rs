@@ -1931,6 +1931,18 @@ impl Item {
         myth_def(self.myth_id)
     }
 
+    fn is_myth_food(&self) -> bool {
+        self.myth_def().map(|def| def.food).unwrap_or(false)
+    }
+
+    fn glyph(&self) -> u8 {
+        if self.is_myth_food() {
+            b'%'
+        } else {
+            self.kind.glyph()
+        }
+    }
+
     fn gear(&self) -> Option<Gear> {
         if self.kind.is_gear() {
             let mut gear = Gear::with_bonus(self.kind, self.bonus);
@@ -1953,6 +1965,7 @@ const HUNGER_PER_TURN: i32 = 2;
 const HUNGER_WELL_FED_ABOVE: i32 = 400;
 const HUNGER_HUNGRY_AT: i32 = 250;
 const HUNGER_VERY_HUNGRY_AT: i32 = 100;
+const MYTH_FOOD_SATIETY: i32 = 250;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -2049,10 +2062,17 @@ pub(crate) struct FoodStack {
     pub(crate) kind: ItemKind,
     pub(crate) count: u16,
     pub(crate) letter: u8,
+    pub(crate) myth_id: u16,
 }
 
 impl FoodStack {
     pub(crate) fn name(self) -> alloc::string::String {
+        if let Some(def) = myth_def(self.myth_id) {
+            if self.count == 1 {
+                return alloc::string::String::from(def.name);
+            }
+            return alloc::format!("{} {}", self.count, def.name);
+        }
         if self.count == 1 {
             alloc::string::String::from(self.kind.name())
         } else {
@@ -2620,7 +2640,7 @@ impl DungeonState {
         let mut picked = false;
         loop {
             let Some(index) = self.items.iter().position(|i| {
-                i.x == self.px && i.y == self.py && setting.matches(i.kind.glyph())
+                i.x == self.px && i.y == self.py && setting.matches(i.glyph())
             }) else {
                 break;
             };
@@ -2644,6 +2664,36 @@ impl DungeonState {
             msg.push_str(&alloc::format!("{} gold.", amount));
             self.set_message(&msg);
             self.record_debug(alloc::format!("Player picked up {} gold.", amount));
+            return true;
+        }
+        if item.is_myth_food() {
+            if let Some(stack) = self
+                .food_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+            {
+                stack.count = stack.count.saturating_add(1);
+            } else {
+                if self.carried_len() >= MAX_CARRY {
+                    self.items.push(item);
+                    self.set_message("Your pack is full.");
+                    return false;
+                }
+                let Some(letter) = self.allocate_letter() else {
+                    self.items.push(item);
+                    self.set_message("No free inventory letter.");
+                    return false;
+                };
+                self.food_stacks.push(FoodStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                    myth_id: item.myth_id,
+                });
+            }
+            let name = item.myth_def().unwrap().name;
+            self.set_message(&alloc::format!("You pick up {}.", name));
+            self.record_debug(alloc::format!("Player picked up {}.", name));
             return true;
         }
         if item.kind.is_potion() {
@@ -2741,6 +2791,7 @@ impl DungeonState {
                     kind: item.kind,
                     count: 1,
                     letter,
+                    myth_id: 0,
                 });
             }
             let label = alloc::format!("{} {}", item.kind.article(), item.kind.name());
@@ -3041,6 +3092,7 @@ impl DungeonState {
             return false;
         };
         let kind = self.food_stacks[index].kind;
+        let myth_id = self.food_stacks[index].myth_id;
         self.food_stacks[index].count -= 1;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
@@ -3052,11 +3104,16 @@ impl DungeonState {
             amount: 0,
             bonus: 0,
             unique: 0,
-            myth_id: 0,
+            myth_id,
         });
-        let label = alloc::format!("{} {}", kind.article(), kind.name());
-        self.set_message(&alloc::format!("You drop {}.", label));
-        self.record_debug(alloc::format!("Player dropped {}.", label));
+        if let Some(def) = myth_def(myth_id) {
+            self.set_message(&alloc::format!("You drop {}.", def.name));
+            self.record_debug(alloc::format!("Player dropped {}.", def.name));
+        } else {
+            let label = alloc::format!("{} {}", kind.article(), kind.name());
+            self.set_message(&alloc::format!("You drop {}.", label));
+            self.record_debug(alloc::format!("Player dropped {}.", label));
+        }
         true
     }
 
@@ -3315,6 +3372,15 @@ impl DungeonState {
         }
     }
 
+    fn consumable_effect_text(kind: ItemKind) -> &'static str {
+        match kind {
+            ItemKind::Potion => "restores 8 + WIS/2 hit points",
+            ItemKind::CurePoisonPotion => "cures poison",
+            ItemKind::CureDiseasePotion => "cures disease",
+            _ => "has no effect",
+        }
+    }
+
     fn examine_item(&self, letter: u8) -> Option<alloc::string::String> {
         if let Some(stack) = self
             .scroll_stacks
@@ -3349,12 +3415,7 @@ impl DungeonState {
             .iter()
             .find(|stack| stack.letter == letter)
         {
-            let effect = match stack.kind {
-                ItemKind::Potion => "restores 8 + WIS/2 hit points",
-                ItemKind::CurePoisonPotion => "cures poison",
-                ItemKind::CureDiseasePotion => "cures disease",
-                _ => "has no effect",
-            };
+            let effect = Self::consumable_effect_text(stack.kind);
             if let Some(def) = myth_def(stack.myth_id) {
                 return Some(alloc::format!("{} The {} {}.", def.description, def.name, effect));
             }
@@ -3365,6 +3426,16 @@ impl DungeonState {
             .iter()
             .find(|stack| stack.letter == letter)
         {
+            if let Some(def) = myth_def(stack.myth_id) {
+                let effect = Self::consumable_effect_text(stack.kind);
+                return Some(alloc::format!(
+                    "{} It is a legendary food; eating {} restores {} satiety and {}.",
+                    def.description,
+                    def.name,
+                    MYTH_FOOD_SATIETY,
+                    effect
+                ));
+            }
             return Some(alloc::format!(
                 "{}: eating one restores {} satiety.",
                 stack.name(),
@@ -3634,24 +3705,61 @@ impl DungeonState {
 
     fn eat_food(&mut self, letter: u8) -> bool {
         let Some(index) = self.food_stack_for_letter(letter) else {
-            self.set_message("No food with that letter.");
+            if self.potion_stack_for_letter(letter).is_some() {
+                self.set_message("That is a potion; quaff it with q.");
+            } else {
+                self.set_message("No food with that letter.");
+            }
             return false;
         };
         let kind = self.food_stacks[index].kind;
+        let myth_id = self.food_stacks[index].myth_id;
         self.food_stacks[index].count -= 1;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
         }
         let before = self.satiety;
-        self.satiety = (self.satiety + kind.food_nutrition()).min(MAX_SATIETY);
-        self.set_message(&alloc::format!("You eat the {}.", kind.name()));
-        self.record_debug(alloc::format!(
-            "Player ate {} (satiety {} -> {}/{}).",
-            kind.name(),
-            before,
-            self.satiety,
-            MAX_SATIETY
-        ));
+        if let Some(def) = myth_def(myth_id) {
+            self.satiety = (self.satiety + MYTH_FOOD_SATIETY).min(MAX_SATIETY);
+            self.set_message(&alloc::format!("You eat the {}.", def.name));
+            match kind {
+                ItemKind::CurePoisonPotion => {
+                    if self.poisoned_turns > 0 {
+                        self.poisoned_turns = 0;
+                        self.set_message("The poison leaves your body.");
+                    }
+                }
+                ItemKind::CureDiseasePotion => {
+                    if self.diseased {
+                        self.diseased = false;
+                        self.set_message("Your disease is cured.");
+                    }
+                }
+                ItemKind::Potion => {
+                    let heal = 8 + (self.wisdom.max(0) / 2);
+                    self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                    self.set_message("You feel better.");
+                }
+                _ => {}
+            }
+            self.record_debug(alloc::format!(
+                "Player ate {} (satiety {} -> {}/{}).",
+                def.name,
+                before,
+                self.satiety,
+                MAX_SATIETY
+            ));
+        } else {
+            self.satiety = (self.satiety + kind.food_nutrition()).min(MAX_SATIETY);
+            self.set_message(&alloc::format!("You eat the {}.", kind.name()));
+            self.record_debug(alloc::format!(
+                "Player ate {} (satiety {} -> {}/{}).",
+                kind.name(),
+                before,
+                self.satiety,
+                MAX_SATIETY
+            ));
+        }
         true
     }
 
@@ -3782,7 +3890,11 @@ impl DungeonState {
 
     fn quaff_potion(&mut self, letter: u8) -> bool {
         let Some(index) = self.potion_stack_for_letter(letter) else {
-            self.set_message("No potion with that letter.");
+            if self.food_stack_for_letter(letter).is_some() {
+                self.set_message("That is food; eat it with e.");
+            } else {
+                self.set_message("No potion with that letter.");
+            }
             return false;
         };
         let kind = self.potion_stacks[index].kind;
@@ -4372,14 +4484,16 @@ impl DungeonState {
                         self.draw_tile(ctx, def.glyph, color);
                     }
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
-                    let color = if item.unique > 0 || item.myth_id > 0 {
+                    let color = if item.is_myth_food() {
+                        33
+                    } else if item.unique > 0 || item.myth_id > 0 {
                         93
                     } else if item.bonus > 0 {
                         95
                     } else {
                         item.kind.color()
                     };
-                    self.draw_tile(ctx, item.kind.glyph(), color);
+                    self.draw_tile(ctx, item.glyph(), color);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -12488,6 +12602,86 @@ mod tests {
             }
         }
         assert!(meal_dropped, "goblins should sometimes drop a meal");
+    }
+
+    #[test]
+    fn mythical_foods_are_eaten_with_e_while_drinks_are_quaffed_with_q() {
+        let mut state = DungeonState::new_with_seed(240);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.satiety = 100;
+
+        let golden_id = MYTH_ITEMS
+            .iter()
+            .position(|def| def.name == "Golden apple")
+            .unwrap() as u16
+            + 1;
+        let golden = myth_def(golden_id).unwrap();
+        assert!(golden.food);
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: golden.base,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: golden_id,
+        });
+        assert_eq!(state.items[0].glyph(), b'%');
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.food_stacks.len(), 1);
+        assert!(state.potion_stacks.is_empty());
+        assert_eq!(state.food_stacks[0].name(), "Golden apple");
+        let letter = state.food_stacks[0].letter;
+        let examined = state.examine_item(letter).unwrap();
+        assert!(examined.contains("Golden apple"), "{examined}");
+        assert!(examined.contains("satiety"), "{examined}");
+        assert_eq!(state.condition_status(), Some(alloc::string::String::from(" Status: Very Hungry")));
+
+        // q refuses mythical food.
+        assert!(!state.quaff_potion(letter));
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("eat it with e"), "{text}");
+        assert_eq!(state.food_stacks.len(), 1);
+
+        // e eats it and restores satiety.
+        assert!(state.eat_food(letter));
+        assert!(state.food_stacks.is_empty());
+        assert_eq!(state.satiety, 350);
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("Golden apple"), "{text}");
+
+        // Mythological drinks remain potions used with q.
+        let ambrosia_id = MYTH_ITEMS
+            .iter()
+            .position(|def| def.name == "Ambrosia")
+            .unwrap() as u16
+            + 1;
+        let ambrosia = myth_def(ambrosia_id).unwrap();
+        assert!(!ambrosia.food);
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ambrosia.base,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: ambrosia_id,
+        });
+        assert!(!state.items[0].is_myth_food());
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.potion_stacks.len(), 1);
+        assert!(state.food_stacks.is_empty());
+        let potion_letter = state.potion_stacks[0].letter;
+        assert!(!state.eat_food(potion_letter));
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("quaff it with q"), "{text}");
+        assert!(state.quaff_potion(potion_letter));
     }
 
 }

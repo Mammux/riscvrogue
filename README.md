@@ -431,7 +431,13 @@ poison, disease, and overweight. Once starving, the player takes 1 damage every
 
 Eating (`e` then the food letter) consumes one portion and restores satiety:
 food ration 400, wheel of cheese 300, loaf of bread 250, strip of jerky 200,
-raw meat 200, red apple 120 (capped at the 600 maximum).
+raw meat 200, red apple 120 (capped at the 600 maximum). Mythological foods
+(fruits, plants, herbs, and similar edible mythological objects such as the
+Golden apple, Peaches of Immortality, Manna, Mandrake, and Teonanacatl) are
+stored as food with the `%` symbol, are eaten with `e`, restore 250 satiety,
+and retain any healing or curing effect. Mythological drinks and potions
+remain potions quaffed with `q`; trying the wrong command explains which key
+to use.
 
 ## Unique items
 
