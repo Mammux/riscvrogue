@@ -3893,9 +3893,9 @@ impl DungeonState {
         }
         let index = ny * W + nx;
         if self.tiles[index] == TILE_DOOR {
+            // Opening a door uses the turn; the player remains in place and
+            // can step through on a later turn.
             self.tiles[index] = TILE_DOOR_OPEN;
-            self.px = nx;
-            self.py = ny;
             self.set_message("You open the door.");
             self.record_debug(alloc::string::String::from("Player opened a door."));
             self.end_turn();
@@ -7731,10 +7731,14 @@ mod tests {
         assert!(!visible[10 * W + 12], "closed door should block sight");
         state.player_move(1, 0);
         assert_eq!(state.tiles[10 * W + 11], TILE_DOOR_OPEN);
-        assert_eq!((state.px, state.py), (11, 10));
+        assert_eq!((state.px, state.py), (10, 10));
         assert_eq!(state.turn, 1);
         let visible = state.compute_visibility();
         assert!(visible[10 * W + 12], "open door should let sight through");
+        // The open doorway can be entered on a later turn.
+        state.player_move(1, 0);
+        assert_eq!((state.px, state.py), (11, 10));
+        assert_eq!(state.turn, 2);
 
     }
 
