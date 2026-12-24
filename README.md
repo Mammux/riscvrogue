@@ -156,7 +156,9 @@ features implemented by the game:
 - `f`, then a movement direction: fire your equipped ranged weapon in that
   direction. `Esc` cancels the firing prompt.
 - `c` (Wizard only), then `m` and a movement direction to cast Magic Missile,
-  or `i` to cast Identify. `Esc` cancels spell and target prompts.
+  or `i` to cast Identify. `Esc` cancels spell and target prompts. Whenever an
+  Identify target is requested, the inventory overlay opens and lists all
+  carried and equipped items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.

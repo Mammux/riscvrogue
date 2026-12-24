@@ -4104,6 +4104,7 @@ impl DungeonState {
             ItemKind::ScrollDestroyWeapon => self.cast_destroy_weapon(),
             ItemKind::ScrollIdentify => {
                 if self.has_unidentified_targets() {
+                    self.options.inventory_open = true;
                     self.item_prompt = Some(ItemPrompt::IdentifyTarget);
                     return false;
                 }
@@ -4147,6 +4148,7 @@ impl DungeonState {
             IDENTIFY_SPELL_COST,
             self.mana
         ));
+        self.options.inventory_open = true;
         self.item_prompt = Some(ItemPrompt::IdentifyTarget);
         self.replace_message("Identify which item? [a-z]");
         false
@@ -10444,6 +10446,7 @@ mod tests {
         tick_keys(&mut state, b"c");
         tick_keys(&mut state, b"i");
         assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        assert!(state.options.inventory_open);
         assert_eq!(state.mana, mana_before - IDENTIFY_SPELL_COST);
         let turn_before = state.turn;
         state.handle_item_prompt(GameKey::Char(b'c'));
@@ -13863,6 +13866,7 @@ mod tests {
         assert!(state.is_scroll_identified(ItemKind::ScrollIdentify));
         assert_eq!(state.turn, turn_before);
         assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        assert!(state.options.inventory_open);
         assert_eq!(state.scroll_stacks[0].count, 1);
         assert!(!state.is_scroll_identified(ItemKind::ScrollEnchantArmor));
 
