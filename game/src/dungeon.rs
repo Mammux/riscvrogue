@@ -617,6 +617,18 @@ impl Gear {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct DamageBreakdown {
+    pub(crate) base: i32,
+    pub(crate) magic: i32,
+    pub(crate) ability: i32,
+    pub(crate) ability_name: &'static str,
+    pub(crate) paladin: i32,
+    pub(crate) level: i32,
+    pub(crate) penalized: bool,
+    pub(crate) total: i32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Monster {
     pub(crate) x: usize,
@@ -715,6 +727,7 @@ pub struct DungeonState {
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_edit: Option<Vec<u8>>,
+    pub(crate) debug_log: Vec<Vec<u8>>,
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
     pub(crate) command_buf: Vec<u8>,
@@ -764,6 +777,7 @@ impl DungeonState {
             money: 0,
             item_prompt: None,
             pickup_edit: None,
+            debug_log: Vec::new(),
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
             command_buf: Vec::new(),
@@ -781,6 +795,14 @@ impl DungeonState {
             let drop = self.messages.len() - MESSAGE_HISTORY;
             self.messages.drain(0..drop);
             self.message_shown = self.message_shown.saturating_sub(drop);
+        }
+    }
+
+    fn record_debug(&mut self, text: alloc::string::String) {
+        self.debug_log.push(text.into_bytes());
+        if self.debug_log.len() > 32 {
+            let drop = self.debug_log.len() - 32;
+            self.debug_log.drain(0..drop);
         }
     }
 
@@ -834,6 +856,7 @@ impl DungeonState {
             let mut msg = alloc::string::String::from("You pick up ");
             msg.push_str(&alloc::format!("{} gold.", amount));
             self.set_message(&msg);
+            self.record_debug(alloc::format!("Player picked up {} gold.", amount));
             return true;
         }
         if item.kind == ItemKind::Potion {
@@ -844,6 +867,7 @@ impl DungeonState {
             }
             self.potions = self.potions.saturating_add(1);
             self.set_message("You pick up a healing potion.");
+            self.record_debug(alloc::string::String::from("Player picked up a healing potion."));
             return true;
         }
         if self.carried_len() >= MAX_CARRY {
@@ -859,6 +883,7 @@ impl DungeonState {
         msg.push_str(&gear.name());
         msg.push('.');
         self.set_message(&msg);
+        self.record_debug(alloc::format!("Player picked up {}.", gear.name()));
         true
     }
 
@@ -916,6 +941,7 @@ impl DungeonState {
         msg.push_str(&gear.name());
         msg.push('.');
         self.set_message(&msg);
+        self.record_debug(alloc::format!("Player dropped {}.", gear.name()));
         true
     }
 
@@ -926,6 +952,7 @@ impl DungeonState {
         self.potions -= 1;
         self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
         self.set_message("You drop a healing potion.");
+        self.record_debug(alloc::string::String::from("Player dropped a healing potion."));
         true
     }
 
@@ -1002,6 +1029,7 @@ impl DungeonState {
         msg.push_str(target.label());
         msg.push_str(").");
         self.set_message(&msg);
+        self.record_debug(alloc::format!("Player equipped {} ({}).", gear.name(), target.label()));
         true
     }
 
@@ -1020,6 +1048,7 @@ impl DungeonState {
         msg.push_str(&gear.name());
         msg.push('.');
         self.set_message(&msg);
+        self.record_debug(alloc::format!("Player unequipped {}.", gear.name()));
         true
     }
 
@@ -1078,9 +1107,16 @@ impl DungeonState {
             return false;
         }
         self.potions -= 1;
+        let before = self.hit_points;
         let heal = 8 + (self.wisdom.max(0) / 2);
         self.hit_points = (self.hit_points + heal).min(self.max_hp());
         self.set_message("You feel better.");
+        self.record_debug(alloc::format!(
+            "Player drank a healing potion, restoring {} hit points ({}/{}).",
+            self.hit_points - before,
+            self.hit_points,
+            self.max_hp()
+        ));
         true
     }
 
@@ -1098,6 +1134,8 @@ impl DungeonState {
         self.py = py as usize;
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
+        let depth = self.depth;
+        self.record_debug(alloc::format!("Player descended to depth {}.", depth));
     }
 
     fn tile(&self, x: usize, y: usize) -> u8 {
@@ -1135,7 +1173,7 @@ impl DungeonState {
             })
     }
 
-    fn weapon_damage(&self, weapon: Option<Gear>, penalized: bool) -> i32 {
+    fn weapon_damage_breakdown(&self, weapon: Option<Gear>, penalized: bool) -> DamageBreakdown {
         let (base, uses_dex, magic) = match weapon {
             Some(gear) => (
                 gear.kind.weapon_base_damage(),
@@ -1144,32 +1182,44 @@ impl DungeonState {
             ),
             None => (1, false, 0),
         };
-        let class_bonus = if uses_dex {
+        let (ability, ability_name) = if uses_dex {
             let dex = self.dexterity.max(0);
-            match self.class {
+            let bonus = match self.class {
                 CharacterClass::Rogue => dex / 2,
                 _ => dex / 3,
-            }
+            };
+            (bonus, "DEX")
         } else {
             let strength = self.strength.max(0);
-            match self.class {
+            let bonus = match self.class {
                 CharacterClass::Warrior => strength / 2,
                 _ => strength / 3,
-            }
+            };
+            (bonus, "STR")
         };
         let paladin = if self.class == CharacterClass::Paladin {
             self.wisdom.max(0) / 10
         } else {
             0
         };
-        let raw =
-            (base + magic + class_bonus + paladin + (self.level.saturating_sub(1) / 2) as i32)
-                .max(1);
-        if penalized {
-            ((raw * 3) / 4).max(1)
-        } else {
-            raw
+        let level = (self.level.saturating_sub(1) / 2) as i32;
+        let raw = (base + magic + ability + paladin + level).max(1);
+        let total = if penalized { ((raw * 3) / 4).max(1) } else { raw };
+        DamageBreakdown {
+            base,
+            magic,
+            ability,
+            ability_name,
+            paladin,
+            level,
+            penalized,
+            total,
         }
+    }
+
+    #[allow(dead_code)]
+    fn weapon_damage(&self, weapon: Option<Gear>, penalized: bool) -> i32 {
+        self.weapon_damage_breakdown(weapon, penalized).total
     }
 
     #[allow(dead_code)]
@@ -1244,10 +1294,10 @@ impl DungeonState {
         }
     }
 
-    fn player_hits(&mut self, weapon: Option<Gear>, monster_ac: i32) -> bool {
+    fn player_attack_roll(&mut self, weapon: Option<Gear>) -> (i32, i32) {
+        let raw = ((self.rng.next_u32() % 20) + 1) as i32;
         let bonus = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
-        let roll = ((self.rng.next_u32() % 20) + 1) as i32 + bonus;
-        roll >= monster_ac
+        (raw, bonus)
     }
 
     fn armor_weight_cap(&self) -> i32 {
@@ -1491,6 +1541,7 @@ impl DungeonState {
                 "Stairs: > or #down Enter",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
+                "Debug: D",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -1957,7 +2008,119 @@ impl DungeonState {
         }
     }
 
+    fn render_debug<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        crate::cprint!(
+            ctx.console_mut(),
+            " DEBUG -- {} level {}\n",
+            self.class.label(),
+            self.level
+        );
+        ctx.reset_style();
+        crate::cprint!(
+            ctx.console_mut(),
+            " HP {}/{}  AC {}  XP {}/{}  Gold {}  Depth {}  Turns {}\n",
+            self.hit_points,
+            self.max_hp(),
+            self.armor_class(),
+            self.xp,
+            Self::xp_for_next_level(self.level),
+            self.money,
+            self.depth,
+            self.turn
+        );
+        crate::cprint!(
+            ctx.console_mut(),
+            " STR {} DEX {} CON {} INT {} WIS {} CHA {}\n",
+            self.strength,
+            self.dexterity,
+            self.constitution,
+            self.intelligence,
+            self.wisdom,
+            self.charisma
+        );
+        let gear_ac: i32 = self
+            .equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.kind.gear_ac() + gear.ac_bonus())
+            .sum();
+        crate::cprint!(
+            ctx.console_mut(),
+            " Gear AC +{}  DEX AC cap +{}  Potions {}\n",
+            gear_ac,
+            self.armor_weight_cap(),
+            self.potions
+        );
+
+        let plan = self.attack_plan();
+        for (weapon, offhand, penalized) in &plan {
+            let label = if *offhand { "Offhand" } else { "Main" };
+            let weapon_desc = match weapon {
+                Some(gear) => gear.name(),
+                None => alloc::string::String::from("bare hands"),
+            };
+            let to_hit = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
+            let parts = self.weapon_damage_breakdown(*weapon, *penalized);
+            crate::cprint!(
+                ctx.console_mut(),
+                " {} {}: to-hit d20 + {} magic; AC {} (body {} + bonus {})\n",
+                label,
+                weapon_desc,
+                to_hit,
+                weapon.map(|gear| gear.kind.gear_ac() + gear.ac_bonus()).unwrap_or(0),
+                weapon.map(|gear| gear.kind.gear_ac()).unwrap_or(0),
+                weapon.map(|gear| gear.ac_bonus()).unwrap_or(0)
+            );
+            crate::cprint!(
+                ctx.console_mut(),
+                "   damage {} = {} base + {} {} + {} magic + {} WIS + {} level{}\n",
+                parts.total,
+                parts.base,
+                parts.ability,
+                parts.ability_name,
+                parts.magic,
+                parts.paladin,
+                parts.level,
+                if parts.penalized { " (x3/4 dual penalty)" } else { "" }
+            );
+        }
+        if self.equipment.iter().flatten().any(|gear| !gear.kind.is_weapon() && gear.bonus > 0)
+            || self.armor_class() > 10
+        {
+            crate::cprint!(
+                ctx.console_mut(),
+                " Armor total {} (incl. DEX/Paladin bonuses)\n",
+                self.armor_class()
+            );
+        }
+        ctx.set_sgr(93);
+        ctx.print(" ACTION LOG (newest last):\n");
+        ctx.reset_style();
+
+        let mut wrapped: Vec<alloc::string::String> = Vec::new();
+        for entry in &self.debug_log {
+            let text = alloc::string::String::from_utf8_lossy(entry);
+            wrap_debug_text(&text, 78, &mut wrapped);
+        }
+        let max_lines = 22usize;
+        let start = wrapped.len().saturating_sub(max_lines);
+        for line in &wrapped[start..] {
+            ctx.print(line);
+            ctx.put_char(b'\n');
+        }
+        ctx.set_sgr(90);
+        ctx.print(" D or Esc: close debug");
+        ctx.reset_style();
+    }
+
     fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
+        if self.options.debug_open {
+            self.render_debug(ctx);
+            return;
+        }
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
         self.render(ctx, &visibility);
@@ -2107,22 +2270,82 @@ impl DungeonState {
         }
         let kind = self.monsters[monster_index].kind;
         let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
+        let monster_name = kind.def().name;
+        let monster_ac = kind.def().ac;
         let plan = self.attack_plan();
 
         for (weapon, offhand, penalized) in plan {
             if self.monsters[monster_index].hp <= 0 {
                 break;
             }
-            if !self.player_hits(weapon, kind.def().ac) {
-                let text = self.attack_misses_description(weapon, offhand, kind.def().name);
+            let (raw_roll, to_hit_bonus) = self.player_attack_roll(weapon);
+            let total_roll = raw_roll + to_hit_bonus;
+            let weapon_text = match weapon {
+                Some(gear) => {
+                    let mut text = alloc::string::String::new();
+                    if offhand {
+                        text.push_str("offhand ");
+                    }
+                    text.push_str(&gear.name());
+                    text
+                }
+                None => alloc::string::String::from("bare hands"),
+            };
+
+            if total_roll < monster_ac {
+                let text = self.attack_misses_description(weapon, offhand, monster_name);
                 self.set_message(&text);
+                let hp = self.monsters[monster_index].hp.max(0);
+                self.record_debug(alloc::format!(
+                    "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, missed AC {} ({} had AC {}). {} still has {} hit points.",
+                    monster_name,
+                    weapon_text,
+                    raw_roll,
+                    to_hit_bonus,
+                    total_roll,
+                    monster_ac,
+                    monster_name,
+                    monster_ac,
+                    capitalize(monster_name),
+                    hp
+                ));
                 continue;
             }
-            let damage = self.weapon_damage(weapon, penalized);
+
+            let parts = self.weapon_damage_breakdown(weapon, penalized);
+            let damage = parts.total;
             self.monsters[monster_index].hp -= damage;
+            let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
-            let text = self.attack_description(weapon, offhand, dead, kind.def().name);
+            let text = self.attack_description(weapon, offhand, dead, monster_name);
             self.set_message(&text);
+            let penalty = if parts.penalized {
+                ", then 25% dual-wield penalty"
+            } else {
+                ""
+            };
+            self.record_debug(alloc::format!(
+                "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {} base + {} {} + {} magic + {} WIS + {} level = {}{} damage. {} {} {} hit points.",
+                monster_name,
+                weapon_text,
+                raw_roll,
+                to_hit_bonus,
+                total_roll,
+                monster_ac,
+                monster_name,
+                monster_ac,
+                parts.base,
+                parts.ability,
+                parts.ability_name,
+                parts.magic,
+                parts.paladin,
+                parts.level,
+                damage,
+                penalty,
+                capitalize(monster_name),
+                if dead { "has 0" } else { "still has" },
+                remaining
+            ));
 
             if dead {
                 let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
@@ -2150,6 +2373,7 @@ impl DungeonState {
                     msg.push_str(&drop.name());
                     msg.push('.');
                     self.set_message(&msg);
+                    self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
                 }
                 let drop_chance =
                     (8 + self.depth * 2 + (self.charisma.max(0) / 2) as u32).min(50);
@@ -2168,6 +2392,7 @@ impl DungeonState {
                     msg.push_str(&drop.name());
                     msg.push('.');
                     self.set_message(&msg);
+                    self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
                 }
                 break;
             }
@@ -2188,18 +2413,41 @@ impl DungeonState {
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
             let name = kind.def().name;
-            let roll = (self.rng.next_u32() % 20 + 1) as i32 + attack;
-            if roll >= self.armor_class() {
+            let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
+            let total_roll = raw_roll + attack;
+            let ac = self.armor_class();
+            if total_roll >= ac {
                 self.apply_damage(attack);
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
                 msg.push_str(" hits you.");
                 self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} damage. Player has {}/{} hit points.",
+                    capitalize(name),
+                    raw_roll,
+                    attack,
+                    total_roll,
+                    ac,
+                    attack,
+                    self.hit_points,
+                    self.max_hp()
+                ));
             } else {
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
                 msg.push_str(" misses you.");
                 self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; missed. Player has {}/{} hit points.",
+                    capitalize(name),
+                    raw_roll,
+                    attack,
+                    total_roll,
+                    ac,
+                    self.hit_points,
+                    self.max_hp()
+                ));
             }
             return;
         }
@@ -2344,10 +2592,24 @@ impl GameState for DungeonState {
                 self.options.menu_open = false;
                 self.options.inventory_open = false;
                 self.options.help_open = false;
+                self.options.debug_open = false;
                 self.item_prompt = None;
                 self.pickup_edit = None;
                 self.command_buf.clear();
                 self.confirm_quit = false;
+            } else if matches!(key, GameKey::Char(b'D'))
+                && self.command_buf.is_empty()
+                && self.pickup_edit.is_none()
+                && self.item_prompt.is_none()
+            {
+                self.options.debug_open = !self.options.debug_open;
+                if self.options.debug_open {
+                    self.options.inventory_open = false;
+                    self.options.menu_open = false;
+                    self.options.help_open = false;
+                }
+            } else if self.options.debug_open {
+                // The full-screen debug view is modal; D or Esc closes it.
             } else if self.pickup_edit.is_some() {
                 self.handle_pickup_edit(key, ctx);
             } else if self.confirm_quit {
@@ -2454,6 +2716,7 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'.') => {
                         self.set_message("You wait.");
+                        self.record_debug(alloc::string::String::from("Player waited one turn."));
                         self.end_turn();
                     }
                     GameKey::Char(b'>') => {
@@ -2514,6 +2777,7 @@ pub(crate) struct DisplayOptions {
     pub(crate) keymap: Keymap,
     pub(crate) autopickup: AutoPickup,
     pub(crate) help_open: bool,
+    pub(crate) debug_open: bool,
 }
 
 impl Default for DisplayOptions {
@@ -2527,6 +2791,7 @@ impl Default for DisplayOptions {
             keymap: Keymap::No,
             autopickup: AutoPickup::Off,
             help_open: false,
+            debug_open: false,
         }
     }
 }
@@ -2952,6 +3217,34 @@ pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut
 fn random_magic_gear<R: RngCore>(depth: u32, rng: &mut R) -> Gear {
     let kind = random_gear_loot(depth, rng);
     roll_magic_bonus(kind, depth, rng)
+}
+
+fn wrap_debug_text(text: &str, width: usize, out: &mut Vec<alloc::string::String>) {
+    let mut line = alloc::string::String::new();
+    for word in text.split(' ') {
+        if !line.is_empty() && line.len() + 1 + word.len() > width {
+            out.push(core::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+}
+
+fn capitalize(name: &str) -> alloc::string::String {
+    let mut text = alloc::string::String::from(name);
+    if let Some(first) = text.as_bytes().first().copied() {
+        if first.is_ascii_lowercase() {
+            unsafe {
+                text.as_bytes_mut()[0] = first.to_ascii_uppercase();
+            }
+        }
+    }
+    text
 }
 
 /// Format non-negative counts compactly: 999, 1k (1000-1999), 2k, ...,
@@ -4161,6 +4454,70 @@ mod tests {
             }
         }
         assert!(saw_bonus);
+    }
+
+    #[test]
+    fn debug_log_records_attack_rolls_damage_and_monster_attacks() {
+        let mut state = DungeonState::new_with_seed(96);
+        state.class = CharacterClass::Warrior;
+        state.level = 1;
+        state.strength = 10;
+        state.dexterity = 10;
+        state.wisdom = 10;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::with_bonus(ItemKind::SilveredSword, 1));
+        state.px = 10;
+        state.py = 10;
+        state.messages.clear();
+        state.debug_log.clear();
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 40,
+            attack: 2,
+            kind: MonsterKind::Rat,
+        });
+        state.rng = rng_with_hit_rolls(&[9, 9]);
+        state.attack_monster(0);
+        let log = alloc::string::String::from_utf8_lossy(&state.debug_log[0]).into_owned();
+        assert!(log.contains("rolled"), "{log}");
+        assert!(log.contains("to hit plus 1 magic"), "{log}");
+        assert!(log.contains("hit AC 9"), "{log}");
+        assert!(log.contains("Player did"), "{log}");
+        assert!(log.contains("silvered sword +1"), "{log}");
+        assert!(log.contains("still has"), "{log}");
+
+        state.dexterity = 0;
+        state.equipment = [None; SLOT_COUNT];
+        state.turn = 1;
+        state.end_turn();
+        let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
+        assert!(log.contains("attacked player"), "{log}");
+        assert!(log.contains("against AC"), "{log}");
+        assert!(log.contains("rolled"), "{log}");
+    }
+
+    #[test]
+    fn debug_overlay_renders_stats_to_hit_damage_and_action_log() {
+        let mut state = DungeonState::new_with_seed(97);
+        state.options.debug_open = true;
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+        state.record_debug(alloc::string::String::from(
+            "Player attacked a rat with iron longsword, rolled 14 to hit plus 0 magic = 14, hit AC 9.",
+        ));
+        let mut console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            state.render_debug(&mut ctx);
+        }
+        let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+        assert!(text.contains("DEBUG"), "{text}");
+        assert!(text.contains("to-hit d20 + 0 magic"), "{text}");
+        assert!(text.contains("damage"), "{text}");
+        assert!(text.contains("ACTION LOG"), "{text}");
+        assert!(text.contains("Player attacked a rat"), "{text}");
     }
 
 }

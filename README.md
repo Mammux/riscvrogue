@@ -145,6 +145,10 @@ features implemented by the game:
   stored on disk separately from game saves and reloaded on the next boot.
 - `?`: show the help overlay listing all commands. Command hints are kept
   out of the status area so the map and status line stay compact.
+- `D`: toggle a full-screen debug view with detailed stats (AC components,
+  to-hit, damage breakdown per hand), equipped gear, and a wrapped action log
+  of recent rolls, hit/miss calculations, damage, monster attacks, pickups,
+  equipment changes, potions, and descents. `D` or Esc closes it.
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, and

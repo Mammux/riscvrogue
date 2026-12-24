@@ -311,6 +311,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         money,
         item_prompt: None,
         pickup_edit: None,
+        debug_log: Vec::new(),
         messages,
         message_shown: 0,
         command_buf: Vec::new(),
@@ -387,6 +388,7 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     options.menu_open = false;
     options.inventory_open = false;
     options.help_open = false;
+    options.debug_open = false;
     true
 }
 
