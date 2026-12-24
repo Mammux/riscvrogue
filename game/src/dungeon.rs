@@ -1357,6 +1357,7 @@ const TILE_WALL: u8 = b'#';
 const TILE_ROOM: u8 = b'.';
 const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
+const TILE_DOOR_OPEN: u8 = b'\'';
 const TILE_STAIRS: u8 = b'>';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1656,7 +1657,8 @@ impl DungeonState {
             let tile = self.tile(self.px, self.py);
             let text = match tile {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
-                TILE_DOOR => "You are standing in a doorway.",
+                TILE_DOOR => "You are standing at a closed door.",
+                TILE_DOOR_OPEN => "You are standing in an open doorway.",
                 TILE_CORRIDOR => "You are standing in a corridor.",
                 _ => "The floor here is empty.",
             };
@@ -2109,7 +2111,7 @@ impl DungeonState {
         }
         matches!(
             self.tiles[(y as usize) * W + (x as usize)],
-            TILE_ROOM | TILE_CORRIDOR | TILE_DOOR | TILE_STAIRS
+            TILE_ROOM | TILE_CORRIDOR | TILE_DOOR_OPEN | TILE_STAIRS
         )
     }
 
@@ -2725,6 +2727,7 @@ impl DungeonState {
                     self.draw_tile(ctx, 0xFA, color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, 0xFE, 93),
+                TILE_DOOR_OPEN => self.draw_tile(ctx, b'\'', 93),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
@@ -2741,6 +2744,7 @@ impl DungeonState {
                     self.draw_tile(ctx, b'.', color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 93),
+                TILE_DOOR_OPEN => self.draw_tile(ctx, b'\'', 93),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_CORRIDOR => {
                     self.draw_tile(ctx, b',', 96)
@@ -3255,6 +3259,37 @@ impl DungeonState {
         false
     }
 
+    fn player_move(&mut self, dx: i32, dy: i32) {
+        let nx = self.px as i32 + dx;
+        let ny = self.py as i32 + dy;
+        if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
+            return;
+        }
+        let nx = nx as usize;
+        let ny = ny as usize;
+        if let Some(monster_index) = self.find_monster_at(nx, ny) {
+            self.attack_monster(monster_index);
+            self.end_turn();
+            return;
+        }
+        let index = ny * W + nx;
+        if self.tiles[index] == TILE_DOOR {
+            self.tiles[index] = TILE_DOOR_OPEN;
+            self.px = nx;
+            self.py = ny;
+            self.set_message("You open the door.");
+            self.record_debug(alloc::string::String::from("Player opened a door."));
+            self.end_turn();
+            return;
+        }
+        if self.is_walkable(nx as i32, ny as i32) {
+            self.px = nx;
+            self.py = ny;
+            let _ = self.auto_pickup_at_player();
+            self.end_turn();
+        }
+    }
+
     fn autorun(&mut self, mut dx: i32, mut dy: i32) {
         // Dungeon tunnels are carved orthogonally. Following cardinal exits
         // keeps a run going around corners and through T-junctions without
@@ -3297,7 +3332,7 @@ impl DungeonState {
             // Leaving a room through its door continues into the tunnel
             // beyond. Arriving at a door from a tunnel still stops so the
             // player can decide whether to enter the room.
-            if tile == TILE_DOOR
+            if tile == TILE_DOOR_OPEN
                 && previous_tile != TILE_ROOM
                 && previous_tile != TILE_STAIRS
             {
@@ -3710,12 +3745,19 @@ impl DungeonState {
             if nx == px && ny == py {
                 continue;
             }
-            if self.is_walkable(nx, ny)
-                && self.find_monster_at(nx as usize, ny as usize).is_none()
-            {
-                self.monsters[index].x = nx as usize;
-                self.monsters[index].y = ny as usize;
-                return;
+            if self.find_monster_at(nx as usize, ny as usize).is_none() {
+                let tile_index = (ny as usize) * W + nx as usize;
+                if self.tiles[tile_index] == TILE_DOOR {
+                    self.tiles[tile_index] = TILE_DOOR_OPEN;
+                    self.monsters[index].x = nx as usize;
+                    self.monsters[index].y = ny as usize;
+                    return;
+                }
+                if self.is_walkable(nx, ny) {
+                    self.monsters[index].x = nx as usize;
+                    self.monsters[index].y = ny as usize;
+                    return;
+                }
             }
         }
     }
@@ -4000,21 +4042,7 @@ impl GameState for DungeonState {
                         self.options.help_open = false;
                     }
                     GameKey::Move { dx, dy } => {
-                        let nx = self.px as i32 + dx;
-                        let ny = self.py as i32 + dy;
-                        if nx >= 0 && ny >= 0 && nx < W as i32 && ny < H as i32 {
-                            let nx_usize = nx as usize;
-                            let ny_usize = ny as usize;
-                            if let Some(monster_index) = self.find_monster_at(nx_usize, ny_usize) {
-                                self.attack_monster(monster_index);
-                                self.end_turn();
-                            } else if self.is_walkable(nx, ny) {
-                                self.px = nx_usize;
-                                self.py = ny_usize;
-                                let _ = self.auto_pickup_at_player();
-                                self.end_turn();
-                            }
-                        }
+                        self.player_move(dx, dy);
                     }
                     GameKey::Run { dx, dy } => {
                         self.autorun(dx, dy);
@@ -5171,7 +5199,7 @@ fn bresenham_line(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
 }
 
 fn is_opaque(tile: u8) -> bool {
-    matches!(tile, TILE_WALL | TILE_ROCK)
+    matches!(tile, TILE_WALL | TILE_ROCK | TILE_DOOR)
 }
 
 fn add_walls_around_open_tiles(tiles: &mut [u8]) {
@@ -5542,7 +5570,7 @@ mod tests {
         for x in 5..=9 {
             state.tiles[5 * W + x] = TILE_CORRIDOR;
         }
-        state.tiles[5 * W + 6] = TILE_DOOR;
+        state.tiles[5 * W + 6] = TILE_DOOR_OPEN;
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (6, 5));
         assert_eq!(state.turn, 1);
@@ -5581,7 +5609,7 @@ mod tests {
         for x in 5..=8 {
             state.tiles[6 * W + x] = TILE_ROOM;
         }
-        state.tiles[6 * W + 9] = TILE_DOOR;
+        state.tiles[6 * W + 9] = TILE_DOOR_OPEN;
         for x in 10..=13 {
             state.tiles[6 * W + x] = TILE_CORRIDOR;
         }
@@ -5599,7 +5627,7 @@ mod tests {
         for x in 5..=7 {
             state.tiles[6 * W + x] = TILE_CORRIDOR;
         }
-        state.tiles[6 * W + 8] = TILE_DOOR;
+        state.tiles[6 * W + 8] = TILE_DOOR_OPEN;
         for x in 9..=11 {
             state.tiles[6 * W + x] = TILE_ROOM;
         }
@@ -6957,5 +6985,28 @@ mod tests {
         state.handle_command_key(GameKey::Char(b'\n'));
         assert!(matches!(state.item_prompt, Some(ItemPrompt::Examine)));
     }
+
+    #[test]
+    fn closed_doors_block_sight_and_open_when_walked_into() {
+        let mut state = DungeonState::new_with_seed(117);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 10;
+        state.py = 10;
+        state.tiles[10 * W + 10] = TILE_ROOM;
+        state.tiles[10 * W + 11] = TILE_DOOR;
+        state.tiles[10 * W + 12] = TILE_ROOM;
+        let visible = state.compute_visibility();
+        assert!(!visible[10 * W + 12], "closed door should block sight");
+        state.player_move(1, 0);
+        assert_eq!(state.tiles[10 * W + 11], TILE_DOOR_OPEN);
+        assert_eq!((state.px, state.py), (11, 10));
+        assert_eq!(state.turn, 1);
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 12], "open door should let sight through");
+
+    }
+
 
 }

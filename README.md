@@ -168,6 +168,12 @@ share a line when they fit; if a turn produces more than three display lines,
 the rest wait behind `--more--` and any key pages through them. Monster hit
 messages use creature verbs such as `The rat bites you.`
 
+## Doors
+
+Doors are generated closed (`+`) and block both movement and line of sight.
+Walking into a closed door opens it and steps into the doorway, consuming a
+turn. Open doors (`'`) are transparent and can be traversed normally.
+
 ## Attributes and their effects
 
 The HUD tracks all six classic D&D ability scores, and the HP portion turns
