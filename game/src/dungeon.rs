@@ -2033,6 +2033,7 @@ impl DungeonState {
             {
                 break;
             }
+            let previous_tile = self.tile(self.px, self.py);
             self.px = nx as usize;
             self.py = ny as usize;
             let _ = self.auto_pickup_at_player();
@@ -2050,9 +2051,17 @@ impl DungeonState {
             }
 
             let tile = self.tile(self.px, self.py);
-            // Entering a door or arriving at stairs down always ends the run
-            // so the player can choose what to do next.
-            if tile == TILE_DOOR || tile == TILE_STAIRS {
+            // Arriving at stairs down always ends the run.
+            if tile == TILE_STAIRS {
+                break;
+            }
+            // Leaving a room through its door continues into the tunnel
+            // beyond. Arriving at a door from a tunnel still stops so the
+            // player can decide whether to enter the room.
+            if tile == TILE_DOOR
+                && previous_tile != TILE_ROOM
+                && previous_tile != TILE_STAIRS
+            {
                 break;
             }
             // In a room a run goes straight in the chosen direction until a
@@ -3680,7 +3689,7 @@ mod tests {
             assert!(state.explored[6 * W + x], "square {x} was not revealed");
         }
 
-        // From a room, a door still ends the run at the doorway.
+        // Leaving a room through its door continues along the tunnel.
         let mut state = DungeonState::new_with_seed(44);
         state.tiles = vec![TILE_ROCK; W * H];
         state.monsters.clear();
@@ -3695,8 +3704,25 @@ mod tests {
             state.tiles[6 * W + x] = TILE_CORRIDOR;
         }
         state.autorun(1, 0);
-        assert_eq!((state.px, state.py), (9, 6));
+        assert_eq!((state.px, state.py), (13, 6));
         assert!(state.explored[6 * W + 9]);
+
+        // Arriving at a door from the tunnel side still stops there.
+        let mut state = DungeonState::new_with_seed(44);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 6;
+        for x in 5..=7 {
+            state.tiles[6 * W + x] = TILE_CORRIDOR;
+        }
+        state.tiles[6 * W + 8] = TILE_DOOR;
+        for x in 9..=11 {
+            state.tiles[6 * W + x] = TILE_ROOM;
+        }
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (8, 6));
     }
 
     #[test]
