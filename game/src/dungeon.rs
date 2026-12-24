@@ -1465,7 +1465,9 @@ impl DungeonState {
     }
 
     fn render_side_panel<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
-        const COL: usize = 50;
+        // Start far enough left to give the panel 38 columns: the longest
+        // line is e.g. "a - Trousers: gauntlets of strength +5".
+        const COL: usize = 42;
         let mut row = 5usize;
         let line = |ctx: &mut BTerm<'_, C>, row: usize, sgr: u8, text: &str| {
             ctx.goto(row, COL);
