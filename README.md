@@ -155,9 +155,10 @@ features implemented by the game:
   `#de` also descends; `#d` alone reports ambiguity. Ctrl-C also asks for
   confirmation.
 
-Status messages appear at the top of the screen. If one turn produces more
-than three lines, the rest wait behind `--more--`; press any key to page
-through them before issuing the next command.
+Status messages appear at the top of the screen. Short consecutive messages
+share a line when they fit; if a turn produces more than three display lines,
+the rest wait behind `--more--` and any key pages through them. Monster hit
+messages use creature verbs such as `The rat bites you.`
 
 ## Attributes and their effects
 

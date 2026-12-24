@@ -54,6 +54,16 @@ impl MonsterKind {
     pub(crate) fn def(self) -> &'static MonsterDef {
         &MONSTERS[self as usize]
     }
+
+    pub(crate) fn attack_verb(self) -> &'static str {
+        match self {
+            MonsterKind::Rat => "bites",
+            MonsterKind::Goblin => "stabs",
+            MonsterKind::Orc => "slashes",
+            MonsterKind::Ogre => "clubs",
+            MonsterKind::Troll => "claws",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -811,16 +821,37 @@ impl DungeonState {
         }
     }
 
+    fn packed_message_page(&self) -> (Vec<alloc::string::String>, usize, bool) {
+        const WIDTH: usize = 78;
+        let mut lines: Vec<alloc::string::String> = Vec::new();
+        let mut index = self.message_shown.min(self.messages.len());
+        while index < self.messages.len() {
+            let text = core::str::from_utf8(&self.messages[index]).unwrap_or("");
+            if let Some(last) = lines.last_mut() {
+                if last.len() + 1 + text.len() <= WIDTH {
+                    last.push(' ');
+                    last.push_str(text);
+                    index += 1;
+                    continue;
+                }
+            }
+            if lines.len() >= MESSAGE_LINES {
+                break;
+            }
+            lines.push(alloc::string::String::from(text));
+            index += 1;
+        }
+        let more = index < self.messages.len();
+        (lines, index, more)
+    }
+
     fn has_more_messages(&self) -> bool {
-        self.messages.len().saturating_sub(self.message_shown) > MESSAGE_LINES
+        self.packed_message_page().2
     }
 
     fn acknowledge_messages(&mut self) {
-        if self.has_more_messages() {
-            self.message_shown += MESSAGE_LINES;
-        } else {
-            self.message_shown = self.messages.len();
-        }
+        let (_, end, _) = self.packed_message_page();
+        self.message_shown = end;
     }
 
     fn pick_item_at_player(&mut self) -> bool {
@@ -1472,15 +1503,14 @@ impl DungeonState {
         // message rows plus one prompt row. The constant height means the
         // map never shifts as messages change.
         ctx.put_char(b'\n');
-        let start = self.message_shown.min(self.messages.len());
-        let end = (start + MESSAGE_LINES).min(self.messages.len());
+        let (lines, _, more) = self.packed_message_page();
         for row in 0..MESSAGE_LINES {
-            if start + row < end {
-                ctx.print(core::str::from_utf8(&self.messages[start + row]).unwrap_or(""));
+            if let Some(line) = lines.get(row) {
+                ctx.print(line);
             }
             ctx.put_char(b'\n');
         }
-        if end < self.messages.len() {
+        if more {
             ctx.print("--more--");
         }
         ctx.put_char(b'\n');
@@ -2426,7 +2456,9 @@ impl DungeonState {
                 self.apply_damage(attack);
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
-                msg.push_str(" hits you.");
+                msg.push(' ');
+                msg.push_str(kind.attack_verb());
+                msg.push_str(" you.");
                 self.set_message(&msg);
                 self.record_debug(alloc::format!(
                     "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} damage. Player has {}/{} hit points.",
@@ -3727,7 +3759,7 @@ mod tests {
         state.messages.clear();
         state.message_shown = 0;
         for i in 0..5 {
-            let mut msg = alloc::string::String::from("message ");
+            let mut msg = alloc::string::String::from("a message long enough to occupy its own display line ");
             msg.push_str(&alloc::format!("{}", i));
             state.set_message(&msg);
         }
@@ -4557,7 +4589,7 @@ mod tests {
             .collect();
         assert!(visible.iter().any(|m| m.contains("iron longsword")), "{visible:?}");
         assert!(
-            visible.iter().any(|m| m.contains("rat hits you") || m.contains("rat misses you")),
+            visible.iter().any(|m| m.contains("rat bites you") || m.contains("rat misses you")),
             "{visible:?}"
         );
     }
@@ -4568,6 +4600,20 @@ mod tests {
             assert_eq!(kind.glyph(), b'[');
             assert_ne!(kind.glyph(), b'^');
         }
+    }
+
+    #[test]
+    fn short_messages_share_a_display_line() {
+        let mut state = DungeonState::new_with_seed(99);
+        state.messages.clear();
+        state.message_shown = 0;
+        state.set_message("You miss the rat.");
+        state.set_message("The rat hits you.");
+        let (lines, end, more) = state.packed_message_page();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0], "You miss the rat. The rat hits you.");
+        assert_eq!(end, 2);
+        assert!(!more);
     }
 
 }
