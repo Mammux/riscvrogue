@@ -193,12 +193,21 @@ kept short but name the weapon and whether it was an offhand attack, for
 example `Your iron longsword slashes the goblin.` or `Your offhand rusty
 dagger stabs the rat.` Unarmed attacks use `You punch ...`.
 
-Armor Class starts at 10, adds the AC value of equipped armor, shields,
-helmets, gloves, trousers, boots, and magic rings, and adds a dexterity bonus.
-The dexterity bonus is capped by the heaviest armor worn: light armor caps it
-at +5, medium armor at +2, and heavy armor at +0. Paladins add another
+Every piece of armor, shield, helmet, gloves, trousers, and boots gives an
+AC bonus; sturdier gear gives more (`padded 1`, `leather 2`, `goblin 3`,
+`chain 4`, `plate 6`, `runic 7`). Magic armor adds its `+1` to `+5`
+enhancement on top of its base AC. Armor Class starts at 10, adds equipped AC,
+and adds a dexterity bonus capped by the heaviest armor worn: light armor
+caps it at +5, medium armor at +2, and heavy armor at +0. Paladins add another
 `WIS / 10` to AC. Monsters hit when `d20 + attack >= AC`, so higher AC makes
 attacks miss more often. There is no separate flat damage reduction.
+
+Any weapon or armor can spawn magical, with an enhancement from `+1` to `+5`
+(shown in inventory and messages, e.g. `rapier +2`). Weapons add their bonus
+to the attack roll and damage; armor adds it to AC. Deeper dungeon levels make
+magical gear more likely and allow larger bonuses. Player attacks also roll
+`d20 + weapon bonus` against the monster's AC, and a miss is reported with the
+weapon name.
 
 ## Classes and character levels
 

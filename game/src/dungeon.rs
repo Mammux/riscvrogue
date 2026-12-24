@@ -26,16 +26,17 @@ pub(crate) struct MonsterDef {
     pub(crate) color: u8,
     pub(crate) hp: i32,
     pub(crate) attack: i32,
+    pub(crate) ac: i32,
     pub(crate) xp: i32,
     pub(crate) name: &'static str,
 }
 
 pub(crate) const MONSTERS: [MonsterDef; 5] = [
-    MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, xp: 4, name: "rat" },
-    MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, xp: 10, name: "goblin" },
-    MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, xp: 20, name: "orc" },
-    MonsterDef { glyph: b'O', color: 95, hp: 20, attack: 5, xp: 35, name: "ogre" },
-    MonsterDef { glyph: b'T', color: 95, hp: 30, attack: 7, xp: 60, name: "troll" },
+    MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat" },
+    MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin" },
+    MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc" },
+    MonsterDef { glyph: b'O', color: 95, hp: 20, attack: 5, ac: 13, xp: 35, name: "ogre" },
+    MonsterDef { glyph: b'T', color: 95, hp: 30, attack: 7, ac: 14, xp: 60, name: "troll" },
 ];
 
 impl MonsterKind {
@@ -347,6 +348,7 @@ impl ItemKind {
             | ItemKind::PlateArmor
             | ItemKind::RunicArmor
             | ItemKind::GoblinArmor => "a suit of",
+            ItemKind::IronLongsword | ItemKind::IronHelmet => "an",
             _ => "a",
         }
     }
@@ -522,23 +524,31 @@ impl ItemKind {
         }
     }
 
-    /// Armor class contribution when equipped.
+    /// Base armor class contribution when equipped.
     pub(crate) fn gear_ac(self) -> i32 {
         match self {
-            ItemKind::PaddedArmor | ItemKind::LeatherArmor => 2,
+            ItemKind::PaddedArmor => 1,
+            ItemKind::LeatherArmor => 2,
+            ItemKind::GoblinArmor => 3,
             ItemKind::ChainMail => 4,
             ItemKind::PlateArmor => 6,
             ItemKind::RunicArmor => 7,
-            ItemKind::GoblinArmor => 3,
             ItemKind::WoodenShield => 1,
             ItemKind::SteelShield => 2,
             ItemKind::LeatherCap => 1,
             ItemKind::IronHelmet => 2,
             ItemKind::HelmOfInsight => 2,
-            ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => 1,
-            ItemKind::LeatherTrousers | ItemKind::StuddedTrousers => 1,
-            ItemKind::LeatherBoots | ItemKind::IronBoots | ItemKind::ElvenBoots => 1,
-            ItemKind::RingOfPower => 1,
+            ItemKind::ClothGloves
+            | ItemKind::LeatherGloves
+            | ItemKind::LeatherTrousers
+            | ItemKind::LeatherBoots
+            | ItemKind::RingOfPower => 1,
+            ItemKind::GauntletsOfStrength
+            | ItemKind::StuddedTrousers
+            | ItemKind::IronBoots => 2,
+            ItemKind::ClothTrousers
+            | ItemKind::SoftBoots
+            | ItemKind::ElvenBoots => 1,
             _ => 0,
         }
     }
@@ -554,6 +564,55 @@ impl ItemKind {
             | ItemKind::IronBoots
             | ItemKind::StuddedTrousers => 1,
             _ => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Gear {
+    pub(crate) kind: ItemKind,
+    /// Magical enhancement, 0 for mundane gear and 1..=5 for magic gear.
+    pub(crate) bonus: u8,
+}
+
+impl Gear {
+    pub(crate) fn new(kind: ItemKind) -> Self {
+        Self { kind, bonus: 0 }
+    }
+
+    pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
+        Self { kind, bonus: bonus.min(5) }
+    }
+
+    pub(crate) fn name(&self) -> alloc::string::String {
+        if self.bonus > 0 {
+            alloc::format!("{} +{}", self.kind.name(), self.bonus)
+        } else {
+            alloc::string::String::from(self.kind.name())
+        }
+    }
+
+    pub(crate) fn ac_bonus(&self) -> i32 {
+        if self.kind.is_weapon() {
+            0
+        } else {
+            self.bonus as i32
+        }
+    }
+
+    pub(crate) fn to_hit_bonus(&self) -> i32 {
+        if self.kind.is_weapon() {
+            self.bonus as i32
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn damage_bonus(&self) -> i32 {
+        if self.kind.is_weapon() {
+            self.bonus as i32
+        } else {
+            0
         }
     }
 }
@@ -591,6 +650,17 @@ pub(crate) struct Item {
     pub(crate) y: usize,
     pub(crate) kind: ItemKind,
     pub(crate) amount: u16,
+    pub(crate) bonus: u8,
+}
+
+impl Item {
+    fn gear(&self) -> Option<Gear> {
+        if self.kind.is_gear() {
+            Some(Gear::with_bonus(self.kind, self.bonus))
+        } else {
+            None
+        }
+    }
 }
 const GRID_W: usize = 3;
 const GRID_H: usize = 3;
@@ -639,9 +709,9 @@ pub struct DungeonState {
     pub(crate) turn: u64,
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
-    pub(crate) inventory: Vec<ItemKind>,
+    pub(crate) inventory: Vec<Gear>,
     pub(crate) potions: u16,
-    pub(crate) equipment: [Option<ItemKind>; SLOT_COUNT],
+    pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_edit: Option<Vec<u8>>,
@@ -781,11 +851,12 @@ impl DungeonState {
             self.set_message("Your pack is full.");
             return false;
         }
-        self.inventory.push(item.kind);
+        let gear = item.gear().expect("non-consumable item is gear");
+        self.inventory.push(gear);
         let mut msg = alloc::string::String::from("You pick up ");
-        msg.push_str(item.kind.article());
+        msg.push_str(gear.kind.article());
         msg.push(' ');
-        msg.push_str(item.kind.name());
+        msg.push_str(&gear.name());
         msg.push('.');
         self.set_message(&msg);
         true
@@ -815,10 +886,10 @@ impl DungeonState {
             }
             if item.kind == ItemKind::Gold {
                 msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
-            } else {
-                msg.push_str(item.kind.article());
+            } else if let Some(gear) = item.gear() {
+                msg.push_str(gear.kind.article());
                 msg.push(' ');
-                msg.push_str(item.kind.name());
+                msg.push_str(&gear.name());
             }
         }
         msg.push('.');
@@ -833,10 +904,16 @@ impl DungeonState {
         if index >= self.inventory.len() {
             return false;
         }
-        let kind = self.inventory.remove(index);
-        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0 });
+        let gear = self.inventory.remove(index);
+        self.items.push(Item {
+            x: self.px,
+            y: self.py,
+            kind: gear.kind,
+            amount: 0,
+            bonus: gear.bonus,
+        });
         let mut msg = alloc::string::String::from("You drop the ");
-        msg.push_str(kind.name());
+        msg.push_str(&gear.name());
         msg.push('.');
         self.set_message(&msg);
         true
@@ -847,7 +924,7 @@ impl DungeonState {
             return false;
         }
         self.potions -= 1;
-        self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0 });
+        self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
         self.set_message("You drop a healing potion.");
         true
     }
@@ -897,11 +974,11 @@ impl DungeonState {
     }
 
     fn equip_carried(&mut self, inventory_index: usize) -> bool {
-        let Some(&kind) = self.inventory.get(inventory_index) else {
+        let Some(&gear) = self.inventory.get(inventory_index) else {
             return false;
         };
-        let candidates = kind.slots();
-        if !kind.is_gear() {
+        let candidates = gear.kind.slots();
+        if !gear.kind.is_gear() {
             self.set_message("That item cannot be equipped.");
             return false;
         }
@@ -913,14 +990,14 @@ impl DungeonState {
             }
         }
         self.inventory.remove(inventory_index);
-        let previous = self.equipment[target.index()].replace(kind);
+        let previous = self.equipment[target.index()].replace(gear);
         if let Some(old) = previous {
-            self.apply_item_attributes(old, -1);
+            self.apply_item_attributes(old.kind, -1);
             self.inventory.push(old);
         }
-        self.apply_item_attributes(kind, 1);
+        self.apply_item_attributes(gear.kind, 1);
         let mut msg = alloc::string::String::from("You equip the ");
-        msg.push_str(kind.name());
+        msg.push_str(&gear.name());
         msg.push_str(" (");
         msg.push_str(target.label());
         msg.push_str(").");
@@ -929,7 +1006,7 @@ impl DungeonState {
     }
 
     fn unequip_slot(&mut self, slot_index: usize) -> bool {
-        let Some(kind) = self.equipment.get(slot_index).copied().flatten() else {
+        let Some(gear) = self.equipment.get(slot_index).copied().flatten() else {
             return false;
         };
         if self.carried_len() >= MAX_CARRY {
@@ -937,10 +1014,10 @@ impl DungeonState {
             return false;
         }
         self.equipment[slot_index] = None;
-        self.inventory.push(kind);
-        self.apply_item_attributes(kind, -1);
+        self.inventory.push(gear);
+        self.apply_item_attributes(gear.kind, -1);
         let mut msg = alloc::string::String::from("You remove the ");
-        msg.push_str(kind.name());
+        msg.push_str(&gear.name());
         msg.push('.');
         self.set_message(&msg);
         true
@@ -1049,18 +1126,23 @@ impl DungeonState {
         (20 * l * l).min(i32::MAX as i64) as i32
     }
 
-    fn wielded_weapon(&self) -> Option<ItemKind> {
+    #[allow(dead_code)]
+    fn wielded_weapon(&self) -> Option<Gear> {
         self.equipment[GearSlot::RightHand.index()]
-            .filter(|kind| kind.is_weapon())
+            .filter(|gear| gear.kind.is_weapon())
             .or_else(|| {
-                self.equipment[GearSlot::LeftHand.index()].filter(|kind| kind.is_weapon())
+                self.equipment[GearSlot::LeftHand.index()].filter(|gear| gear.kind.is_weapon())
             })
     }
 
-    fn weapon_damage(&self, weapon: Option<ItemKind>, penalized: bool) -> i32 {
-        let (base, uses_dex) = match weapon {
-            Some(weapon) => (weapon.weapon_base_damage(), weapon.weapon_uses_dexterity()),
-            None => (1, false),
+    fn weapon_damage(&self, weapon: Option<Gear>, penalized: bool) -> i32 {
+        let (base, uses_dex, magic) = match weapon {
+            Some(gear) => (
+                gear.kind.weapon_base_damage(),
+                gear.kind.weapon_uses_dexterity(),
+                gear.damage_bonus(),
+            ),
+            None => (1, false, 0),
         };
         let class_bonus = if uses_dex {
             let dex = self.dexterity.max(0);
@@ -1080,7 +1162,9 @@ impl DungeonState {
         } else {
             0
         };
-        let raw = (base + class_bonus + paladin + (self.level.saturating_sub(1) / 2) as i32).max(1);
+        let raw =
+            (base + magic + class_bonus + paladin + (self.level.saturating_sub(1) / 2) as i32)
+                .max(1);
         if penalized {
             ((raw * 3) / 4).max(1)
         } else {
@@ -1088,16 +1172,18 @@ impl DungeonState {
         }
     }
 
+    #[allow(dead_code)]
     fn melee_damage(&self) -> i32 {
         self.weapon_damage(self.wielded_weapon(), false)
     }
 
-    fn attack_plan(&self) -> Vec<(Option<ItemKind>, bool, bool)> {
-        let right = self.equipment[GearSlot::RightHand.index()].filter(|kind| kind.is_weapon());
-        let left = self.equipment[GearSlot::LeftHand.index()].filter(|kind| kind.is_weapon());
+    fn attack_plan(&self) -> Vec<(Option<Gear>, bool, bool)> {
+        let right = self.equipment[GearSlot::RightHand.index()].filter(|gear| gear.kind.is_weapon());
+        let left = self.equipment[GearSlot::LeftHand.index()].filter(|gear| gear.kind.is_weapon());
         match (right, left) {
             (Some(main), Some(off)) => {
-                let penalized = !(main.is_light_weapon() && off.is_light_weapon());
+                let penalized =
+                    !(main.kind.is_light_weapon() && off.kind.is_light_weapon());
                 vec![(Some(main), false, penalized), (Some(off), true, penalized)]
             }
             (Some(main), None) => vec![(Some(main), false, false)],
@@ -1108,29 +1194,29 @@ impl DungeonState {
 
     fn attack_description(
         &self,
-        weapon: Option<ItemKind>,
+        weapon: Option<Gear>,
         offhand: bool,
         killed: bool,
         monster: &str,
     ) -> alloc::string::String {
         match weapon {
-            Some(kind) if killed => {
+            Some(gear) if killed => {
                 let mut text = alloc::format!("You slay the {} with your ", monster);
                 if offhand {
                     text.push_str("offhand ");
                 }
-                text.push_str(kind.name());
+                text.push_str(&gear.name());
                 text.push('.');
                 text
             }
-            Some(kind) => {
+            Some(gear) => {
                 let mut text = alloc::string::String::from("Your ");
                 if offhand {
                     text.push_str("offhand ");
                 }
-                text.push_str(kind.name());
+                text.push_str(&gear.name());
                 text.push(' ');
-                text.push_str(kind.attack_verb());
+                text.push_str(gear.kind.attack_verb());
                 text.push_str(" the ");
                 text.push_str(monster);
                 text.push('.');
@@ -1141,10 +1227,33 @@ impl DungeonState {
         }
     }
 
+    fn attack_misses_description(&self, weapon: Option<Gear>, offhand: bool, monster: &str) -> alloc::string::String {
+        match weapon {
+            Some(gear) => {
+                let mut text = alloc::string::String::from("Your ");
+                if offhand {
+                    text.push_str("offhand ");
+                }
+                text.push_str(&gear.name());
+                text.push_str(" misses the ");
+                text.push_str(monster);
+                text.push('.');
+                text
+            }
+            None => alloc::format!("You miss the {}.", monster),
+        }
+    }
+
+    fn player_hits(&mut self, weapon: Option<Gear>, monster_ac: i32) -> bool {
+        let bonus = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
+        let roll = ((self.rng.next_u32() % 20) + 1) as i32 + bonus;
+        roll >= monster_ac
+    }
+
     fn armor_weight_cap(&self) -> i32 {
         let mut weight = 0u8;
         for item in self.equipment.iter().flatten() {
-            weight = weight.max(item.armor_weight());
+            weight = weight.max(item.kind.armor_weight());
         }
         match weight {
             0 => 5,
@@ -1156,7 +1265,7 @@ impl DungeonState {
     fn armor_class(&self) -> i32 {
         let mut ac = 10;
         for item in self.equipment.iter().flatten() {
-            ac += item.gear_ac();
+            ac += item.kind.gear_ac() + item.ac_bonus();
         }
         let dex = self.dexterity.max(0);
         let dex_bonus = match self.class {
@@ -1338,7 +1447,7 @@ impl DungeonState {
                     let def = monster.kind.def();
                     self.draw_tile(ctx, def.glyph, def.color);
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
-                    let color = item.kind.color();
+                    let color = if item.bonus > 0 { 95 } else { item.kind.color() };
                     self.draw_tile(ctx, item.kind.glyph(), color);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
@@ -1993,6 +2102,11 @@ impl DungeonState {
             if self.monsters[monster_index].hp <= 0 {
                 break;
             }
+            if !self.player_hits(weapon, kind.def().ac) {
+                let text = self.attack_misses_description(weapon, offhand, kind.def().name);
+                self.set_message(&text);
+                continue;
+            }
             let damage = self.weapon_damage(weapon, penalized);
             self.monsters[monster_index].hp -= damage;
             let dead = self.monsters[monster_index].hp <= 0;
@@ -2006,28 +2120,41 @@ impl DungeonState {
                     && (self.rng.next_u32() % 100)
                         < (45 + self.charisma.max(0) / 2).min(70) as u32
                 {
-                    let drop = if self.rng.next_u32() % 2 == 0 {
+                    let drop_kind = if self.rng.next_u32() % 2 == 0 {
                         ItemKind::GoblinSword
                     } else {
                         ItemKind::GoblinArmor
                     };
-                    self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
+                    let drop = roll_magic_bonus(drop_kind, self.depth, &mut self.rng);
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: drop.kind,
+                        amount: 0,
+                        bonus: drop.bonus,
+                    });
                     let mut msg = alloc::string::String::from("It drops ");
-                    msg.push_str(drop.article());
+                    msg.push_str(drop.kind.article());
                     msg.push(' ');
-                    msg.push_str(drop.name());
+                    msg.push_str(&drop.name());
                     msg.push('.');
                     self.set_message(&msg);
                 }
                 let drop_chance =
                     (8 + self.depth * 2 + (self.charisma.max(0) / 2) as u32).min(50);
                 if self.rng.next_u32() % 100 < drop_chance {
-                    let drop = random_gear_loot(self.depth, &mut self.rng);
-                    self.items.push(Item { x: mx, y: my, kind: drop, amount: 0 });
+                    let drop = random_magic_gear(self.depth, &mut self.rng);
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind: drop.kind,
+                        amount: 0,
+                        bonus: drop.bonus,
+                    });
                     let mut msg = alloc::string::String::from("It drops ");
-                    msg.push_str(drop.article());
+                    msg.push_str(drop.kind.article());
                     msg.push(' ');
-                    msg.push_str(drop.name());
+                    msg.push_str(&drop.name());
                     msg.push('.');
                     self.set_message(&msg);
                 }
@@ -2721,12 +2848,19 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Mo
     monsters
 }
 
-fn place_item<R: RngCore>(items: &mut Vec<Item>, room: &Room, rng: &mut R, kind: ItemKind, amount: u16) -> bool {
+fn place_item<R: RngCore>(
+    items: &mut Vec<Item>,
+    room: &Room,
+    rng: &mut R,
+    kind: ItemKind,
+    bonus: u8,
+    amount: u16,
+) -> bool {
     for _ in 0..8 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
         let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
         if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind, amount });
+            items.push(Item { x, y, kind, amount, bonus });
             return true;
         }
     }
@@ -2791,6 +2925,24 @@ pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind 
     }
 }
 
+/// Give a piece of gear a level-appropriate magical enhancement (+1..+5).
+/// Deeper levels make magic more likely and allow larger bonuses.
+pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut R) -> Gear {
+    let chance = (5 + depth * 4).min(55);
+    if kind.is_gear() && rng.next_u32() % 100 < chance {
+        let max_bonus = (1 + depth / 2).clamp(1, 5) as u32;
+        let bonus = 1 + (rng.next_u32() % max_bonus) as u8;
+        Gear::with_bonus(kind, bonus)
+    } else {
+        Gear::new(kind)
+    }
+}
+
+fn random_magic_gear<R: RngCore>(depth: u32, rng: &mut R) -> Gear {
+    let kind = random_gear_loot(depth, rng);
+    roll_magic_bonus(kind, depth, rng)
+}
+
 /// Format non-negative counts compactly: 999, 1k (1000-1999), 2k, ...,
 /// 1M (1,000,000-1,999,999), and so on through B, T, and E.
 pub(crate) fn compact_count(value: u64) -> alloc::string::String {
@@ -2819,22 +2971,22 @@ fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item>
             continue;
         }
         if rng.next_u32() % 100 < 35 {
-            place_item(&mut items, room, rng, ItemKind::Potion, 0);
+            place_item(&mut items, room, rng, ItemKind::Potion, 0, 0);
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
-            place_item(&mut items, room, rng, ItemKind::Gold, amount);
+            place_item(&mut items, room, rng, ItemKind::Gold, 0, amount);
         }
         if rng.next_u32() % 100 < 45 {
-            let kind = random_gear_loot(depth, rng);
-            place_item(&mut items, room, rng, kind, 0);
+            let gear = random_magic_gear(depth, rng);
+            place_item(&mut items, room, rng, gear.kind, gear.bonus, 0);
         }
     }
     if rooms.len() > 1 {
         // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
-        let kind = random_gear_loot(depth, rng);
-        place_item(&mut items, room, rng, kind, 0);
+        let gear = random_magic_gear(depth, rng);
+        place_item(&mut items, room, rng, gear.kind, gear.bonus, 0);
     }
     items
 }
@@ -3207,6 +3359,21 @@ fn rand_range_i32<R: RngCore>(rng: &mut R, min: i32, max: i32) -> i32 {
 mod tests {
     use super::*;
 
+    /// Find a deterministic RNG state whose next d20 rolls meet the given
+    /// minimums, so combat-damage tests are not at the mercy of hit rolls.
+    fn rng_with_hit_rolls(minimums: &[u32]) -> GameRng {
+        for seed in 0..10_000u64 {
+            let mut rng = GameRng::new(seed);
+            if minimums
+                .iter()
+                .all(|minimum| (rng.next_u32() % 20 + 1) >= *minimum)
+            {
+                return GameRng::new(seed);
+            }
+        }
+        panic!("could not find deterministic hit rolls");
+    }
+
     #[test]
     fn generation_is_deterministic_and_has_stairs() {
         let a = DungeonState::new_with_seed(42);
@@ -3268,29 +3435,29 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
-        assert!(state.inventory.contains(&ItemKind::IronLongsword));
+        assert!(state.inventory.contains(&Gear::new(ItemKind::IronLongsword)));
         assert!(state.items.is_empty());
-        let index = state.inventory.iter().position(|k| *k == ItemKind::IronLongsword).unwrap();
+        let index = state.inventory.iter().position(|k| k.kind == ItemKind::IronLongsword).unwrap();
         let unarmed = state.melee_damage();
         assert!(state.equip_carried(index));
         assert_eq!(state.strength, strength);
         assert!(state.melee_damage() > unarmed);
-        assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(ItemKind::IronLongsword));
+        assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(Gear::new(ItemKind::IronLongsword)));
         assert!(state.inventory.is_empty());
         assert!(state.unequip_slot(GearSlot::RightHand.index()));
         assert_eq!(state.melee_damage(), unarmed);
-        assert!(state.inventory.contains(&ItemKind::IronLongsword));
+        assert!(state.inventory.contains(&Gear::new(ItemKind::IronLongsword)));
     }
 
     #[test]
     fn gold_is_picked_up_into_money_not_inventory() {
         let mut state = DungeonState::new_with_seed(12);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 });
         state.inventory.clear();
         state.money = 3;
         assert!(state.pick_item_at_player());
@@ -3387,6 +3554,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::Gold,
             amount: 9,
+            bonus: 0,
         });
         state.turn = 4;
         state.describe_current_space();
@@ -3543,14 +3711,15 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::Potion,
                 amount: 0,
-            });
+            bonus: 0,
+        });
             assert!(state.pick_item_at_player());
         }
         assert_eq!(state.potions, 3);
         assert!(state.inventory.is_empty());
         assert_eq!(state.carried_len(), 1);
 
-        state.inventory.push(ItemKind::SteelLongsword);
+        state.inventory.push(Gear::new(ItemKind::SteelLongsword));
         assert!(state.drop_inventory_index(0));
         assert!(state.inventory.is_empty());
         assert!(state
@@ -3569,9 +3738,9 @@ mod tests {
         state.inventory.clear();
         state.potions = 0;
         state.money = 0;
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 });
 
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
@@ -3583,7 +3752,7 @@ mod tests {
         state.options.autopickup = AutoPickup::from_text(b"all");
         assert!(state.auto_pickup_at_player());
         assert_eq!(state.potions, 1);
-        assert_eq!(state.inventory, vec![ItemKind::IronLongsword]);
+        assert_eq!(state.inventory, vec![Gear::new(ItemKind::IronLongsword)]);
         assert!(state.items.is_empty());
         assert_eq!(AutoPickup::from_text(b""), AutoPickup::Off);
         assert_eq!(AutoPickup::from_text(b"All"), AutoPickup::All);
@@ -3600,9 +3769,9 @@ mod tests {
 
         // Strength weapon and finesse weapon scale from different abilities.
         state.class = CharacterClass::Warrior;
-        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::IronLongsword);
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
         assert_eq!(state.melee_damage(), 9); // 4 + STR/2
-        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::Rapier);
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
         assert_eq!(state.melee_damage(), 9); // 3 + DEX/3
 
         state.class = CharacterClass::Rogue;
@@ -3622,11 +3791,11 @@ mod tests {
 
         // Heavy armor removes the dexterity contribution entirely.
         state.class = CharacterClass::Rogue;
-        state.equipment[GearSlot::Armor.index()] = Some(ItemKind::PlateArmor);
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
         assert_eq!(state.armor_class(), 16); // 10 + 6 plate + 0 dex
-        state.equipment[GearSlot::Armor.index()] = Some(ItemKind::ChainMail);
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::ChainMail));
         assert_eq!(state.armor_class(), 16); // 10 + 4 chain + 2 capped dex
-        state.equipment[GearSlot::Armor.index()] = Some(ItemKind::LeatherArmor);
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::LeatherArmor));
         assert_eq!(state.armor_class(), 17); // 10 + 2 leather + 5 capped dex
 
         state.class = CharacterClass::Warrior;
@@ -3701,15 +3870,15 @@ mod tests {
         state.dexterity = 10;
         state.strength = 10;
 
-        state.inventory.push(ItemKind::SilverRing);
+        state.inventory.push(Gear::new(ItemKind::SilverRing));
         assert!(state.equip_carried(0));
         assert_eq!(state.dexterity, 11);
-        assert_eq!(state.equipment[GearSlot::LeftRing.index()], Some(ItemKind::SilverRing));
+        assert_eq!(state.equipment[GearSlot::LeftRing.index()], Some(Gear::new(ItemKind::SilverRing)));
         assert!(state.unequip_slot(GearSlot::LeftRing.index()));
         assert_eq!(state.dexterity, 10);
 
         state.inventory.clear();
-        state.inventory.push(ItemKind::RingOfPower);
+        state.inventory.push(Gear::new(ItemKind::RingOfPower));
         let max_hp = state.max_hp();
         assert!(state.equip_carried(0));
         assert_eq!(state.strength, 12);
@@ -3738,8 +3907,9 @@ mod tests {
             kind: MonsterKind::Rat,
         });
 
-        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::IronLongsword);
-        state.equipment[GearSlot::LeftHand.index()] = Some(ItemKind::SteelLongsword);
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+        state.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::SteelLongsword));
+        state.rng = rng_with_hit_rolls(&[9, 9]);
         state.attack_monster(0);
         // 9 * 3/4 = 6, 11 * 3/4 = 8.
         assert_eq!(state.monsters[0].hp, 100 - 14);
@@ -3752,9 +3922,10 @@ mod tests {
         assert!(text.iter().any(|m| m.contains("Your offhand steel longsword slashes")));
 
         state.monsters[0].hp = 100;
-        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::Rapier);
-        state.equipment[GearSlot::LeftHand.index()] = Some(ItemKind::RustyDagger);
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
+        state.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::RustyDagger));
         state.messages.clear();
+        state.rng = rng_with_hit_rolls(&[9, 9]);
         state.attack_monster(0);
         // Rapier 3 + DEX/3 = 6, dagger 2 + DEX/3 = 5, no penalty.
         assert_eq!(state.monsters[0].hp, 100 - 11);
@@ -3777,6 +3948,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::ClothGloves,
             amount: 0,
+            bonus: 0,
         });
         assert!(state.pick_item_at_player());
         assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a pair of cloth gloves.");
@@ -3787,6 +3959,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::LeatherArmor,
             amount: 0,
+            bonus: 0,
         });
         assert!(state.pick_item_at_player());
         assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a suit of leather armor.");
@@ -3797,6 +3970,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::IronBoots,
             amount: 0,
+            bonus: 0,
         });
         state.describe_current_space();
         assert_eq!(
@@ -3828,7 +4002,7 @@ mod tests {
         state.monsters.clear();
         state.inventory.clear();
         state.equipment = [None; SLOT_COUNT];
-        state.inventory.push(ItemKind::IronLongsword);
+        state.inventory.push(Gear::new(ItemKind::IronLongsword));
         for _ in 0..MESSAGE_HISTORY {
             state.set_message("old message");
         }
@@ -3849,7 +4023,7 @@ mod tests {
         state.dexterity = 10;
         state.wisdom = 10;
         state.equipment = [None; SLOT_COUNT];
-        state.equipment[GearSlot::RightHand.index()] = Some(ItemKind::RustyDagger);
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::RustyDagger));
         state.messages.clear();
         state.monsters.clear();
         state.monsters.push(Monster {
@@ -3859,6 +4033,7 @@ mod tests {
             attack: 0,
             kind: MonsterKind::Rat,
         });
+        state.rng = rng_with_hit_rolls(&[9]);
         state.attack_monster(0);
         let text: Vec<alloc::string::String> = state
             .messages
@@ -3906,6 +4081,58 @@ mod tests {
         assert!(text.contains("Gold 17"), "{text}");
         assert!(text.contains("STR "), "{text}");
         assert!(text.contains("CHA "), "{text}");
+    }
+
+    #[test]
+    fn every_armor_piece_has_ac_and_advances_with_tier() {
+        for kind in ITEM_KINDS {
+            if kind.is_gear()
+                && !kind.is_weapon()
+                && !kind.is_jewelry()
+            {
+                assert!(kind.gear_ac() > 0, "{} has no AC", kind.name());
+            }
+        }
+        assert!(ItemKind::PaddedArmor.gear_ac() < ItemKind::LeatherArmor.gear_ac());
+        assert!(ItemKind::LeatherArmor.gear_ac() < ItemKind::ChainMail.gear_ac());
+        assert!(ItemKind::ChainMail.gear_ac() < ItemKind::PlateArmor.gear_ac());
+        assert!(ItemKind::PlateArmor.gear_ac() < ItemKind::RunicArmor.gear_ac());
+    }
+
+    #[test]
+    fn magic_weapons_add_to_hit_and_damage_and_magic_armor_adds_ac() {
+        let mut state = DungeonState::new_with_seed(95);
+        state.class = CharacterClass::Warrior;
+        state.level = 1;
+        state.strength = 10;
+        state.dexterity = 10;
+        state.wisdom = 10;
+        state.equipment = [None; SLOT_COUNT];
+
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::with_bonus(ItemKind::IronLongsword, 3));
+        assert_eq!(state.melee_damage(), 4 + 5 + 3);
+        assert_eq!(
+            state.equipment[GearSlot::RightHand.index()].unwrap().to_hit_bonus(),
+            3
+        );
+        state.equipment[GearSlot::RightHand.index()] = None;
+
+        let plain_ac = state.armor_class();
+        state.equipment[GearSlot::Armor.index()] =
+            Some(Gear::with_bonus(ItemKind::LeatherArmor, 2));
+        assert_eq!(state.armor_class(), plain_ac + 2 + 2);
+
+        let mut rng = GameRng::new(7);
+        let mut saw_bonus = false;
+        for _ in 0..200 {
+            let gear = roll_magic_bonus(ItemKind::LeatherArmor, 8, &mut rng);
+            assert!(gear.bonus <= 5);
+            if gear.bonus > 0 {
+                saw_bonus = true;
+            }
+        }
+        assert!(saw_bonus);
     }
 
 }

@@ -5,12 +5,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Item, ItemKind, Keymap, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 8;
+const VERSION: u16 = 9;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -74,16 +74,22 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.x as u8);
         payload.push(item.y as u8);
         push_u16(&mut payload, item.amount);
+        payload.push(item.bonus);
     }
     push_u16(&mut payload, state.inventory.len() as u16);
-    payload.extend(state.inventory.iter().map(|kind| *kind as u8));
+    for gear in &state.inventory {
+        payload.push(gear.kind as u8);
+        payload.push(gear.bonus);
+    }
     for slot in 0..SLOT_COUNT {
         match state.equipment[slot] {
-            Some(kind) => {
+            Some(gear) => {
                 payload.push(1);
-                payload.push(kind as u8);
+                payload.push(gear.kind as u8);
+                payload.push(gear.bonus);
             }
             None => {
+                payload.push(0);
                 payload.push(0);
                 payload.push(0);
             }
@@ -229,7 +235,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let amount = r.u16()?;
-        items.push(Item { x, y, kind, amount });
+        let bonus = r.u8()?;
+        if bonus > 5 {
+            return None;
+        }
+        items.push(Item { x, y, kind, amount, bonus });
     }
 
     let inv_len = r.u16()? as usize;
@@ -238,14 +248,23 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let mut inventory = Vec::with_capacity(inv_len);
     for _ in 0..inv_len {
-        inventory.push(ItemKind::from_u8(r.u8()?)?);
+        let kind = ItemKind::from_u8(r.u8()?)?;
+        let bonus = r.u8()?;
+        if bonus > 5 {
+            return None;
+        }
+        inventory.push(Gear::with_bonus(kind, bonus));
     }
     let mut equipment = [None; SLOT_COUNT];
     for slot in &mut equipment {
         let present = r.u8()?;
         let kind = r.u8()?;
+        let bonus = r.u8()?;
+        if bonus > 5 {
+            return None;
+        }
         if present != 0 {
-            *slot = Some(ItemKind::from_u8(kind)?);
+            *slot = Some(Gear::with_bonus(ItemKind::from_u8(kind)?, bonus));
         }
     }
     let message_count = r.u16()? as usize;
@@ -387,8 +406,9 @@ mod tests {
         state.charisma = 13;
         state.class = CharacterClass::Paladin;
         state.level = 4;
-        state.equipment[4] = Some(ItemKind::IronHelmet);
-        state.equipment[5] = Some(ItemKind::GoblinArmor);
+        state.equipment[4] = Some(Gear::with_bonus(ItemKind::IronHelmet, 3));
+        state.equipment[5] = Some(Gear::with_bonus(ItemKind::GoblinArmor, 2));
+        state.inventory.push(Gear::with_bonus(ItemKind::Rapier, 4));
         state.rng.next_u64();
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
@@ -408,6 +428,8 @@ mod tests {
         assert_eq!(loaded.class, CharacterClass::Paladin);
         assert_eq!(loaded.level, 4);
         assert_eq!(loaded.equipment, state.equipment);
+        assert_eq!(loaded.equipment[4].unwrap().bonus, 3);
+        assert_eq!(loaded.inventory.last().unwrap().bonus, 4);
         assert_eq!(encode(&loaded), bytes);
     }
 
