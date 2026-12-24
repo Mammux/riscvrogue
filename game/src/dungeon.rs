@@ -19,6 +19,14 @@ pub enum MonsterKind {
     Orc = 2,
     Ogre = 3,
     Troll = 4,
+    Hobgoblin = 5,
+    Bugbear = 6,
+    Bat = 7,
+    Snake = 8,
+    Wraith = 9,
+    Skeleton = 10,
+    GoblinArcher = 11,
+    OrcArcher = 12,
 }
 
 pub(crate) struct MonsterDef {
@@ -31,12 +39,20 @@ pub(crate) struct MonsterDef {
     pub(crate) name: &'static str,
 }
 
-pub(crate) const MONSTERS: [MonsterDef; 5] = [
+pub(crate) const MONSTERS: [MonsterDef; 13] = [
     MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat" },
     MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin" },
     MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc" },
     MonsterDef { glyph: b'O', color: 95, hp: 20, attack: 5, ac: 13, xp: 35, name: "ogre" },
     MonsterDef { glyph: b'T', color: 95, hp: 30, attack: 7, ac: 14, xp: 60, name: "troll" },
+    MonsterDef { glyph: b'h', color: 92, hp: 10, attack: 3, ac: 11, xp: 15, name: "hobgoblin" },
+    MonsterDef { glyph: b'B', color: 94, hp: 16, attack: 4, ac: 12, xp: 28, name: "bugbear" },
+    MonsterDef { glyph: b'b', color: 90, hp: 5, attack: 1, ac: 11, xp: 6, name: "bat" },
+    MonsterDef { glyph: b's', color: 92, hp: 8, attack: 2, ac: 11, xp: 12, name: "snake" },
+    MonsterDef { glyph: b'W', color: 95, hp: 18, attack: 4, ac: 13, xp: 42, name: "wraith" },
+    MonsterDef { glyph: b'Z', color: 97, hp: 14, attack: 3, ac: 13, xp: 24, name: "skeleton" },
+    MonsterDef { glyph: b'a', color: 93, hp: 6, attack: 2, ac: 10, xp: 12, name: "goblin archer" },
+    MonsterDef { glyph: b'A', color: 91, hp: 11, attack: 3, ac: 12, xp: 24, name: "orc archer" },
 ];
 
 impl MonsterKind {
@@ -47,6 +63,14 @@ impl MonsterKind {
             2 => Some(Self::Orc),
             3 => Some(Self::Ogre),
             4 => Some(Self::Troll),
+            5 => Some(Self::Hobgoblin),
+            6 => Some(Self::Bugbear),
+            7 => Some(Self::Bat),
+            8 => Some(Self::Snake),
+            9 => Some(Self::Wraith),
+            10 => Some(Self::Skeleton),
+            11 => Some(Self::GoblinArcher),
+            12 => Some(Self::OrcArcher),
             _ => None,
         }
     }
@@ -57,11 +81,58 @@ impl MonsterKind {
 
     pub(crate) fn attack_verb(self) -> &'static str {
         match self {
-            MonsterKind::Rat => "bites",
-            MonsterKind::Goblin => "stabs",
-            MonsterKind::Orc => "slashes",
+            MonsterKind::Rat | MonsterKind::Bat | MonsterKind::Snake => "bites",
+            MonsterKind::Goblin | MonsterKind::Hobgoblin => "stabs",
+            MonsterKind::Orc | MonsterKind::Bugbear => "slashes",
             MonsterKind::Ogre => "clubs",
             MonsterKind::Troll => "claws",
+            MonsterKind::Wraith => "drains the life from",
+            MonsterKind::Skeleton => "claws",
+            MonsterKind::GoblinArcher | MonsterKind::OrcArcher => "shoots",
+        }
+    }
+
+    pub(crate) fn is_goblinoid(self) -> bool {
+        matches!(
+            self,
+            MonsterKind::Goblin
+                | MonsterKind::Hobgoblin
+                | MonsterKind::Orc
+                | MonsterKind::Bugbear
+                | MonsterKind::GoblinArcher
+                | MonsterKind::OrcArcher
+        )
+    }
+
+    pub(crate) fn regenerates(self) -> bool {
+        self == MonsterKind::Troll
+    }
+
+    pub(crate) fn life_drain(self) -> bool {
+        self == MonsterKind::Wraith
+    }
+
+    pub(crate) fn venom_damage(self) -> i32 {
+        if self == MonsterKind::Snake { 2 } else { 0 }
+    }
+
+    pub(crate) fn damage_soak(self) -> i32 {
+        if self == MonsterKind::Skeleton { 2 } else { 0 }
+    }
+
+    pub(crate) fn ranged_range(self) -> i32 {
+        match self {
+            MonsterKind::GoblinArcher => 6,
+            MonsterKind::OrcArcher => 7,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn ranged_dice(self) -> Dice {
+        match self {
+            MonsterKind::GoblinArcher => Dice::new(1, 6),
+            MonsterKind::OrcArcher => Dice::new(1, 8),
+            _ => Dice::new(1, 4),
         }
     }
 }
@@ -760,6 +831,7 @@ pub struct Monster {
     pub(crate) x: usize,
     pub(crate) y: usize,
     pub(crate) hp: i32,
+    pub(crate) max_hp: i32,
     pub(crate) attack: i32,
     pub(crate) kind: MonsterKind,
 }
@@ -768,10 +840,12 @@ impl Monster {
     fn new(kind: MonsterKind, x: usize, y: usize, depth: u32) -> Self {
         let def = kind.def();
         let bonus = (depth.saturating_sub(1)) as i32;
+        let hp = def.hp + bonus * 2;
         Self {
             x,
             y,
-            hp: def.hp + bonus * 2,
+            hp,
+            max_hp: hp,
             attack: def.attack + bonus / 2,
             kind,
         }
@@ -2534,7 +2608,9 @@ impl DungeonState {
             let resolved = self.roll_weapon_damage(weapon, penalized);
             let parts = resolved.parts;
             let normal_damage = resolved.total;
-            let damage = normal_damage * crit_multiplier;
+            let crit_damage = normal_damage * crit_multiplier;
+            let soak = kind.damage_soak();
+            let damage = (crit_damage - soak).max(1);
             self.monsters[monster_index].hp -= damage;
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
@@ -2549,7 +2625,12 @@ impl DungeonState {
                 ""
             };
             let critical_note = if critical {
-                alloc::format!(", critical x{} = {}", crit_multiplier, damage)
+                alloc::format!(", critical x{} = {}", crit_multiplier, crit_damage)
+            } else {
+                alloc::string::String::new()
+            };
+            let soak_note = if soak > 0 {
+                alloc::format!(", bones absorbed {}", soak)
             } else {
                 alloc::string::String::new()
             };
@@ -2573,7 +2654,7 @@ impl DungeonState {
                 parts.level,
                 normal_damage,
                 penalty,
-                critical_note,
+                alloc::format!("{}{}", critical_note, soak_note),
                 capitalize(monster_name),
                 if dead { "has 0" } else { "still has" },
                 remaining
@@ -2582,7 +2663,7 @@ impl DungeonState {
             if dead {
                 let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
                 self.gain_xp(gained);
-                if kind == MonsterKind::Goblin
+                if kind.is_goblinoid()
                     && (self.rng.next_u32() % 100)
                         < (45 + self.charisma.max(0) / 2).min(70) as u32
                 {
@@ -2656,24 +2737,48 @@ impl DungeonState {
                 total_roll >= ac
             };
             if hit {
-                self.apply_damage(attack);
+                let venom = kind.venom_damage();
+                let total_damage = attack + venom;
+                self.apply_damage(total_damage);
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
                 msg.push(' ');
                 msg.push_str(kind.attack_verb());
                 msg.push_str(" you.");
                 self.set_message(&msg);
+                let venom_note = if venom > 0 {
+                    alloc::format!(" (including {} venom)", venom)
+                } else {
+                    alloc::string::String::new()
+                };
                 self.record_debug(alloc::format!(
-                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} damage. Player has {}/{} hit points.",
+                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} damage{}. Player has {}/{} hit points.",
                     capitalize(name),
                     raw_roll,
                     attack,
                     total_roll,
                     ac,
-                    attack,
+                    total_damage,
+                    venom_note,
                     self.hit_points,
                     self.max_hp()
                 ));
+                if kind.life_drain() {
+                    let monster = &mut self.monsters[index];
+                    if monster.hp < monster.max_hp {
+                        let drained = (monster.max_hp - monster.hp).min(total_damage);
+                        monster.hp += drained;
+                        let hp = monster.hp;
+                        let max_hp = monster.max_hp;
+                        self.record_debug(alloc::format!(
+                            "{} drained {} hit points and healed to {} / {}.",
+                            capitalize(name),
+                            drained,
+                            hp,
+                            max_hp
+                        ));
+                    }
+                }
             } else {
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
@@ -2690,6 +2795,14 @@ impl DungeonState {
                     self.max_hp()
                 ));
             }
+            return;
+        }
+        let range = kind.ranged_range();
+        if range > 0
+            && dx.abs().max(dy.abs()) <= range
+            && self.has_line_of_sight(mx, my, px, py)
+        {
+            self.monster_ranged_attack(kind, attack);
             return;
         }
         if dx.abs().max(dy.abs()) > 8 || !self.has_line_of_sight(mx, my, px, py) {
@@ -2722,10 +2835,83 @@ impl DungeonState {
         }
     }
 
+    fn monster_ranged_attack(&mut self, kind: MonsterKind, attack: i32) {
+        let name = kind.def().name;
+        let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
+        let total_roll = raw_roll + attack;
+        let ac = self.armor_class();
+        let hit = if raw_roll == 20 {
+            true
+        } else if raw_roll == 1 {
+            false
+        } else {
+            total_roll >= ac
+        };
+        if hit {
+            let dice = kind.ranged_dice();
+            let roll = dice.roll(&mut self.rng);
+            self.apply_damage(roll);
+            let mut msg = alloc::string::String::from("The ");
+            msg.push_str(name);
+            msg.push_str(" shoots you.");
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "{} shot player, rolled {} to hit plus {} attack = {} against AC {}; hit with {}d{} (rolled {}) for {} damage. Player has {}/{} hit points.",
+                capitalize(name),
+                raw_roll,
+                attack,
+                total_roll,
+                ac,
+                dice.count,
+                dice.sides,
+                roll,
+                roll,
+                self.hit_points,
+                self.max_hp()
+            ));
+        } else {
+            let mut msg = alloc::string::String::from("The ");
+            msg.push_str(name);
+            msg.push_str(" shoots at you and misses.");
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "{} shot player, rolled {} to hit plus {} attack = {} against AC {}; missed. Player has {}/{} hit points.",
+                capitalize(name),
+                raw_roll,
+                attack,
+                total_roll,
+                ac,
+                self.hit_points,
+                self.max_hp()
+            ));
+        }
+    }
+
     fn end_turn(&mut self) {
         self.turn += 1;
         for index in 0..self.monsters.len() {
             self.monster_turn(index);
+            let (regenerates, alive, hp, max_hp, name) = {
+                let monster = &self.monsters[index];
+                (
+                    monster.kind.regenerates(),
+                    monster.is_alive(),
+                    monster.hp,
+                    monster.max_hp,
+                    monster.kind.def().name,
+                )
+            };
+            if regenerates && alive && hp < max_hp {
+                let healed = (max_hp - hp).min(2);
+                self.monsters[index].hp = hp + healed;
+                self.record_debug(alloc::format!(
+                    "{} regenerated {} hit points ({} / {}).",
+                    capitalize(name),
+                    healed,
+                    hp + healed,
+                    max_hp
+                ));
+            }
             if self.is_dead() {
                 self.set_message("You die in the dungeon.");
                 break;
@@ -3329,36 +3515,103 @@ fn generate_level(seed: u64, depth: u32) -> (Vec<u8>, Vec<Room>, (usize, usize))
     (tiles, rooms, (sx, sy))
 }
 
+fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
+    let roll = rng.next_u32() % 100;
+    match depth {
+        1 => {
+            if roll < 50 { MonsterKind::Rat }
+            else if roll < 80 { MonsterKind::Goblin }
+            else if roll < 92 { MonsterKind::GoblinArcher }
+            else { MonsterKind::Bat }
+        }
+        2 => {
+            if roll < 20 { MonsterKind::Rat }
+            else if roll < 45 { MonsterKind::Goblin }
+            else if roll < 62 { MonsterKind::GoblinArcher }
+            else if roll < 76 { MonsterKind::Hobgoblin }
+            else if roll < 88 { MonsterKind::Orc }
+            else if roll < 95 { MonsterKind::Bat }
+            else { MonsterKind::Snake }
+        }
+        3 => {
+            if roll < 8 { MonsterKind::Rat }
+            else if roll < 25 { MonsterKind::Goblin }
+            else if roll < 40 { MonsterKind::GoblinArcher }
+            else if roll < 55 { MonsterKind::Hobgoblin }
+            else if roll < 70 { MonsterKind::Orc }
+            else if roll < 80 { MonsterKind::OrcArcher }
+            else if roll < 88 { MonsterKind::Bat }
+            else if roll < 95 { MonsterKind::Snake }
+            else { MonsterKind::Skeleton }
+        }
+        4 => {
+            if roll < 10 { MonsterKind::Goblin }
+            else if roll < 22 { MonsterKind::GoblinArcher }
+            else if roll < 35 { MonsterKind::Hobgoblin }
+            else if roll < 50 { MonsterKind::Orc }
+            else if roll < 63 { MonsterKind::OrcArcher }
+            else if roll < 74 { MonsterKind::Bugbear }
+            else if roll < 82 { MonsterKind::Snake }
+            else if roll < 90 { MonsterKind::Skeleton }
+            else if roll < 95 { MonsterKind::Ogre }
+            else { MonsterKind::Troll }
+        }
+        _ => {
+            if roll < 8 { MonsterKind::Goblin }
+            else if roll < 16 { MonsterKind::GoblinArcher }
+            else if roll < 26 { MonsterKind::Hobgoblin }
+            else if roll < 36 { MonsterKind::Orc }
+            else if roll < 46 { MonsterKind::OrcArcher }
+            else if roll < 56 { MonsterKind::Bugbear }
+            else if roll < 66 { MonsterKind::Ogre }
+            else if roll < 76 { MonsterKind::Skeleton }
+            else if roll < 84 { MonsterKind::Troll }
+            else if roll < 92 { MonsterKind::Wraith }
+            else if roll < 96 { MonsterKind::Snake }
+            else { MonsterKind::Bat }
+        }
+    }
+}
+
 fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Monster> {
     let mut monsters: Vec<Monster> = Vec::new();
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
     for (room_index, room) in rooms.iter().enumerate() {
-        if room_index == 0 || (rng.next_u32() % 100) >= 60 {
+        if room_index == 0 {
             continue;
         }
-        for _ in 0..4 {
-            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
-            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-            if (x as i32, y as i32) == spawn || (x == spawn.0 as usize && y == spawn.1 as usize) {
-                continue;
+        let room_monster_chance = (55 + depth * 3).min(85);
+        if rng.next_u32() % 100 >= room_monster_chance {
+            continue;
+        }
+        let kind = choose_monster_kind(depth, rng);
+        let mut count = 1usize;
+        if kind.is_goblinoid() {
+            // Goblinoid warbands grow more common and larger deeper down.
+            let group_chance = (35 + depth * 5).min(85);
+            if rng.next_u32() % 100 < group_chance {
+                let max_extra = (1 + (depth / 2).min(3)) as usize;
+                count = 2 + (rng.next_u32() as usize % max_extra);
             }
-            if monsters.iter().any(|m| m.x == x && m.y == y) {
-                continue;
+        } else if kind == MonsterKind::Bat && rng.next_u32() % 100 < 40 {
+            count = 2 + (rng.next_u32() as usize % 2);
+        }
+
+        for _ in 0..count {
+            for _ in 0..8 {
+                let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
+                let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+                if (x as i32, y as i32) == spawn
+                    || (x == spawn.0 as usize && y == spawn.1 as usize)
+                {
+                    continue;
+                }
+                if monsters.iter().any(|m| m.x == x && m.y == y) {
+                    continue;
+                }
+                monsters.push(Monster::new(kind, x, y, depth));
+                break;
             }
-            let roll = rng.next_u32() % 100;
-            let kind = if depth >= 5 && roll < 15 {
-                MonsterKind::Troll
-            } else if depth >= 5 && roll < 30 {
-                MonsterKind::Ogre
-            } else if depth >= 3 && roll < 50 {
-                MonsterKind::Orc
-            } else if depth >= 2 && roll < 70 {
-                MonsterKind::Goblin
-            } else {
-                MonsterKind::Rat
-            };
-            monsters.push(Monster::new(kind, x, y, depth));
-            break;
         }
     }
     monsters
@@ -3976,7 +4229,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, attack: 20, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
@@ -4541,6 +4794,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
+            max_hp: 100,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -4687,6 +4941,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 1,
+            max_hp: 1,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -4817,6 +5072,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
+            max_hp: 40,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -4875,6 +5131,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
+            max_hp: 40,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -5047,6 +5304,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
+            max_hp: 40,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -5119,6 +5377,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
+            max_hp: 100,
             attack: 0,
             kind: MonsterKind::Rat, // AC 9
         });
@@ -5131,6 +5390,79 @@ mod tests {
         let expected = parts.total_for(roll) * 3;
         state.attack_monster(0);
         assert_eq!(state.monsters[0].hp, 100 - expected);
+    }
+
+    #[test]
+    fn trolls_regenerate_and_goblinoids_spawn_in_groups() {
+        let mut state = DungeonState::new_with_seed(106);
+        state.px = 10;
+        state.py = 10;
+        state.monsters.clear();
+        state.debug_log.clear();
+        state.monsters.push(Monster {
+            x: 0,
+            y: 0,
+            hp: 5,
+            max_hp: 20,
+            attack: 0,
+            kind: MonsterKind::Troll,
+        });
+        state.end_turn();
+        assert_eq!(state.monsters[0].hp, 7);
+        let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
+        assert!(log.contains("regenerated 2"), "{log}");
+
+        let mut saw_group = false;
+        for seed in 0..100u64 {
+            let (_, rooms, _) = generate_level(seed, 4);
+            let mut rng = GameRng::new(seed ^ 0xabcd);
+            let monsters = spawn_monsters(&rooms, 4, &mut rng);
+            for kind in [
+                MonsterKind::Goblin,
+                MonsterKind::GoblinArcher,
+                MonsterKind::Hobgoblin,
+                MonsterKind::Orc,
+                MonsterKind::OrcArcher,
+                MonsterKind::Bugbear,
+            ] {
+                if monsters.iter().filter(|m| m.kind == kind).count() >= 2 {
+                    saw_group = true;
+                }
+            }
+        }
+        assert!(saw_group, "expected goblinoid warbands at depth 4");
+    }
+
+    #[test]
+    fn goblin_archers_shoot_from_range_without_moving() {
+        let mut state = DungeonState::new_with_seed(107);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.monsters.clear();
+        state.messages.clear();
+        state.debug_log.clear();
+        state.monsters.push(Monster {
+            x: 14,
+            y: 10,
+            hp: 6,
+            max_hp: 6,
+            attack: 2,
+            kind: MonsterKind::GoblinArcher,
+        });
+        state.rng = rng_with_first_d20(20);
+        let mut sim = state.rng;
+        let _hit = sim.next_u32();
+        let damage = (sim.next_u32() % 6 + 1) as i32;
+        let hp = state.hit_points;
+        state.end_turn();
+        assert_eq!(state.hit_points, hp - damage);
+        assert_eq!((state.monsters[0].x, state.monsters[0].y), (14, 10));
+        let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(message.contains("goblin archer shoots you"), "{message}");
+        let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
+        assert!(log.contains("shot player"), "{log}");
+        assert!(log.contains("1d6"), "{log}");
     }
 
 }

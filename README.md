@@ -231,6 +231,22 @@ magical gear more likely and allow larger bonuses. Player attacks also roll
 `d20 + weapon bonus` against the monster's AC, and a miss is reported with the
 weapon name.
 
+## Monsters
+
+Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
+goblins, hobgoblins, orcs, bugbears, ogres, trolls, wraiths, goblin archers,
+and orc archers can be found. Special abilities include:
+
+- **Trolls** regenerate 2 HP at the end of every turn while below maximum HP.
+- **Goblinoids** (goblins, hobgoblins, orcs, bugbears, and their archers)
+  spawn in warbands; the chance of a group and its size increase with depth.
+- **Goblin and orc archers** make ranged attacks with d6/d8 damage while the
+  player is in range and line of sight, instead of moving closer.
+- **Wraiths** drain life, healing themselves by the damage they inflict.
+- **Snakes** add 2 poison damage to a successful bite.
+- **Skeletons** absorb 2 points from each physical hit.
+- Bats sometimes appear in small groups.
+
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.

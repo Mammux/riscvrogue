@@ -10,7 +10,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 10;
+const VERSION: u16 = 11;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -67,6 +67,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(monster.x as u8);
         payload.push(monster.y as u8);
         push_i32(&mut payload, monster.hp);
+        push_i32(&mut payload, monster.max_hp);
         push_i32(&mut payload, monster.attack);
     }
     push_u16(&mut payload, state.items.len() as u16);
@@ -223,8 +224,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let hp = r.i32()?;
+        let max_hp = r.i32()?;
         let attack = r.i32()?;
-        monsters.push(Monster { x, y, hp, attack, kind });
+        monsters.push(Monster { x, y, hp, max_hp, attack, kind });
     }
 
     let item_len = r.u16()? as usize;
