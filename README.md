@@ -155,10 +155,11 @@ features implemented by the game:
   or gear item. `Esc` cancels the target prompt.
 - `f`, then a movement direction: fire your equipped ranged weapon in that
   direction. `Esc` cancels the firing prompt.
-- `c` (Wizard only), then `m` and a movement direction to cast Magic Missile,
-  or `i` to cast Identify. `Esc` cancels spell and target prompts. Whenever an
-  Identify target is requested, the inventory overlay opens and lists all
-  carried and equipped items with their letters.
+- `c` (Wizard or Paladin): Wizards choose `m` then a movement direction for
+  Magic Missile or `i` for Identify; Paladins choose `h` to cast Heal. `Esc`
+  cancels spell and target prompts. Whenever an Identify target is requested,
+  the inventory overlay opens and lists all carried and equipped items with
+  their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
@@ -667,33 +668,47 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
 - **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
 - **Rogue:** Finesse weapons gain `DEX / 2` damage; all classes use the
   standard D&D Dexterity modifier for AC.
-- **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, and all
-  incoming holy damage is halved (after gear soak).
-- **Wizard:** Intelligence determines the size of their mana pool. Wizards
-  can cast spells; other classes cannot cast class spells (they can still use
-  scrolls).
+- **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, all
+  incoming holy damage is halved (after gear soak), and Wisdom fuels a small
+  mana pool for the Heal spell.
+- **Wizard:** Intelligence determines the size of their mana pool and mana
+  regeneration. Wizards can cast Magic Missile and Identify; other classes
+  cannot cast class spells (they can still use scrolls).
 
-### Mana and Wizard spells
+### Mana and class spells
 
-A Wizard's maximum mana is `INT * 2`, plus 4 for each level above 1 and 4 for
-each dungeon depth below 1, and current mana is shown as `MP cur/max` next to
-HP in the HUD. Mana works like a spell-casting counterpart to hit points:
-gaining a level adds 4 maximum mana and restores 4 current mana (clamped to
-the maximum). Descending does not refill mana. Mana is saved with the game.
+Wizards have a large mana pool: maximum mana is `INT * 2`, plus 4 for each
+level above 1 and 4 for each dungeon depth below 1. Paladins have a small
+mana pool: maximum mana is `WIS`, plus 2 for each level above 1 and 2 for
+each dungeon depth below 1. Current mana is shown as `MP cur/max` next to HP
+in the HUD for both classes, and is saved with the game. Gaining a level adds
+4 maximum/current mana for a Wizard or 2 for a Paladin (clamped to the
+maximum). Descending does not refill mana.
 
-Press `c` to cast a spell:
+Spellcasters slowly regenerate 1 mana while below maximum: Wizards regain 1
+mana every `clamp(60 / INT, 2, 15)` turns, while Paladins regain 1 mana every
+`clamp(90 / WIS, 3, 20)` turns. Higher Intelligence or Wisdom therefore makes
+regeneration faster. Non-casting classes have no mana pool.
 
-- **Magic Missile** (`c`, `m`, then a direction) costs 3 mana. It automatically
-  hits the first visible monster along that direction (walls block it) for
-  `1d4 + wizard level` damage, so damage starts at 2–5 at level 1 and grows
-  every level. It bypasses armor soak and damage-type resistances. A killing
-  Magic Missile uses the normal XP, loot, and monster-drop path.
-- **Identify** (`c`, then `i`) costs 4 mana and uses the same target prompt as
-  an Identify scroll, revealing an unidentified scroll or one unidentified
-  gear item. Reading the prompt and cancelling still spends the mana.
+Press `c` to cast a class spell:
+
+- **Magic Missile** (Wizard: `c`, `m`, then a direction) costs 3 mana. It
+  automatically hits the first visible monster along that direction (walls
+  block it) for `1d4 + wizard level` damage, so damage starts at 2–5 at level
+  1 and grows every level. It bypasses armor soak and damage-type
+  resistances. A killing Magic Missile uses the normal XP, loot, and
+  monster-drop path.
+- **Identify** (Wizard: `c`, then `i`) costs 4 mana and uses the same target
+  prompt as an Identify scroll, revealing an unidentified scroll or one
+  unidentified gear item. Reading the prompt and cancelling still spends the
+  mana.
+- **Heal** (Paladin: `c`, then `h`) costs 4 mana and restores
+  `8 + WIS / 2` hit points (capped at maximum HP). Casting at full health is
+  refused without spending mana or a turn.
 
 Casting does not consume a turn if no valid target is found, no unidentified
-item exists, or mana is insufficient.
+item exists, the caster is already at full health, the spell is unknown to
+that class, or mana is insufficient.
 
 ## Testing
 

@@ -2185,6 +2185,7 @@ const HUNGER_VERY_HUNGRY_AT: i32 = 100;
 const MYTH_FOOD_SATIETY: i32 = 250;
 const MAGIC_MISSILE_COST: i32 = 3;
 const IDENTIFY_SPELL_COST: i32 = 4;
+const HEAL_SPELL_COST: i32 = 4;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -3552,7 +3553,7 @@ impl DungeonState {
             ItemPrompt::CastSpell => match letter {
                 b'm' => {
                     if self.class != CharacterClass::Wizard {
-                        self.set_message("Only wizards can cast spells.");
+                        self.set_message("You do not know that spell.");
                     } else if self.mana < MAGIC_MISSILE_COST {
                         self.set_message("Not enough mana.");
                     } else {
@@ -3561,7 +3562,18 @@ impl DungeonState {
                     }
                 }
                 b'i' => {
-                    let _ = self.cast_identify_spell();
+                    if self.class != CharacterClass::Wizard {
+                        self.set_message("You do not know that spell.");
+                    } else {
+                        let _ = self.cast_identify_spell();
+                    }
+                }
+                b'h' => {
+                    if self.class != CharacterClass::Paladin {
+                        self.set_message("You do not know that spell.");
+                    } else if self.cast_heal_spell() {
+                        self.end_turn();
+                    }
                 }
                 _ => self.replace_message("Cancelled."),
             },
@@ -4226,6 +4238,39 @@ impl DungeonState {
         true
     }
 
+    fn cast_heal_spell(&mut self) -> bool {
+        if self.class != CharacterClass::Paladin {
+            self.set_message("Only paladins can cast spells.");
+            return false;
+        }
+        if self.mana < HEAL_SPELL_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        if self.hit_points >= self.max_hp() {
+            self.set_message("You are already at full health.");
+            return false;
+        }
+        self.mana -= HEAL_SPELL_COST;
+        let before = self.hit_points;
+        let heal = 8 + self.wisdom.max(0) / 2;
+        self.hit_points = (self.hit_points + heal).min(self.max_hp());
+        let restored = self.hit_points - before;
+        self.set_message(&alloc::format!(
+            "Your healing spell restores {} hit points.",
+            restored
+        ));
+        self.record_debug(alloc::format!(
+            "Paladin cast Heal for {} mana ({} remaining), restoring {} hit points ({}/{}).",
+            HEAL_SPELL_COST,
+            self.mana,
+            restored,
+            self.hit_points,
+            self.max_hp()
+        ));
+        true
+    }
+
     fn has_unidentified_targets(&self) -> bool {
         self.scroll_stacks
             .iter()
@@ -4586,13 +4631,33 @@ impl DungeonState {
     }
 
     pub(crate) fn max_mana(&self) -> i32 {
-        if self.class != CharacterClass::Wizard {
-            return 0;
+        match self.class {
+            CharacterClass::Wizard => {
+                (self.intelligence.max(0) * 2
+                    + (self.level.saturating_sub(1) as i32) * 4
+                    + (self.depth as i32 - 1) * 4)
+                    .max(0)
+            }
+            CharacterClass::Paladin => {
+                (self.wisdom.max(0)
+                    + (self.level.saturating_sub(1) as i32) * 2
+                    + (self.depth as i32 - 1) * 2)
+                    .max(0)
+            }
+            _ => 0,
         }
-        (self.intelligence.max(0) * 2
-            + (self.level.saturating_sub(1) as i32) * 4
-            + (self.depth as i32 - 1) * 4)
-            .max(0)
+    }
+
+    fn mana_regeneration_period(&self) -> u8 {
+        match self.class {
+            CharacterClass::Wizard => {
+                (60 / self.intelligence.max(1)).clamp(2, 15) as u8
+            }
+            CharacterClass::Paladin => {
+                (90 / self.wisdom.max(1)).clamp(3, 20) as u8
+            }
+            _ => 0,
+        }
     }
 
     fn regeneration_period(&self) -> u8 {
@@ -4845,8 +4910,14 @@ impl DungeonState {
         while self.xp >= Self::xp_for_next_level(self.level) {
             self.level += 1;
             self.hit_points = (self.hit_points + 4).min(self.max_hp());
-            if self.class == CharacterClass::Wizard {
-                self.mana = (self.mana + 4).min(self.max_mana());
+            match self.class {
+                CharacterClass::Wizard => {
+                    self.mana = (self.mana + 4).min(self.max_mana());
+                }
+                CharacterClass::Paladin => {
+                    self.mana = (self.mana + 2).min(self.max_mana());
+                }
+                _ => {}
             }
             let mut msg = alloc::string::String::from("You attain level ");
             msg.push_str(&alloc::format!("{}!", self.level));
@@ -4918,7 +4989,10 @@ impl DungeonState {
         let potions = compact_count(self.total_potions() as u64);
         let class = self.class.short_label();
 
-        let hp_part = if self.class == CharacterClass::Wizard {
+        let hp_part = if matches!(
+            self.class,
+            CharacterClass::Wizard | CharacterClass::Paladin
+        ) {
             let mana = compact_count(self.mana.max(0) as u64);
             let max_mana = compact_count(self.max_mana() as u64);
             alloc::format!(" HP {}/{} MP {}/{}", hp, max_hp, mana, max_mana)
@@ -5161,7 +5235,7 @@ impl DungeonState {
                 "Fire: f then direction",
                 "Drop: d then letter",
                 "Quaff: q   Read: r   Wait: .",
-                "Cast (Wizard): c then m/i",
+                "Cast: c (Wizard/Paladin)",
                 "Stairs: > or #down Enter",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
@@ -5375,7 +5449,7 @@ impl DungeonState {
         ctx.set_sgr(95);
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
-        ctx.print("      Wisdom adds a little damage and AC.\n\n");
+        ctx.print("      Wisdom adds damage, AC, mana, and a healing spell.\n\n");
         ctx.set_sgr(96);
         ctx.print("  Z - Wizard\n");
         ctx.reset_style();
@@ -7134,6 +7208,24 @@ impl DungeonState {
                 ));
             }
         }
+        if !self.is_dead() && self.mana < self.max_mana() {
+            let period = self.mana_regeneration_period();
+            if period > 0 && self.turn % period as u64 == 0 {
+                self.mana += 1;
+                self.record_debug(alloc::format!(
+                    "Mana regeneration ({} {}, every {} turns) restored 1 mana ({}/{}).",
+                    if self.class == CharacterClass::Wizard { "INT" } else { "WIS" },
+                    if self.class == CharacterClass::Wizard {
+                        self.intelligence
+                    } else {
+                        self.wisdom
+                    },
+                    period,
+                    self.mana,
+                    self.max_mana()
+                ));
+            }
+        }
     }
 
     fn find_monster_at(&self, x: usize, y: usize) -> Option<usize> {
@@ -7384,10 +7476,8 @@ impl GameState for DungeonState {
                         self.item_prompt = Some(ItemPrompt::ReadScroll);
                         self.replace_message("Read which scroll? [a-z]");
                     }
-                    GameKey::Char(b'c') => {
-                        if self.class != CharacterClass::Wizard {
-                            self.set_message("You have no magical training.");
-                        } else {
+                    GameKey::Char(b'c') => match self.class {
+                        CharacterClass::Wizard => {
                             self.item_prompt = Some(ItemPrompt::CastSpell);
                             self.replace_message(&alloc::format!(
                                 "Cast which spell? [m Magic Missile {}, i Identify {}, Esc cancels]",
@@ -7395,7 +7485,15 @@ impl GameState for DungeonState {
                                 IDENTIFY_SPELL_COST
                             ));
                         }
-                    }
+                        CharacterClass::Paladin => {
+                            self.item_prompt = Some(ItemPrompt::CastSpell);
+                            self.replace_message(&alloc::format!(
+                                "Cast which spell? [h Heal {}, Esc cancels]",
+                                HEAL_SPELL_COST
+                            ));
+                        }
+                        _ => self.set_message("You have no magical training."),
+                    },
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
@@ -10310,6 +10408,155 @@ mod tests {
         assert!(!picking.choosing_class);
         assert_eq!(picking.class, CharacterClass::Wizard);
         assert_eq!(picking.mana, picking.max_mana());
+    }
+
+    #[test]
+    fn paladin_has_a_small_mana_pool_and_healing_spell() {
+        let mut state = DungeonState::new_with_seed(280);
+        state.select_class(CharacterClass::Paladin);
+        assert!((12..=15).contains(&state.wisdom));
+        assert_eq!(state.max_mana(), state.wisdom);
+        assert_eq!(state.mana, state.max_mana());
+        let hud = state.format_hud();
+        assert!(hud.contains("MP "), "{hud}");
+        assert!(hud.contains("Paladin"), "{hud}");
+        assert!(hud.contains(&alloc::format!(
+            "MP {}/{}",
+            state.mana, state.max_mana()
+        )), "{hud}");
+
+        let base_mana = state.max_mana();
+        state.gain_xp(20);
+        assert_eq!(state.level, 2);
+        assert_eq!(state.max_mana(), base_mana + 2);
+        assert_eq!(state.mana, base_mana + 2);
+
+        let mut heal_state = DungeonState::new_with_seed(281);
+        heal_state.select_class(CharacterClass::Paladin);
+        heal_state.monsters.clear();
+        heal_state.items.clear();
+        heal_state.equipment = [None; SLOT_COUNT];
+        heal_state.hit_points = 1;
+        heal_state.mana = heal_state.max_mana();
+        let wisdom = heal_state.wisdom;
+        let mana_before = heal_state.mana;
+        let turn_before = heal_state.turn;
+        tick_keys(&mut heal_state, b"c");
+        assert!(matches!(heal_state.item_prompt, Some(ItemPrompt::CastSpell)));
+        let (lines, _) = heal_state.wrapped_message_page();
+        assert!(lines.iter().any(|line| line.text.contains("h Heal")));
+        tick_keys(&mut heal_state, b"h");
+        assert!(heal_state.item_prompt.is_none());
+        assert_eq!(heal_state.mana, mana_before - HEAL_SPELL_COST);
+        assert_eq!(heal_state.hit_points, 1 + 8 + wisdom / 2);
+        assert_eq!(heal_state.turn, turn_before + 1);
+        let msg = core::str::from_utf8(heal_state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("healing spell restores"), "{msg}");
+
+        // Full health refuses the spell without spending mana or a turn.
+        heal_state.hit_points = heal_state.max_hp();
+        let mana_before = heal_state.mana;
+        let turn_before = heal_state.turn;
+        assert!(!heal_state.cast_heal_spell());
+        assert_eq!(heal_state.mana, mana_before);
+        assert_eq!(heal_state.turn, turn_before);
+        let msg = core::str::from_utf8(heal_state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("full health"), "{msg}");
+
+        // Low mana refuses the spell.
+        heal_state.hit_points = 1;
+        heal_state.mana = HEAL_SPELL_COST - 1;
+        assert!(!heal_state.cast_heal_spell());
+        assert_eq!(heal_state.hit_points, 1);
+        assert_eq!(heal_state.mana, HEAL_SPELL_COST - 1);
+        let msg = core::str::from_utf8(heal_state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Not enough mana"), "{msg}");
+
+        let mut wizard = DungeonState::new_with_seed(282);
+        wizard.select_class(CharacterClass::Wizard);
+        wizard.hit_points = 1;
+        wizard.mana = wizard.max_mana();
+        let mana_before = wizard.mana;
+        let turn_before = wizard.turn;
+        tick_keys(&mut wizard, b"c");
+        tick_keys(&mut wizard, b"h");
+        assert_eq!(wizard.hit_points, 1);
+        assert_eq!(wizard.mana, mana_before);
+        assert_eq!(wizard.turn, turn_before);
+        let msg = core::str::from_utf8(wizard.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("do not know"), "{msg}");
+
+        let mut paladin = DungeonState::new_with_seed(283);
+        paladin.select_class(CharacterClass::Paladin);
+        paladin.tiles = vec![TILE_ROOM; W * H];
+        paladin.lit = vec![true; W * H];
+        paladin.monsters.clear();
+        paladin.px = 10;
+        paladin.py = 10;
+        paladin.monsters.push(Monster {
+            x: 13,
+            y: 10,
+            hp: 10,
+            max_hp: 10,
+            attack: 0,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Skeleton,
+        });
+        let mana_before = paladin.mana;
+        tick_keys(&mut paladin, b"c");
+        tick_keys(&mut paladin, b"m");
+        assert_eq!(paladin.mana, mana_before);
+        let msg = core::str::from_utf8(paladin.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("do not know"), "{msg}");
+    }
+
+    #[test]
+    fn wizard_and_paladin_regenerate_mana_from_their_casting_stat() {
+        let mut wizard = DungeonState::new_with_seed(284);
+        wizard.select_class(CharacterClass::Wizard);
+        wizard.monsters.clear();
+        wizard.intelligence = 12;
+        let period_int_12 = wizard.mana_regeneration_period();
+        wizard.intelligence = 24;
+        let period_int_24 = wizard.mana_regeneration_period();
+        assert!(period_int_24 < period_int_12);
+        assert!(period_int_12 >= 2);
+        let period = wizard.mana_regeneration_period() as u64;
+        wizard.mana = wizard.max_mana() - 5;
+        let before = wizard.mana;
+        wizard.turn = period - 1;
+        wizard.end_turn();
+        assert_eq!(wizard.mana, before + 1);
+        wizard.mana = wizard.max_mana();
+        wizard.turn = period - 1;
+        wizard.end_turn();
+        assert_eq!(wizard.mana, wizard.max_mana());
+
+        let mut paladin = DungeonState::new_with_seed(285);
+        paladin.select_class(CharacterClass::Paladin);
+        paladin.monsters.clear();
+        paladin.wisdom = 10;
+        let period_wis_10 = paladin.mana_regeneration_period();
+        paladin.wisdom = 20;
+        let period_wis_20 = paladin.mana_regeneration_period();
+        assert!(period_wis_20 < period_wis_10);
+        assert!(period_wis_20 >= 3);
+        let period = paladin.mana_regeneration_period() as u64;
+        paladin.mana = paladin.max_mana() - 5;
+        let before = paladin.mana;
+        paladin.turn = period - 1;
+        paladin.end_turn();
+        assert_eq!(paladin.mana, before + 1);
+
+        let mut warrior = DungeonState::new_with_seed(286);
+        warrior.select_class(CharacterClass::Warrior);
+        warrior.monsters.clear();
+        assert_eq!(warrior.mana_regeneration_period(), 0);
+        warrior.turn = 9;
+        warrior.end_turn();
+        assert_eq!(warrior.mana, 0);
     }
 
     #[test]
