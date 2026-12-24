@@ -728,6 +728,8 @@ pub struct DungeonState {
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_edit: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
+    pub(crate) message_serial: u64,
+    pub(crate) action_serial: u64,
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
     pub(crate) command_buf: Vec<u8>,
@@ -778,6 +780,8 @@ impl DungeonState {
             item_prompt: None,
             pickup_edit: None,
             debug_log: Vec::new(),
+            message_serial: 0,
+            action_serial: 0,
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
             command_buf: Vec::new(),
@@ -790,6 +794,7 @@ impl DungeonState {
     }
 
     fn set_message(&mut self, text: &str) {
+        self.message_serial = self.message_serial.wrapping_add(1);
         self.messages.push(text.as_bytes().to_vec());
         if self.messages.len() > MESSAGE_HISTORY {
             let drop = self.messages.len() - MESSAGE_HISTORY;
@@ -2140,13 +2145,14 @@ impl DungeonState {
 
     fn begin_action(&mut self) {
         self.message_shown = self.messages.len();
+        self.action_serial = self.message_serial;
     }
 
-    fn finish_action(&mut self, before_len: usize) {
-        if self.messages.len() == before_len && before_len > 0 {
+    fn finish_action(&mut self) {
+        if self.message_serial == self.action_serial && !self.messages.is_empty() {
             // Keep the most recent line visible when an action produces no
             // new message of its own.
-            self.message_shown = before_len - 1;
+            self.message_shown = self.messages.len() - 1;
         }
     }
 
@@ -2632,7 +2638,6 @@ impl GameState for DungeonState {
                     return TickResult::Quit;
                 }
             } else {
-                let before = self.messages.len();
                 self.begin_action();
                 if !matches!(
                     key,
@@ -2751,7 +2756,7 @@ impl GameState for DungeonState {
                     GameKey::Char(_) | GameKey::Unknown => {}
                 }
                 if !reloaded {
-                    self.finish_action(before);
+                    self.finish_action();
                 }
             }
             // A menu key may have changed the font or tile style.
@@ -4518,6 +4523,43 @@ mod tests {
         assert!(text.contains("damage"), "{text}");
         assert!(text.contains("ACTION LOG"), "{text}");
         assert!(text.contains("Player attacked a rat"), "{text}");
+    }
+
+    #[test]
+    fn player_and_monster_messages_both_remain_visible_with_full_history() {
+        let mut state = DungeonState::new_with_seed(98);
+        state.class = CharacterClass::Warrior;
+        state.px = 10;
+        state.py = 10;
+        state.dexterity = 0;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 40,
+            attack: 2,
+            kind: MonsterKind::Rat,
+        });
+        for _ in 0..MESSAGE_HISTORY {
+            state.set_message("old message");
+        }
+        state.begin_action();
+        state.rng = rng_with_hit_rolls(&[9, 10]);
+        state.attack_monster(0);
+        state.end_turn();
+        state.finish_action();
+
+        let visible: Vec<alloc::string::String> = state.messages[state.message_shown.min(state.messages.len())..]
+            .iter()
+            .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+            .collect();
+        assert!(visible.iter().any(|m| m.contains("iron longsword")), "{visible:?}");
+        assert!(
+            visible.iter().any(|m| m.contains("rat hits you") || m.contains("rat misses you")),
+            "{visible:?}"
+        );
     }
 
 }

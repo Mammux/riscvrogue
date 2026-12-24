@@ -312,6 +312,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         item_prompt: None,
         pickup_edit: None,
         debug_log: Vec::new(),
+        message_serial: 0,
+        action_serial: 0,
         messages,
         message_shown: 0,
         command_buf: Vec::new(),
