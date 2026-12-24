@@ -172,6 +172,7 @@ pub struct FramebufferConsole {
     dirty: bool,
     keymap: KeymapMode,
     startup_resync_done: bool,
+    display_resync_pending: bool,
 }
 
 impl FramebufferConsole {
@@ -212,6 +213,7 @@ impl FramebufferConsole {
             dirty: false,
             keymap: KeymapMode::No,
             startup_resync_done: false,
+            display_resync_pending: false,
         };
 
         console.clear_screen();
@@ -310,6 +312,15 @@ impl FramebufferConsole {
             self.shift_down = event.value != KEY_RELEASE;
             return;
         }
+        // Cmd-Tab leaves Cocoa fullscreen in a stretched-redraw state. QEMU's
+        // Cocoa backend forwards the left Command key as Meta, so use its
+        // release as a cue to reapply the display mode on the next frame.
+        if event.code == 125 || event.code == 126 {
+            if event.value == KEY_RELEASE {
+                self.display_resync_pending = true;
+            }
+            return;
+        }
 
         if event.value != KEY_PRESS && event.value != KEY_REPEAT {
             return;
@@ -392,10 +403,14 @@ impl FramebufferConsole {
     /// host re-applies aspect-preserving scaling. The caller redraws the
     /// frame immediately afterward.
     fn maybe_startup_resync(&mut self) {
-        if self.startup_resync_done || crate::timer::now_ms() < 1200 {
+        let startup_due = !self.startup_resync_done && crate::timer::now_ms() >= 1200;
+        if startup_due {
+            self.startup_resync_done = true;
+        }
+        if !startup_due && !self.display_resync_pending {
             return;
         }
-        self.startup_resync_done = true;
+        self.display_resync_pending = false;
         let target_width = self.width;
         let target_height = self.height;
         if self.gpu.change_resolution(320, 200).is_err() {

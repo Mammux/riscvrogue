@@ -94,9 +94,11 @@ cargo build -p kernel
 cargo run -p kernel
 ```
 
-The default QEMU runner opens the graphical window with VirtIO GPU and
-keyboard. Without those devices the kernel falls back to the UART console on
-the serial port.
+The default QEMU runner opens the graphical window full-screen with aspect
+preserving zoom-to-fit, VirtIO GPU, and VirtIO keyboard. The kernel detects
+the Command-key release from macOS Cmd-Tab and reapplies the display mode so
+the fullscreen view does not remain stretched after switching Spaces. Without
+those devices the kernel falls back to the UART console on the serial port.
 
 ### Persistent saves
 

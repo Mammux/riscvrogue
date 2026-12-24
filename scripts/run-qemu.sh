@@ -23,7 +23,7 @@ exec qemu-system-riscv64 \
     -smp 1 \
     -m 128M \
     -bios default \
-    -display cocoa,zoom-to-fit=on,full-screen=on \
+    -display cocoa,zoom-to-fit=on,full-screen=on,left-command-key=on \
     -device virtio-gpu-device \
     -device virtio-keyboard-device \
     -drive if=none,id=drv0,format=raw,file="$IMAGE" \
