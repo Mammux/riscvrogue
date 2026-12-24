@@ -464,6 +464,7 @@ pub enum ItemKind {
     SiegeBallista = 77,
     ScrollEnchantWeapon = 78,
     ScrollDestroyWeapon = 79,
+    ScrollIdentify = 80,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -548,7 +549,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 80] = [
+const ITEM_KINDS: [ItemKind; 81] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -629,6 +630,7 @@ const ITEM_KINDS: [ItemKind; 80] = [
     ItemKind::SiegeBallista,
     ItemKind::ScrollEnchantWeapon,
     ItemKind::ScrollDestroyWeapon,
+    ItemKind::ScrollIdentify,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -788,7 +790,8 @@ impl ItemKind {
             ItemKind::ScrollEnchantArmor
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollEnchantWeapon
-            | ItemKind::ScrollDestroyWeapon => b'?',
+            | ItemKind::ScrollDestroyWeapon
+            | ItemKind::ScrollIdentify => b'?',
             ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -892,7 +895,8 @@ impl ItemKind {
             ItemKind::ScrollEnchantArmor
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollEnchantWeapon
-            | ItemKind::ScrollDestroyWeapon => "unidentified scroll",
+            | ItemKind::ScrollDestroyWeapon
+            | ItemKind::ScrollIdentify => "unidentified scroll",
             ItemKind::FoodRation => "food ration",
             ItemKind::FoodBread => "loaf of bread",
             ItemKind::FoodCheese => "wheel of cheese",
@@ -997,6 +1001,7 @@ impl ItemKind {
                 | ItemKind::ScrollDestroyArmor
                 | ItemKind::ScrollEnchantWeapon
                 | ItemKind::ScrollDestroyWeapon
+                | ItemKind::ScrollIdentify
         )
     }
 
@@ -1006,6 +1011,7 @@ impl ItemKind {
             ItemKind::ScrollDestroyArmor => "destroy armor",
             ItemKind::ScrollEnchantWeapon => "enchant weapon",
             ItemKind::ScrollDestroyWeapon => "destroy weapon",
+            ItemKind::ScrollIdentify => "identify",
             _ => "",
         }
     }
@@ -1111,6 +1117,7 @@ impl ItemKind {
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollEnchantWeapon
             | ItemKind::ScrollDestroyWeapon
+            | ItemKind::ScrollIdentify
             | ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -1241,6 +1248,7 @@ impl ItemKind {
             ItemKind::RunedSword | ItemKind::RunicArmor | ItemKind::NecroticScythe => 8,
             ItemKind::Potion
             | ItemKind::Gold
+            | ItemKind::ScrollIdentify
             | ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -1336,6 +1344,7 @@ impl ItemKind {
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollEnchantWeapon
             | ItemKind::ScrollDestroyWeapon
+            | ItemKind::ScrollIdentify
             | ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -2177,8 +2186,8 @@ const TILE_WEB: u8 = b'~';
 const TILE_CAMPFIRE: u8 = b'^';
 
 /// Possible gibberish labels for unidentified scrolls. Each new game assigns
-/// two distinct entries at random to Enchant Armor and Destroy Armor and
-/// stores that mapping in the save.
+/// distinct entries at random to each scroll spell and stores that mapping in
+/// the save.
 pub(crate) const SCROLL_LABELS: [&str; 10] = [
     "AB RACA DABRA",
     "KAZAM ZOT BAM",
@@ -2292,6 +2301,7 @@ pub(crate) enum ItemPrompt {
     Drop,
     Quaff,
     ReadScroll,
+    IdentifyTarget,
     Eat,
     Examine,
     Pickup,
@@ -2332,7 +2342,7 @@ pub struct DungeonState {
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
     pub(crate) scrolls_identified: u8,
-    pub(crate) scroll_labels: [u8; 4],
+    pub(crate) scroll_labels: [u8; 5],
     pub(crate) food_stacks: Vec<FoodStack>,
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
@@ -2751,6 +2761,7 @@ impl DungeonState {
             ItemKind::ScrollDestroyArmor => 2,
             ItemKind::ScrollEnchantWeapon => 4,
             ItemKind::ScrollDestroyWeapon => 8,
+            ItemKind::ScrollIdentify => 16,
             _ => 0,
         };
         bit != 0 && self.scrolls_identified & bit != 0
@@ -2762,6 +2773,7 @@ impl DungeonState {
             ItemKind::ScrollDestroyArmor => self.scroll_labels[1],
             ItemKind::ScrollEnchantWeapon => self.scroll_labels[2],
             ItemKind::ScrollDestroyWeapon => self.scroll_labels[3],
+            ItemKind::ScrollIdentify => self.scroll_labels[4],
             _ => 0,
         };
         SCROLL_LABELS
@@ -2791,6 +2803,7 @@ impl DungeonState {
             ItemKind::ScrollDestroyArmor => 2,
             ItemKind::ScrollEnchantWeapon => 4,
             ItemKind::ScrollDestroyWeapon => 8,
+            ItemKind::ScrollIdentify => 16,
             _ => 0,
         };
         self.scrolls_identified |= bit;
@@ -3502,6 +3515,13 @@ impl DungeonState {
                     self.end_turn();
                 }
             }
+            ItemPrompt::IdentifyTarget => {
+                if self.identify_item(letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::IdentifyTarget);
+                }
+            }
             ItemPrompt::Eat => {
                 if self.eat_food(letter) {
                     self.end_turn();
@@ -3607,6 +3627,9 @@ impl DungeonState {
                 }
                 ItemKind::ScrollDestroyWeapon => {
                     "reading it destroys a random wielded weapon"
+                }
+                ItemKind::ScrollIdentify => {
+                    "reading it reveals the identity of one other unidentified item chosen by inventory letter; currently only unidentified scrolls can be targeted"
                 }
                 _ => "it has no known effect",
             };
@@ -3998,8 +4021,43 @@ impl DungeonState {
             ItemKind::ScrollDestroyArmor => self.cast_destroy_armor(),
             ItemKind::ScrollEnchantWeapon => self.cast_enchant_weapon(),
             ItemKind::ScrollDestroyWeapon => self.cast_destroy_weapon(),
+            ItemKind::ScrollIdentify => {
+                if self
+                    .scroll_stacks
+                    .iter()
+                    .any(|stack| !self.is_scroll_identified(stack.kind))
+                {
+                    self.item_prompt = Some(ItemPrompt::IdentifyTarget);
+                    return false;
+                }
+                self.set_message("Nothing happens. You have no unidentified items.");
+            }
             _ => {}
         }
+        true
+    }
+
+    fn identify_item(&mut self, letter: u8) -> bool {
+        let Some(index) = self.scroll_stack_for_letter(letter) else {
+            self.set_message("No unidentified item with that letter.");
+            return false;
+        };
+        let kind = self.scroll_stacks[index].kind;
+        if self.is_scroll_identified(kind) {
+            self.set_message("That item is already identified.");
+            return false;
+        }
+        let old_name = self.scroll_display_name(kind, false);
+        let new_name = self.scroll_display_name(kind, true);
+        self.mark_scroll_identified(kind);
+        self.set_message(&alloc::format!(
+            "You identify the {} as a {}!",
+            old_name, new_name
+        ));
+        self.record_debug(alloc::format!(
+            "Player identified the {} as a {}.",
+            old_name, new_name
+        ));
         true
     }
 
@@ -4995,6 +5053,7 @@ impl DungeonState {
                         ItemPrompt::Drop => "Drop which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
+                        ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
                         ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
@@ -8445,9 +8504,9 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
     }
 }
 
-fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 4] {
+fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 5] {
     let count = SCROLL_LABELS.len();
-    let mut labels = [0u8; 4];
+    let mut labels = [0u8; 5];
     let mut selected = 0usize;
     while selected < labels.len() {
         let candidate = (rng.next_u32() as usize % count) as u8;
@@ -8480,13 +8539,15 @@ fn random_meal_kind<R: RngCore>(rng: &mut R) -> ItemKind {
 }
 
 fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
-    if roll < 5 {
+    if roll < 6 {
+        Some(ItemKind::ScrollIdentify)
+    } else if roll < 11 {
         Some(ItemKind::ScrollEnchantArmor)
-    } else if roll < 7 {
+    } else if roll < 13 {
         Some(ItemKind::ScrollDestroyArmor)
-    } else if roll < 12 {
+    } else if roll < 18 {
         Some(ItemKind::ScrollEnchantWeapon)
-    } else if roll < 14 {
+    } else if roll < 20 {
         Some(ItemKind::ScrollDestroyWeapon)
     } else {
         None
@@ -8494,11 +8555,13 @@ fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
 }
 
 fn monster_scroll_kind_for_roll(roll: u32) -> ItemKind {
-    if roll < 40 {
+    if roll < 30 {
+        ItemKind::ScrollIdentify
+    } else if roll < 55 {
         ItemKind::ScrollEnchantArmor
-    } else if roll < 50 {
+    } else if roll < 63 {
         ItemKind::ScrollDestroyArmor
-    } else if roll < 90 {
+    } else if roll < 93 {
         ItemKind::ScrollEnchantWeapon
     } else {
         ItemKind::ScrollDestroyWeapon
@@ -12985,32 +13048,39 @@ mod tests {
         let (lines, _) = state.wrapped_message_page();
         assert!(lines.iter().any(|line| line.text.contains("Read which scroll")));
 
-        for roll in 0..5 {
+        for roll in 0..6 {
+            assert_eq!(
+                scroll_kind_for_roll(roll),
+                Some(ItemKind::ScrollIdentify)
+            );
+        }
+        for roll in 6..11 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollEnchantArmor)
             );
         }
-        for roll in 5..7 {
+        for roll in 11..13 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollDestroyArmor)
             );
         }
-        for roll in 7..12 {
+        for roll in 13..18 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollEnchantWeapon)
             );
         }
-        for roll in 12..14 {
+        for roll in 18..20 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollDestroyWeapon)
             );
         }
-        assert_eq!(scroll_kind_for_roll(14), None);
+        assert_eq!(scroll_kind_for_roll(20), None);
 
+        let mut identify = 0usize;
         let mut enchant_armor = 0usize;
         let mut destroy_armor = 0usize;
         let mut enchant_weapon = 0usize;
@@ -13030,6 +13100,7 @@ mod tests {
             );
             for item in items {
                 match item.kind {
+                    ItemKind::ScrollIdentify => identify += 1,
                     ItemKind::ScrollEnchantArmor => enchant_armor += 1,
                     ItemKind::ScrollDestroyArmor => destroy_armor += 1,
                     ItemKind::ScrollEnchantWeapon => enchant_weapon += 1,
@@ -13038,6 +13109,7 @@ mod tests {
                 }
             }
         }
+        assert!(identify > 0);
         assert!(enchant_armor > 0);
         assert!(destroy_armor > 0);
         assert!(enchant_weapon > 0);
@@ -13053,8 +13125,9 @@ mod tests {
             ItemKind::ScrollDestroyArmor,
             ItemKind::ScrollEnchantWeapon,
             ItemKind::ScrollDestroyWeapon,
+            ItemKind::ScrollIdentify,
         ];
-        let mut seen: Vec<[u8; 4]> = Vec::new();
+        let mut seen: Vec<[u8; 5]> = Vec::new();
         for seed in 0..64u64 {
             let state = DungeonState::new_with_seed(seed);
             let labels = state.scroll_labels;
@@ -13077,6 +13150,97 @@ mod tests {
             seen.iter().any(|labels| *labels != seen[0]),
             "scroll aliases should vary between games"
         );
+    }
+
+    #[test]
+    fn identify_scroll_reveals_another_unidentified_item() {
+        let mut state = DungeonState::new_with_seed(262);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollIdentify,
+            count: 2,
+            letter: b'b',
+        });
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantArmor,
+            count: 1,
+            letter: b'c',
+        });
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollDestroyWeapon,
+            count: 1,
+            letter: b'd',
+        });
+        let armor_label = state.scroll_label(ItemKind::ScrollEnchantArmor);
+        assert!(!state.is_scroll_identified(ItemKind::ScrollIdentify));
+        assert!(!state.is_scroll_identified(ItemKind::ScrollEnchantArmor));
+        let turn_before = state.turn;
+
+        // Reading an unidentified identify scroll reveals itself, consumes one
+        // copy, and prompts for another unidentified item.
+        state.item_prompt = Some(ItemPrompt::ReadScroll);
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        assert!(state.is_scroll_identified(ItemKind::ScrollIdentify));
+        assert_eq!(state.turn, turn_before);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        assert_eq!(state.scroll_stacks[0].count, 1);
+        assert!(!state.is_scroll_identified(ItemKind::ScrollEnchantArmor));
+
+        // Already-identified targets are refused and the prompt stays open.
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        assert_eq!(state.turn, turn_before);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("already identified"), "{msg}");
+
+        // Choosing the unidentified armor scroll reveals it and ends the turn.
+        state.handle_item_prompt(GameKey::Char(b'c'));
+        assert!(state.is_scroll_identified(ItemKind::ScrollEnchantArmor));
+        assert!(!state.is_scroll_identified(ItemKind::ScrollDestroyWeapon));
+        assert_eq!(state.turn, turn_before + 1);
+        assert!(state.item_prompt.is_none());
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains(armor_label), "{msg}");
+        assert!(msg.contains("scroll of enchant armor"), "{msg}");
+        assert_eq!(state.scroll_stacks.len(), 3);
+        assert_eq!(state.scroll_stacks[0].kind, ItemKind::ScrollIdentify);
+        assert_eq!(state.scroll_stacks[0].count, 1);
+        assert_eq!(state.scroll_stacks[1].kind, ItemKind::ScrollEnchantArmor);
+        assert_eq!(state.scroll_stacks[1].count, 1);
+
+        // The remaining identified identify scroll can reveal the last scroll.
+        state.item_prompt = Some(ItemPrompt::ReadScroll);
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        state.handle_item_prompt(GameKey::Char(b'd'));
+        assert!(state.is_scroll_identified(ItemKind::ScrollDestroyWeapon));
+        assert_eq!(state.scroll_stacks.len(), 2);
+        assert!(!state
+            .scroll_stacks
+            .iter()
+            .any(|stack| stack.kind == ItemKind::ScrollIdentify));
+        assert_eq!(state.turn, turn_before + 2);
+
+        // With nothing left to identify, reading identify consumes it cleanly.
+        let mut empty = DungeonState::new_with_seed(263);
+        empty.select_class(CharacterClass::Warrior);
+        empty.scroll_stacks.clear();
+        empty.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollIdentify,
+            count: 1,
+            letter: b'b',
+        });
+        assert!(empty.read_scroll(b'b'));
+        assert!(empty.scroll_stacks.is_empty());
+        assert!(empty.item_prompt.is_none());
+        let msg = core::str::from_utf8(empty.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no unidentified items"), "{msg}");
     }
 
     #[test]

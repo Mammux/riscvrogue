@@ -150,7 +150,9 @@ features implemented by the game:
 - `e`, then a food letter: eat one food item from that stack.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
   potion.
-- `r`, then a scroll letter: read a spell scroll.
+- `r`, then a scroll letter: read a spell scroll. If it is an Identify
+  scroll, choose a second item letter to identify another unidentified item
+  (currently an unidentified scroll). `Esc` cancels the target prompt.
 - `f`, then a movement direction: fire your equipped ranged weapon in that
   direction. `Esc` cancels the firing prompt.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
@@ -400,11 +402,12 @@ consumed if you are not affected).
 ## Scrolls and spells
 
 Spell scrolls are consumable items (`?`) found as rare floor loot and monster
-drops. Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
-Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell
-stack like potions in a single inventory slot with a sticky letter.
+drops. Identify scrolls are the most common; Enchant Armor and Enchant Weapon
+scrolls are uncommon, while Destroy Armor and Destroy Weapon scrolls are rarer
+still. Scrolls of the same spell stack like potions in a single inventory slot
+with a sticky letter.
 
-At the start of each new game, the four scroll spells are assigned distinct
+At the start of each new game, the five scroll spells are assigned distinct
 gibberish aliases at random from a fixed pool (for example `scroll labeled AB
 RACA DABRA` and `scroll labeled KAZAM ZOT BAM`). The random alias mapping is
 stored in the save file. Until the player reads a scroll of a spell for the
@@ -412,6 +415,10 @@ first time, that spell's scrolls show only its gibberish alias, including in
 pickup, ground, inventory, and examination text. Reading the first scroll
 identifies that spell for the rest of the run.
 
+- **Identify** — after its own identity is revealed (if it was still unknown),
+  prompts for the inventory letter of another unidentified item and reveals
+  its identity. For now, only unidentified scrolls can be targeted; the same
+  prompt is intended for additional unidentified item types in the future.
 - **Enchant Armor** — raises the magical bonus of one random worn armor piece
   (body armor, shield, helmet, gloves, trousers, or boots) by 1. Once its
   bonus exceeds +3, each further enchantment has an increasing chance to

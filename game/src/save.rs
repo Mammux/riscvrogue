@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 25;
+const VERSION: u16 = 26;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -297,10 +297,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         potion_stacks.push(PotionStack { kind, count, letter, myth_id });
     }
     let scrolls_identified = r.u8()?;
-    if scrolls_identified & !0b1111 != 0 {
+    if scrolls_identified & !0b1_1111 != 0 {
         return None;
     }
-    let mut scroll_labels = [0u8; 4];
+    let mut scroll_labels = [0u8; 5];
     for index in 0..scroll_labels.len() {
         let label = r.u8()?;
         if label as usize >= SCROLL_LABELS.len() {
@@ -786,11 +786,16 @@ mod tests {
             count: 1,
             letter: b'e',
         });
-        state.scrolls_identified = 0b1111;
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollIdentify,
+            count: 2,
+            letter: b'f',
+        });
+        state.scrolls_identified = 0b1_1111;
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
         assert_eq!(loaded.scroll_stacks, state.scroll_stacks);
-        assert_eq!(loaded.scrolls_identified, 0b1111);
+        assert_eq!(loaded.scrolls_identified, 0b1_1111);
         assert_eq!(loaded.scroll_labels, state.scroll_labels);
         assert_eq!(encode(&loaded), bytes);
     }
