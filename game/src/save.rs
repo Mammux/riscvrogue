@@ -10,7 +10,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 13;
+const VERSION: u16 = 14;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -40,6 +40,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
+    push_u16(&mut payload, state.unique_mask);
     payload.push(state.speed);
     payload.push(state.class as u8);
     push_u32(&mut payload, state.level);
@@ -85,12 +86,14 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.y as u8);
         push_u16(&mut payload, item.amount);
         payload.push(item.bonus);
+        payload.push(item.unique);
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     for gear in &state.inventory {
         payload.push(gear.kind as u8);
         payload.push(gear.bonus);
         payload.push(gear.letter);
+        payload.push(gear.unique);
     }
     for slot in 0..SLOT_COUNT {
         match state.equipment[slot] {
@@ -99,8 +102,10 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(gear.kind as u8);
                 payload.push(gear.bonus);
                 payload.push(gear.letter);
+                payload.push(gear.unique);
             }
             None => {
+                payload.push(0);
                 payload.push(0);
                 payload.push(0);
                 payload.push(0);
@@ -184,6 +189,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if depth == 0 {
         return None;
     }
+    let unique_mask = r.u16()?;
     let speed = r.u8()?;
     if speed == 0 || speed > 99 {
         return None;
@@ -273,10 +279,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         let amount = r.u16()?;
         let bonus = r.u8()?;
+        let unique = r.u8()?;
         if bonus > 5 {
             return None;
         }
-        items.push(Item { x, y, kind, amount, bonus });
+        items.push(Item { x, y, kind, amount, bonus, unique });
     }
 
     let inv_len = r.u16()? as usize;
@@ -288,11 +295,13 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let kind = ItemKind::from_u8(r.u8()?)?;
         let bonus = r.u8()?;
         let letter = r.u8()?;
+        let unique = r.u8()?;
         if bonus > 5 {
             return None;
         }
         let mut gear = Gear::with_bonus(kind, bonus);
         gear.letter = letter;
+        gear.unique = unique;
         inventory.push(gear);
     }
     let mut equipment = [None; SLOT_COUNT];
@@ -301,12 +310,14 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let kind = r.u8()?;
         let bonus = r.u8()?;
         let letter = r.u8()?;
+        let unique = r.u8()?;
         if bonus > 5 {
             return None;
         }
         if present != 0 {
             let mut gear = Gear::with_bonus(ItemKind::from_u8(kind)?, bonus);
             gear.letter = letter;
+            gear.unique = unique;
             *slot = Some(gear);
         }
     }
@@ -342,6 +353,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         keymap_dirty: true,
         seed,
         depth,
+        unique_mask,
         speed,
         class,
         level,
@@ -474,9 +486,10 @@ mod tests {
         let mut armor = Gear::with_bonus(ItemKind::GoblinArmor, 2);
         armor.letter = b'b';
         state.equipment[5] = Some(armor);
-        let mut rapier = Gear::with_bonus(ItemKind::Rapier, 4);
+        let mut rapier = Gear::unique_gear(1).unwrap();
         rapier.letter = b'q';
         state.inventory.push(rapier);
+        state.unique_mask = 1;
         state.rng.next_u64();
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
@@ -502,8 +515,10 @@ mod tests {
         assert_eq!(loaded.equipment[4].unwrap().bonus, 3);
         assert_eq!(loaded.equipment[4].unwrap().letter, b'a');
         assert_eq!(loaded.equipment[5].unwrap().letter, b'b');
-        assert_eq!(loaded.inventory.last().unwrap().bonus, 4);
+        assert_eq!(loaded.inventory.last().unwrap().unique, 1);
+        assert_eq!(loaded.inventory.last().unwrap().name(), "Restbringer");
         assert_eq!(loaded.inventory.last().unwrap().letter, b'q');
+        assert_eq!(loaded.unique_mask, 1);
         assert_eq!(loaded.potion_stacks[0].letter, b'c');
         assert_eq!(loaded.potion_stacks[1].letter, b'p');
         assert_eq!(loaded.poisoned_turns, 4);

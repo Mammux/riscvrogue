@@ -245,6 +245,16 @@ caps it at +5, medium armor at +2, and heavy armor at +0. Paladins add another
 `WIS / 10` to AC. Monsters hit when `d20 + attack >= AC`, so higher AC makes
 attacks miss more often. There is no separate flat damage reduction.
 
+Gear also changes defense by damage type. Examples: chain mail gives +2 AC
+against slashing and −2 against bludgeoning and soaks 1 slashing; plate gives
++2 slashing/+1 piercing and −2 bludgeoning with 1 soak against slashing and
+piercing; runic armor gives +2 AC against fire/cold, −1 against unholy, and
+soaks 1 fire/cold/necrotic. Padded armor is warm against cold (+1 AC, soak 1)
+but weak to fire (−1 AC); leather armor is +1 against bludgeoning and −1
+against fire; wooden shields resist piercing but are weak to fire; steel
+shields resist slashing/piercing but are weak to bludgeoning. The debug
+overlay lists every active typed AC modifier and soak value.
+
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5` (shown in inventory and messages, e.g. `rapier +2`). Jewelry
 never receives a random enhancement; its one listed effect is its identity. Weapons add their bonus
@@ -275,6 +285,22 @@ common; potions of cure poison begin appearing at depth 2 and potions of cure
 disease at depth 3. Each potion type stacks separately and keeps its own
 inventory letter. Quaffing a cure removes the matching condition (or is simply
 consumed if you are not affected).
+
+## Unique items
+
+Each playthrough can spawn at most one copy of each named artifact. The game
+tracks which uniques have appeared in the save, whether they are on the
+ground, carried, equipped, or dropped. Unique items can appear as rare floor
+loot or monster drops on deeper levels:
+
+- **Restbringer** — a steel longsword +2 that deals holy damage.
+- **Frostfang** — a rapier +2 that deals cold damage.
+- **Emberbrand** — an iron longsword +2 that deals fire damage.
+- **Grimhold** — a warhammer +2 that deals unholy damage.
+- **Nightreaver** — a scythe +2 that deals necrotic damage (×3 critical).
+
+Unique items have gold-colored map symbols and display under their artifact
+name in inventory and combat messages.
 
 ## Monsters
 
@@ -327,7 +353,8 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
 - **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
 - **Rogue:** Dexterity adds `DEX / 2` to AC instead of `DEX / 4`, still subject
   to the armor weight cap, and finesse weapons gain `DEX / 2` damage.
-- **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC.
+- **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, and all
+  incoming holy damage is halved (after gear soak).
 
 ## Testing
 

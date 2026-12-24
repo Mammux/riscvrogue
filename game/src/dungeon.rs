@@ -29,6 +29,7 @@ pub enum MonsterKind {
     OrcArcher = 12,
     FrostTroll = 13,
     FireImp = 14,
+    Zealot = 15,
 }
 
 pub(crate) struct MonsterDef {
@@ -41,7 +42,7 @@ pub(crate) struct MonsterDef {
     pub(crate) name: &'static str,
 }
 
-pub(crate) const MONSTERS: [MonsterDef; 15] = [
+pub(crate) const MONSTERS: [MonsterDef; 16] = [
     MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat" },
     MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin" },
     MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc" },
@@ -57,6 +58,7 @@ pub(crate) const MONSTERS: [MonsterDef; 15] = [
     MonsterDef { glyph: b'A', color: 91, hp: 11, attack: 3, ac: 12, xp: 24, name: "orc archer" },
     MonsterDef { glyph: b'F', color: 96, hp: 28, attack: 6, ac: 14, xp: 55, name: "frost troll" },
     MonsterDef { glyph: b'i', color: 91, hp: 10, attack: 3, ac: 12, xp: 18, name: "fire imp" },
+    MonsterDef { glyph: b'z', color: 93, hp: 12, attack: 3, ac: 12, xp: 20, name: "zealot" },
 ];
 
 impl MonsterKind {
@@ -77,6 +79,7 @@ impl MonsterKind {
             12 => Some(Self::OrcArcher),
             13 => Some(Self::FrostTroll),
             14 => Some(Self::FireImp),
+            15 => Some(Self::Zealot),
             _ => None,
         }
     }
@@ -97,6 +100,7 @@ impl MonsterKind {
             MonsterKind::GoblinArcher | MonsterKind::OrcArcher => "shoots",
             MonsterKind::FrostTroll => "claws",
             MonsterKind::FireImp => "burns",
+            MonsterKind::Zealot => "smites",
         }
     }
 
@@ -122,6 +126,7 @@ impl MonsterKind {
             MonsterKind::Wraith => DamageType::Necrotic,
             MonsterKind::FireImp => DamageType::Fire,
             MonsterKind::FrostTroll => DamageType::Cold,
+            MonsterKind::Zealot => DamageType::Holy,
             _ => DamageType::Slashing,
         }
     }
@@ -276,7 +281,35 @@ impl DamageType {
             DamageType::Radiant => "radiant",
         }
     }
+
+    pub(crate) fn short_label(self) -> &'static str {
+        match self {
+            DamageType::Slashing => "slash",
+            DamageType::Piercing => "pierce",
+            DamageType::Bludgeoning => "blunt",
+            DamageType::Fire => "fire",
+            DamageType::Cold => "cold",
+            DamageType::Poison => "poison",
+            DamageType::Holy => "holy",
+            DamageType::Unholy => "unholy",
+            DamageType::Necrotic => "necro",
+            DamageType::Radiant => "radiant",
+        }
+    }
 }
+
+pub(crate) const ALL_DAMAGE_TYPES: [DamageType; 10] = [
+    DamageType::Slashing,
+    DamageType::Piercing,
+    DamageType::Bludgeoning,
+    DamageType::Fire,
+    DamageType::Cold,
+    DamageType::Poison,
+    DamageType::Holy,
+    DamageType::Unholy,
+    DamageType::Necrotic,
+    DamageType::Radiant,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Dice {
@@ -911,6 +944,49 @@ impl ItemKind {
         }
     }
 
+    /// Extra AC (or penalty) against a specific damage type while worn.
+    pub(crate) fn ac_modifier_vs(self, damage_type: DamageType) -> i32 {
+        use DamageType::*;
+        match (self, damage_type) {
+            (ItemKind::PaddedArmor, Cold) => 1,
+            (ItemKind::PaddedArmor, Fire) => -1,
+            (ItemKind::LeatherArmor, Bludgeoning) => 1,
+            (ItemKind::LeatherArmor, Fire) => -1,
+            (ItemKind::ChainMail, Slashing) => 2,
+            (ItemKind::ChainMail, Bludgeoning) => -2,
+            (ItemKind::PlateArmor, Slashing) => 2,
+            (ItemKind::PlateArmor, Piercing) => 1,
+            (ItemKind::PlateArmor, Bludgeoning) => -2,
+            (ItemKind::RunicArmor, Fire) | (ItemKind::RunicArmor, Cold) => 2,
+            (ItemKind::RunicArmor, Unholy) => -1,
+            (ItemKind::GoblinArmor, Piercing) => 1,
+            (ItemKind::GoblinArmor, Holy) => -1,
+            (ItemKind::WoodenShield, Piercing) => 1,
+            (ItemKind::WoodenShield, Fire) => -1,
+            (ItemKind::SteelShield, Slashing) | (ItemKind::SteelShield, Piercing) => 1,
+            (ItemKind::SteelShield, Bludgeoning) => -1,
+            (ItemKind::LeatherCap, Cold) => 1,
+            (ItemKind::LeatherCap, Fire) => -1,
+            (ItemKind::IronHelmet, Slashing) => 1,
+            (ItemKind::IronHelmet, Bludgeoning) => -1,
+            _ => 0,
+        }
+    }
+
+    /// Flat damage soaked from the first points of a specific damage type.
+    pub(crate) fn soak_vs(self, damage_type: DamageType) -> i32 {
+        use DamageType::*;
+        match (self, damage_type) {
+            (ItemKind::PaddedArmor, Cold) => 1,
+            (ItemKind::ChainMail, Slashing) => 1,
+            (ItemKind::PlateArmor, Slashing) | (ItemKind::PlateArmor, Piercing) => 1,
+            (ItemKind::RunicArmor, Fire)
+            | (ItemKind::RunicArmor, Cold)
+            | (ItemKind::RunicArmor, Necrotic) => 1,
+            _ => 0,
+        }
+    }
+
     /// Heaviest armor category: 0 light, 1 medium, 2 heavy.
     pub(crate) fn armor_weight(self) -> u8 {
         match self {
@@ -926,6 +1002,66 @@ impl ItemKind {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct UniqueDef {
+    pub(crate) id: u8,
+    pub(crate) name: &'static str,
+    pub(crate) base: ItemKind,
+    pub(crate) bonus: u8,
+    pub(crate) damage_type: DamageType,
+    pub(crate) min_depth: u32,
+}
+
+pub(crate) const UNIQUE_ITEMS: [UniqueDef; 5] = [
+    UniqueDef {
+        id: 1,
+        name: "Restbringer",
+        base: ItemKind::SteelLongsword,
+        bonus: 2,
+        damage_type: DamageType::Holy,
+        min_depth: 4,
+    },
+    UniqueDef {
+        id: 2,
+        name: "Frostfang",
+        base: ItemKind::Rapier,
+        bonus: 2,
+        damage_type: DamageType::Cold,
+        min_depth: 4,
+    },
+    UniqueDef {
+        id: 3,
+        name: "Emberbrand",
+        base: ItemKind::IronLongsword,
+        bonus: 2,
+        damage_type: DamageType::Fire,
+        min_depth: 3,
+    },
+    UniqueDef {
+        id: 4,
+        name: "Grimhold",
+        base: ItemKind::Warhammer,
+        bonus: 2,
+        damage_type: DamageType::Unholy,
+        min_depth: 5,
+    },
+    UniqueDef {
+        id: 5,
+        name: "Nightreaver",
+        base: ItemKind::Scythe,
+        bonus: 2,
+        damage_type: DamageType::Necrotic,
+        min_depth: 6,
+    },
+];
+
+fn unique_def(id: u8) -> Option<&'static UniqueDef> {
+    if id == 0 {
+        return None;
+    }
+    UNIQUE_ITEMS.get(id as usize - 1)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Gear {
     pub(crate) kind: ItemKind,
@@ -933,25 +1069,43 @@ pub(crate) struct Gear {
     pub(crate) bonus: u8,
     /// Sticky inventory letter (b'a'..=b'z'), or 0 when not in inventory.
     pub(crate) letter: u8,
+    /// Unique artifact id (0 for ordinary gear).
+    pub(crate) unique: u8,
 }
 
 impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
-        Self { kind, bonus: 0, letter: 0 }
+        Self { kind, bonus: 0, letter: 0, unique: 0 }
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
         // Jewelry carries exactly one fixed effect and never a generic +N.
         let bonus = if kind.is_jewelry() { 0 } else { bonus.min(5) };
-        Self { kind, bonus, letter: 0 }
+        Self { kind, bonus, letter: 0, unique: 0 }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
+        if let Some(def) = unique_def(self.unique) {
+            return alloc::string::String::from(def.name);
+        }
         if self.bonus > 0 {
             alloc::format!("{} +{}", self.kind.name(), self.bonus)
         } else {
             alloc::string::String::from(self.kind.name())
         }
+    }
+
+    pub(crate) fn damage_type(&self) -> DamageType {
+        unique_def(self.unique)
+            .map(|def| def.damage_type)
+            .unwrap_or_else(|| self.kind.damage_type())
+    }
+
+    pub(crate) fn unique_gear(id: u8) -> Option<Self> {
+        let def = unique_def(id)?;
+        let mut gear = Self::with_bonus(def.base, def.bonus);
+        gear.unique = def.id;
+        Some(gear)
     }
 
     pub(crate) fn ac_bonus(&self) -> i32 {
@@ -1065,12 +1219,15 @@ pub(crate) struct Item {
     pub(crate) kind: ItemKind,
     pub(crate) amount: u16,
     pub(crate) bonus: u8,
+    pub(crate) unique: u8,
 }
 
 impl Item {
     fn gear(&self) -> Option<Gear> {
         if self.kind.is_gear() {
-            Some(Gear::with_bonus(self.kind, self.bonus))
+            let mut gear = Gear::with_bonus(self.kind, self.bonus);
+            gear.unique = self.unique;
+            Some(gear)
         } else {
             None
         }
@@ -1142,6 +1299,7 @@ pub struct DungeonState {
     pub(crate) seed: u64,
     pub(crate) depth: u32,
     pub(crate) speed: u8,
+    pub(crate) unique_mask: u16,
     pub(crate) class: CharacterClass,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -1175,7 +1333,8 @@ impl DungeonState {
         let (tiles, rooms, _stairs) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let monsters = spawn_monsters(&rooms, 1, &mut rng);
-        let items = spawn_items(&rooms, 1, &mut rng);
+        let mut unique_mask = 0u16;
+        let items = spawn_items(&rooms, 1, &mut rng, &mut unique_mask);
 
         Self {
             tiles,
@@ -1203,6 +1362,7 @@ impl DungeonState {
             turn: 0,
             rng,
             items,
+            unique_mask,
             inventory: Vec::new(),
             potion_stacks: Vec::new(),
             poisoned_turns: 0,
@@ -1427,6 +1587,7 @@ impl DungeonState {
             kind: gear.kind,
             amount: 0,
             bonus: gear.bonus,
+            unique: gear.unique,
         });
         let mut msg = alloc::string::String::from("You drop the ");
         msg.push_str(&gear.name());
@@ -1449,7 +1610,7 @@ impl DungeonState {
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0 });
+        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, unique: 0 });
         let mut msg = alloc::string::String::from("You drop a ");
         msg.push_str(kind.name());
         msg.push('.');
@@ -1677,7 +1838,9 @@ impl DungeonState {
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.monsters = spawn_monsters(&rooms, self.depth, &mut rng);
-        self.items = spawn_items(&rooms, self.depth, &mut rng);
+        let mut unique_mask = self.unique_mask;
+        self.items = spawn_items(&rooms, self.depth, &mut rng, &mut unique_mask);
+        self.unique_mask = unique_mask;
         self.px = px as usize;
         self.py = py as usize;
         self.turn = 0;
@@ -1879,6 +2042,30 @@ impl DungeonState {
         ac.max(1)
     }
 
+    fn armor_class_vs(&self, damage_type: DamageType) -> i32 {
+        let mut ac = self.armor_class();
+        for gear in self.equipment.iter().flatten() {
+            ac += gear.kind.ac_modifier_vs(damage_type);
+        }
+        ac.max(1)
+    }
+
+    fn armor_soak_vs(&self, damage_type: DamageType) -> i32 {
+        self.equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.kind.soak_vs(damage_type))
+            .sum()
+    }
+
+    fn mitigate_incoming(&self, raw: i32, damage_type: DamageType) -> (i32, i32, bool) {
+        let soak = self.armor_soak_vs(damage_type);
+        let after_soak = (raw - soak).max(0);
+        let halved = self.class == CharacterClass::Paladin && damage_type == DamageType::Holy;
+        let final_damage = if halved { after_soak / 2 } else { after_soak };
+        (final_damage, soak, halved)
+    }
+
     fn gain_xp(&mut self, amount: i32) {
         self.xp = self.xp.saturating_add(amount.max(0));
         while self.xp >= Self::xp_for_next_level(self.level) {
@@ -2057,7 +2244,13 @@ impl DungeonState {
                     let def = monster.kind.def();
                     self.draw_tile(ctx, def.glyph, def.color);
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
-                    let color = if item.bonus > 0 { 95 } else { item.kind.color() };
+                    let color = if item.unique > 0 {
+                        93
+                    } else if item.bonus > 0 {
+                        95
+                    } else {
+                        item.kind.color()
+                    };
                     self.draw_tile(ctx, item.kind.glyph(), color);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
@@ -2627,6 +2820,29 @@ impl DungeonState {
             if self.diseased { "diseased" } else { "healthy" },
             if self.poisoned_turns > 0 { ", poisoned" } else { "" }
         );
+        let base_ac = self.armor_class();
+        let mut defense = alloc::string::String::from(" Defense:");
+        for damage_type in ALL_DAMAGE_TYPES {
+            let delta = self.armor_class_vs(damage_type) - base_ac;
+            let soak = self.armor_soak_vs(damage_type);
+            if delta != 0 || soak > 0 {
+                defense.push_str(&alloc::format!(
+                    " {} AC{:+} soak{};",
+                    damage_type.short_label(),
+                    delta,
+                    soak
+                ));
+            }
+        }
+        if defense == " Defense:" {
+            defense.push_str(" no typed modifiers");
+        }
+        let mut defense_lines = Vec::new();
+        wrap_debug_text(&defense, 78, &mut defense_lines);
+        for line in defense_lines {
+            ctx.print(&line);
+            ctx.put_char(b'\n');
+        }
 
         let plan = self.attack_plan();
         for (weapon, offhand, penalized) in &plan {
@@ -2651,7 +2867,7 @@ impl DungeonState {
                 ctx.console_mut(),
                 "   {} damage {}d{} + {} ({} {} + {} magic + {} WIS + {} level) = {}-{}{}\n",
                 weapon
-                    .map(|gear| gear.kind.damage_type().label())
+                    .map(|gear| gear.damage_type().label())
                     .unwrap_or("bludgeoning"),
                 parts.dice.count,
                 parts.dice.sides,
@@ -2684,7 +2900,7 @@ impl DungeonState {
             let text = alloc::string::String::from_utf8_lossy(entry);
             wrap_debug_text(&text, 78, &mut wrapped);
         }
-        let max_lines = 22usize;
+        let max_lines = 20usize;
         let start = wrapped.len().saturating_sub(max_lines);
         for line in &wrapped[start..] {
             ctx.print(line);
@@ -2931,7 +3147,7 @@ impl DungeonState {
             let normal_damage = resolved.total;
             let crit_damage = normal_damage * crit_multiplier;
             let damage_type = weapon
-                .map(|gear| gear.kind.damage_type())
+                .map(|gear| gear.damage_type())
                 .unwrap_or(DamageType::Bludgeoning);
             let type_multiplier = kind.damage_multiplier(damage_type);
             let typed_damage = crit_damage * type_multiplier;
@@ -3029,6 +3245,7 @@ impl DungeonState {
                         kind: drop.kind,
                         amount: 0,
                         bonus: drop.bonus,
+                        unique: drop.unique,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(drop.kind.article());
@@ -3048,6 +3265,7 @@ impl DungeonState {
                         kind: drop.kind,
                         amount: 0,
                         bonus: drop.bonus,
+                        unique: drop.unique,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(drop.kind.article());
@@ -3056,6 +3274,33 @@ impl DungeonState {
                     msg.push('.');
                     self.set_message(&msg);
                     self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
+                }
+                let unique_chance = (1 + self.depth / 4).min(8);
+                if self.depth >= 3 && self.rng.next_u32() % 100 < unique_chance {
+                    let mut mask = self.unique_mask;
+                    if let Some(unique) =
+                        take_random_unique(self.depth, &mut self.rng, &mut mask)
+                    {
+                        self.unique_mask = mask;
+                        let name = unique.name();
+                        self.items.push(Item {
+                            x: mx,
+                            y: my,
+                            kind: unique.kind,
+                            amount: 0,
+                            bonus: unique.bonus,
+                            unique: unique.unique,
+                        });
+                        let mut msg = alloc::string::String::from("It drops ");
+                        msg.push_str(&name);
+                        msg.push('!');
+                        self.set_message(&msg);
+                        self.record_debug(alloc::format!(
+                            "{} dropped the unique item {}.",
+                            capitalize(monster_name),
+                            name
+                        ));
+                    }
                 }
                 break;
             }
@@ -3076,9 +3321,10 @@ impl DungeonState {
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
             let name = kind.def().name;
+            let attack_type = kind.damage_type();
             let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
             let total_roll = raw_roll + attack;
-            let ac = self.armor_class();
+            let ac = self.armor_class_vs(attack_type);
             let hit = if raw_roll == 20 {
                 true
             } else if raw_roll == 1 {
@@ -3089,12 +3335,19 @@ impl DungeonState {
             if hit {
                 let venom = kind.venom_damage();
                 let total_damage = attack + venom;
-                self.apply_damage(total_damage);
+                let (dealt, soak, halved) = self.mitigate_incoming(total_damage, attack_type);
+                self.apply_damage(dealt);
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
                 msg.push(' ');
                 msg.push_str(kind.attack_verb());
                 msg.push_str(" you.");
+                if dealt == 0 && soak > 0 {
+                    msg.push_str(" Your gear absorbs it.");
+                }
+                if halved {
+                    msg.push_str(" Your faith halved the holy damage.");
+                }
                 if venom > 0 {
                     self.poisoned_turns = self.poisoned_turns.max(6);
                     msg.push_str(" You are poisoned.");
@@ -3116,23 +3369,32 @@ impl DungeonState {
                 } else {
                     alloc::string::String::new()
                 };
+                let defense_note = alloc::format!(
+                    "{} soak {}, {}{}",
+                    attack_type.label(),
+                    soak,
+                    if halved { "Paladin halves holy; " } else { "" },
+                    if venom > 0 { "venom included" } else { "no special defense" }
+                );
                 self.record_debug(alloc::format!(
-                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} {} damage{}. Player has {}/{} hit points.",
+                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {} ({}); hit for {} {} damage{} [{}]. Player has {}/{} hit points.",
                     capitalize(name),
                     raw_roll,
                     attack,
                     total_roll,
                     ac,
-                    total_damage,
-                    kind.damage_type().label(),
+                    attack_type.label(),
+                    dealt,
+                    attack_type.label(),
                     venom_note,
+                    defense_note,
                     self.hit_points,
                     self.max_hp()
                 ));
                 if kind.life_drain() {
                     let monster = &mut self.monsters[index];
                     if monster.hp < monster.max_hp {
-                        let drained = (monster.max_hp - monster.hp).min(total_damage);
+                        let drained = (monster.max_hp - monster.hp).min(dealt);
                         monster.hp += drained;
                         let hp = monster.hp;
                         let max_hp = monster.max_hp;
@@ -3151,12 +3413,13 @@ impl DungeonState {
                 msg.push_str(" misses you.");
                 self.set_message(&msg);
                 self.record_debug(alloc::format!(
-                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; missed. Player has {}/{} hit points.",
+                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {} ({}); missed. Player has {}/{} hit points.",
                     capitalize(name),
                     raw_roll,
                     attack,
                     total_roll,
                     ac,
+                    attack_type.label(),
                     self.hit_points,
                     self.max_hp()
                 ));
@@ -3203,9 +3466,10 @@ impl DungeonState {
 
     fn monster_ranged_attack(&mut self, kind: MonsterKind, attack: i32) {
         let name = kind.def().name;
+        let attack_type = DamageType::Piercing;
         let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
         let total_roll = raw_roll + attack;
-        let ac = self.armor_class();
+        let ac = self.armor_class_vs(attack_type);
         let hit = if raw_roll == 20 {
             true
         } else if raw_roll == 1 {
@@ -3215,14 +3479,18 @@ impl DungeonState {
         };
         if hit {
             let dice = kind.ranged_dice();
-            let roll = dice.roll(&mut self.rng);
-            self.apply_damage(roll);
+            let raw_damage = dice.roll(&mut self.rng);
+            let (dealt, soak, halved) = self.mitigate_incoming(raw_damage, attack_type);
+            self.apply_damage(dealt);
             let mut msg = alloc::string::String::from("The ");
             msg.push_str(name);
             msg.push_str(" shoots you.");
+            if dealt == 0 && soak > 0 {
+                msg.push_str(" Your gear absorbs it.");
+            }
             self.set_message(&msg);
             self.record_debug(alloc::format!(
-                "{} shot player, rolled {} to hit plus {} attack = {} against AC {}; hit with {}d{} (rolled {}) for {} damage. Player has {}/{} hit points.",
+                "{} shot player, rolled {} to hit plus {} attack = {} against AC {} (piercing); hit with {}d{} (rolled {}) for {} piercing damage [soak {},{}]. Player has {}/{} hit points.",
                 capitalize(name),
                 raw_roll,
                 attack,
@@ -3230,8 +3498,10 @@ impl DungeonState {
                 ac,
                 dice.count,
                 dice.sides,
-                roll,
-                roll,
+                raw_damage,
+                dealt,
+                soak,
+                if halved { "halved" } else { "not halved" },
                 self.hit_points,
                 self.max_hp()
             ));
@@ -3241,7 +3511,7 @@ impl DungeonState {
             msg.push_str(" shoots at you and misses.");
             self.set_message(&msg);
             self.record_debug(alloc::format!(
-                "{} shot player, rolled {} to hit plus {} attack = {} against AC {}; missed. Player has {}/{} hit points.",
+                "{} shot player, rolled {} to hit plus {} attack = {} against AC {} (piercing); missed. Player has {}/{} hit points.",
                 capitalize(name),
                 raw_roll,
                 attack,
@@ -3296,10 +3566,14 @@ impl DungeonState {
             }
         }
         if !self.is_dead() && self.poisoned_turns > 0 {
-            self.apply_damage(1);
+            let (poison_damage, poison_soak, _) =
+                self.mitigate_incoming(1, DamageType::Poison);
+            self.apply_damage(poison_damage);
             self.poisoned_turns -= 1;
             self.record_debug(alloc::format!(
-                "Poison dealt 1 damage. Player has {}/{} hit points; {} poison turn(s) left.",
+                "Poison dealt {} damage (soak {}). Player has {}/{} hit points; {} poison turn(s) left.",
+                poison_damage,
+                poison_soak,
                 self.hit_points,
                 self.max_hp(),
                 self.poisoned_turns
@@ -3961,8 +4235,9 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
             else if roll < 74 { MonsterKind::Skeleton }
             else if roll < 81 { MonsterKind::Troll }
             else if roll < 88 { MonsterKind::Wraith }
-            else if roll < 93 { MonsterKind::FrostTroll }
-            else if roll < 97 { MonsterKind::FireImp }
+            else if roll < 92 { MonsterKind::FrostTroll }
+            else if roll < 95 { MonsterKind::FireImp }
+            else if roll < 98 { MonsterKind::Zealot }
             else if roll < 99 { MonsterKind::Snake }
             else { MonsterKind::Bat }
         }
@@ -4019,13 +4294,14 @@ fn place_item<R: RngCore>(
     rng: &mut R,
     kind: ItemKind,
     bonus: u8,
+    unique: u8,
     amount: u16,
 ) -> bool {
     for _ in 0..8 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
         let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
         if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind, amount, bonus });
+            items.push(Item { x, y, kind, amount, bonus, unique });
             return true;
         }
     }
@@ -4187,7 +4463,38 @@ fn random_potion_kind<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind {
     }
 }
 
-fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item> {
+fn take_random_unique<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u16) -> Option<Gear> {
+    let mut candidates = [0u8; UNIQUE_ITEMS.len()];
+    let mut count = 0usize;
+    for def in UNIQUE_ITEMS {
+        let bit = 1u16 << (def.id - 1);
+        if def.min_depth <= depth && *mask & bit == 0 {
+            candidates[count] = def.id;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let id = candidates[(rng.next_u32() as usize) % count];
+    *mask |= 1u16 << (id - 1);
+    Gear::unique_gear(id)
+}
+
+fn roll_unique_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u16) -> Option<Gear> {
+    if depth >= 3 && rng.next_u32() % 100 < 30 {
+        take_random_unique(depth, rng, mask)
+    } else {
+        None
+    }
+}
+
+fn spawn_items<R: RngCore>(
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    unique_mask: &mut u16,
+) -> Vec<Item> {
     let mut items = Vec::new();
     for (index, room) in rooms.iter().enumerate() {
         if index == 0 {
@@ -4195,22 +4502,42 @@ fn spawn_items<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Item>
         }
         if rng.next_u32() % 100 < 35 {
             let kind = random_potion_kind(depth, rng);
-            place_item(&mut items, room, rng, kind, 0, 0);
+            place_item(&mut items, room, rng, kind, 0, 0, 0);
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
-            place_item(&mut items, room, rng, ItemKind::Gold, 0, amount);
+            place_item(&mut items, room, rng, ItemKind::Gold, 0, 0, amount);
         }
         if rng.next_u32() % 100 < 45 {
             let gear = random_magic_gear(depth, rng);
-            place_item(&mut items, room, rng, gear.kind, gear.bonus, 0);
+            place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0);
         }
     }
     if rooms.len() > 1 {
         // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
         let gear = random_magic_gear(depth, rng);
-        place_item(&mut items, room, rng, gear.kind, gear.bonus, 0);
+        place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0);
+    }
+    if rooms.len() > 1 {
+        if let Some(unique) = roll_unique_for_level(depth, rng, unique_mask) {
+            let room_count = rooms.len() - 1;
+            let start = (rng.next_u32() as usize) % room_count;
+            for offset in 0..room_count {
+                let room = &rooms[1 + (start + offset) % room_count];
+                if place_item(
+                    &mut items,
+                    room,
+                    rng,
+                    unique.kind,
+                    unique.bonus,
+                    unique.unique,
+                    0,
+                ) {
+                    break;
+                }
+            }
+        }
     }
     items
 }
@@ -4697,7 +5024,7 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0});
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
@@ -4721,7 +5048,7 @@ mod tests {
     fn gold_is_picked_up_into_money_not_inventory() {
         let mut state = DungeonState::new_with_seed(12);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , unique: 0});
         state.inventory.clear();
         state.money = 3;
         assert!(state.pick_item_at_player());
@@ -4819,6 +5146,7 @@ mod tests {
             kind: ItemKind::Gold,
             amount: 9,
             bonus: 0,
+                unique: 0,
         });
         state.turn = 4;
         state.describe_current_space();
@@ -4993,6 +5321,7 @@ mod tests {
                 kind: ItemKind::Potion,
                 amount: 0,
             bonus: 0,
+                unique: 0,
         });
             assert!(state.pick_item_at_player());
         }
@@ -5020,9 +5349,9 @@ mod tests {
         state.inventory.clear();
         state.potion_stacks.clear();
         state.money = 0;
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , unique: 0});
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , unique: 0});
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0});
 
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
@@ -5288,6 +5617,7 @@ mod tests {
             kind: ItemKind::ClothGloves,
             amount: 0,
             bonus: 0,
+                unique: 0,
         });
         assert!(state.pick_item_at_player());
         assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a pair of cloth gloves.");
@@ -5299,6 +5629,7 @@ mod tests {
             kind: ItemKind::LeatherArmor,
             amount: 0,
             bonus: 0,
+                unique: 0,
         });
         assert!(state.pick_item_at_player());
         assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a suit of leather armor.");
@@ -5310,6 +5641,7 @@ mod tests {
             kind: ItemKind::IronBoots,
             amount: 0,
             bonus: 0,
+                unique: 0,
         });
         state.describe_current_space();
         assert_eq!(
@@ -5642,6 +5974,7 @@ mod tests {
                 kind,
                 amount: 0,
                 bonus: 0,
+                unique: 0,
             });
             assert!(state.pick_item_at_player());
         };
@@ -5704,6 +6037,7 @@ mod tests {
             kind: ItemKind::IronHelmet,
             amount: 0,
             bonus: 1,
+                unique: 0,
         });
         state.describe_current_space();
         let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
@@ -5918,6 +6252,7 @@ mod tests {
                 kind,
                 amount: 0,
                 bonus: 0,
+                unique: 0,
             });
             assert!(state.pick_item_at_player());
         }
@@ -6113,7 +6448,7 @@ mod tests {
         assert_eq!(MonsterKind::Skeleton.damage_multiplier(DamageType::Poison), 0);
         assert!(MonsterKind::FrostTroll.regenerates());
 
-        let mut setup = || {
+        let setup = || {
             let mut state = DungeonState::new_with_seed(113);
             state.tiles = vec![TILE_ROOM; W * H];
             state.class = CharacterClass::Warrior;
@@ -6159,6 +6494,112 @@ mod tests {
         assert_eq!(state.monsters[0].hp, 100);
         let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(message.contains("immune to cold"), "{message}");
+    }
+
+    #[test]
+    fn unique_items_are_named_and_spawn_only_once_per_playthrough() {
+        let restbringer = Gear::unique_gear(1).unwrap();
+        assert_eq!(restbringer.name(), "Restbringer");
+        assert_eq!(restbringer.kind, ItemKind::SteelLongsword);
+        assert_eq!(restbringer.damage_type(), DamageType::Holy);
+        assert_eq!(restbringer.bonus, 2);
+
+        let mut mask = 0u16;
+        let mut rng = GameRng::new(777);
+        let mut seen = [false; UNIQUE_ITEMS.len()];
+        for _ in 0..200 {
+            if let Some(gear) = take_random_unique(10, &mut rng, &mut mask) {
+                assert!(gear.unique > 0);
+                let index = gear.unique as usize - 1;
+                assert!(!seen[index], "{} spawned twice", gear.name());
+                seen[index] = true;
+            }
+        }
+        assert!(seen.iter().all(|seen| *seen));
+        assert_eq!(mask, (1u16 << UNIQUE_ITEMS.len()) - 1);
+        assert!(take_random_unique(10, &mut rng, &mut mask).is_none());
+    }
+
+    #[test]
+    fn gear_modifies_ac_and_soaks_specific_damage_types() {
+        let mut state = DungeonState::new_with_seed(114);
+        state.class = CharacterClass::Warrior;
+        state.level = 1;
+        state.dexterity = 10;
+        state.equipment = [None; SLOT_COUNT];
+
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::ChainMail));
+        let chain_ac = state.armor_class();
+        assert_eq!(chain_ac, 16);
+        assert_eq!(state.armor_class_vs(DamageType::Slashing), chain_ac + 2);
+        assert_eq!(state.armor_class_vs(DamageType::Bludgeoning), chain_ac - 2);
+        assert_eq!(state.armor_soak_vs(DamageType::Slashing), 1);
+        assert_eq!(state.armor_soak_vs(DamageType::Bludgeoning), 0);
+
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::RunicArmor));
+        let runic_ac = state.armor_class();
+        assert_eq!(runic_ac, 17);
+        assert_eq!(state.armor_class_vs(DamageType::Fire), runic_ac + 2);
+        assert_eq!(state.armor_class_vs(DamageType::Cold), runic_ac + 2);
+        assert_eq!(state.armor_class_vs(DamageType::Unholy), runic_ac - 1);
+        assert_eq!(state.armor_soak_vs(DamageType::Fire), 1);
+        assert_eq!(state.armor_soak_vs(DamageType::Necrotic), 1);
+
+        // Fire imp hits a runic-armor wearer: 1 point soaked from its 3 damage.
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.dexterity = 0;
+        state.hit_points = 100;
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 10,
+            max_hp: 10,
+            attack: 3,
+            energy: 0,
+            kind: MonsterKind::FireImp,
+        });
+        state.rng = rng_with_first_d20(20);
+        state.end_turn();
+        assert_eq!(state.hit_points, 98);
+    }
+
+    #[test]
+    fn paladins_halve_incoming_holy_damage() {
+        let make_state = |class: CharacterClass| {
+            let mut state = DungeonState::new_with_seed(115);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.class = class;
+            state.level = 1;
+            state.dexterity = 0;
+            state.hit_points = 100;
+            state.equipment = [None; SLOT_COUNT];
+            state.monsters.clear();
+            state.monsters.push(Monster {
+                x: 11,
+                y: 10,
+                hp: 12,
+                max_hp: 12,
+                attack: 10,
+                energy: 0,
+                kind: MonsterKind::Zealot,
+            });
+            state.px = 10;
+            state.py = 10;
+            state.rng = rng_with_first_d20(20);
+            state
+        };
+        assert_eq!(MonsterKind::Zealot.damage_type(), DamageType::Holy);
+
+        let mut paladin = make_state(CharacterClass::Paladin);
+        paladin.end_turn();
+        assert_eq!(paladin.hit_points, 95);
+
+        let mut warrior = make_state(CharacterClass::Warrior);
+        warrior.end_turn();
+        assert_eq!(warrior.hit_points, 90);
     }
 
 }
