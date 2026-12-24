@@ -156,9 +156,12 @@ features implemented by the game:
   equipment changes, potions, and descents. `D` or Esc closes it.
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
-  work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, and
-  `#de` also descends; `#d` alone reports ambiguity. Ctrl-C also asks for
-  confirmation.
+  work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
+  also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
+  `#examine` opens the inventory prompt; enter an item letter to see its
+  damage/AC, magic bonus, ability bonuses, sight/speed effect, AC modifiers
+  by damage type, and soak values. Examining takes no turn. Ctrl-C also asks
+  for confirmation.
 
 Status messages appear at the top of the screen. Short consecutive messages
 share a line when they fit; if a turn produces more than three display lines,
@@ -195,6 +198,8 @@ unarmed) and the ability that weapon uses:
 | Flaming longsword | d8 | STR, fire damage |
 | Frost longsword | d8 | STR, cold damage |
 | Warhammer | d8 | STR, bludgeoning |
+| Battleaxe | d10 | STR, slashing |
+| Flail | d8 | STR, bludgeoning |
 | Radiant mace | d8 | STR, radiant |
 | Holy blade | d10 | STR, holy |
 | Unholy blade | d10 | STR, unholy |
@@ -252,8 +257,11 @@ piercing; runic armor gives +2 AC against fire/cold, −1 against unholy, and
 soaks 1 fire/cold/necrotic. Padded armor is warm against cold (+1 AC, soak 1)
 but weak to fire (−1 AC); leather armor is +1 against bludgeoning and −1
 against fire; wooden shields resist piercing but are weak to fire; steel
-shields resist slashing/piercing but are weak to bludgeoning. The debug
-overlay lists every active typed AC modifier and soak value.
+shields resist slashing/piercing but are weak to bludgeoning. Scale mail
+(AC 4) adds +1 slashing / −1 piercing and soaks 1 slashing; tower shields
+(AC 3) add +2 piercing / +1 slashing / −2 bludgeoning and soak 1 piercing;
+great helms (AC 3) add +1 slashing / −1 piercing. The debug overlay lists
+every active typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5` (shown in inventory and messages, e.g. `rapier +2`). Jewelry
@@ -298,6 +306,10 @@ loot or monster drops on deeper levels:
 - **Emberbrand** — an iron longsword +2 that deals fire damage.
 - **Grimhold** — a warhammer +2 that deals unholy damage.
 - **Nightreaver** — a scythe +2 that deals necrotic damage (×3 critical).
+- **Dawnbreaker** — a warhammer +3 that deals radiant damage.
+- **Aegis of Dawn** — a tower shield +2 with the tower shield's piercing
+  resistance and bludgeoning weakness.
+- **Wyrmscale** — scale mail +3 with the scale mail's typed defenses.
 
 Unique items have gold-colored map symbols and display under their artifact
 name in inventory and combat messages.
@@ -321,6 +333,17 @@ and orc archers can be found. Special abilities include:
   for 6 turns (1 damage per turn).
 - **Skeletons** absorb 2 points from each physical hit.
 - Bats sometimes appear in small groups.
+
+### Named monsters
+
+Each playthrough can contain at most one of each named enemy (tracked in the
+save). They use bright gold glyphs and their own names in combat messages:
+
+- **Mirefang** — a dire bat with extra health and attack.
+- **Gorgor the Cleaver** — a bugbear warband leader.
+- **Frostmaw** — an elite frost troll with cold immunity, fire vulnerability,
+  and regeneration.
+- **Saint Pell the Unyielding** — a powerful holy-smiting zealot.
 
 ## Classes and character levels
 

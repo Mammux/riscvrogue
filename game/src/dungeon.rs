@@ -247,6 +247,11 @@ pub enum ItemKind {
     UnholyBlade = 52,
     RadiantMace = 53,
     NecroticScythe = 54,
+    Battleaxe = 55,
+    Flail = 56,
+    ScaleMail = 57,
+    TowerShield = 58,
+    GreatHelm = 59,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -331,7 +336,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 55] = [
+const ITEM_KINDS: [ItemKind; 60] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -387,6 +392,11 @@ const ITEM_KINDS: [ItemKind; 55] = [
     ItemKind::UnholyBlade,
     ItemKind::RadiantMace,
     ItemKind::NecroticScythe,
+    ItemKind::Battleaxe,
+    ItemKind::Flail,
+    ItemKind::ScaleMail,
+    ItemKind::TowerShield,
+    ItemKind::GreatHelm,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -493,6 +503,9 @@ impl ItemKind {
             | ItemKind::UnholyBlade
             | ItemKind::RadiantMace
             | ItemKind::NecroticScythe
+            | ItemKind::Battleaxe
+            | ItemKind::Flail
+            | ItemKind::TowerShield
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::CopperEarring
@@ -516,7 +529,9 @@ impl ItemKind {
             | ItemKind::GoblinArmor
             | ItemKind::LeatherCap
             | ItemKind::IronHelmet
-            | ItemKind::HelmOfInsight => b'[',
+            | ItemKind::HelmOfInsight
+            | ItemKind::ScaleMail
+            | ItemKind::GreatHelm => b'[',
             ItemKind::ClothGloves
             | ItemKind::LeatherGloves
             | ItemKind::GauntletsOfStrength
@@ -608,6 +623,11 @@ impl ItemKind {
             ItemKind::UnholyBlade => "unholy blade",
             ItemKind::RadiantMace => "radiant mace",
             ItemKind::NecroticScythe => "necrotic scythe",
+            ItemKind::Battleaxe => "battleaxe",
+            ItemKind::Flail => "flail",
+            ItemKind::ScaleMail => "scale mail",
+            ItemKind::TowerShield => "tower shield",
+            ItemKind::GreatHelm => "great helm",
         }
     }
 
@@ -629,7 +649,8 @@ impl ItemKind {
             | ItemKind::ChainMail
             | ItemKind::PlateArmor
             | ItemKind::RunicArmor
-            | ItemKind::GoblinArmor => "a suit of",
+            | ItemKind::GoblinArmor
+            | ItemKind::ScaleMail => "a suit of",
             ItemKind::IronLongsword | ItemKind::IronHelmet => "an",
             _ => "a",
         }
@@ -661,6 +682,8 @@ impl ItemKind {
                 | ItemKind::UnholyBlade
                 | ItemKind::RadiantMace
                 | ItemKind::NecroticScythe
+                | ItemKind::Battleaxe
+                | ItemKind::Flail
         )
     }
 
@@ -704,7 +727,8 @@ impl ItemKind {
             | ItemKind::GoblinArmor
             | ItemKind::SilverEarring
             | ItemKind::SilverRing
-            | ItemKind::Warhammer => 2,
+            | ItemKind::Warhammer
+            | ItemKind::ScaleMail => 2,
             ItemKind::SteelShield
             | ItemKind::IronHelmet
             | ItemKind::StuddedTrousers
@@ -718,7 +742,11 @@ impl ItemKind {
             | ItemKind::IronBoots
             | ItemKind::Scythe
             | ItemKind::RingOfLight
-            | ItemKind::RadiantMace => 4,
+            | ItemKind::RadiantMace
+            | ItemKind::Battleaxe
+            | ItemKind::Flail
+            | ItemKind::TowerShield
+            | ItemKind::GreatHelm => 4,
             ItemKind::SilveredSword
             | ItemKind::PlateArmor
             | ItemKind::GauntletsOfStrength
@@ -754,9 +782,16 @@ impl ItemKind {
             | ItemKind::HolyBlade
             | ItemKind::UnholyBlade
             | ItemKind::RadiantMace
-            | ItemKind::NecroticScythe => &WEAPON_SLOTS,
-            ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
-            ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
+            | ItemKind::NecroticScythe
+            | ItemKind::Battleaxe
+            | ItemKind::Flail => &WEAPON_SLOTS,
+            ItemKind::WoodenShield
+            | ItemKind::SteelShield
+            | ItemKind::TowerShield => &LEFT_HAND_ONLY,
+            ItemKind::LeatherCap
+            | ItemKind::IronHelmet
+            | ItemKind::HelmOfInsight
+            | ItemKind::GreatHelm => &HEAD_ONLY,
             ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
@@ -766,7 +801,8 @@ impl ItemKind {
             | ItemKind::ChainMail
             | ItemKind::PlateArmor
             | ItemKind::RunicArmor
-            | ItemKind::GoblinArmor => &ARMOR_ONLY,
+            | ItemKind::GoblinArmor
+            | ItemKind::ScaleMail => &ARMOR_ONLY,
             ItemKind::CopperRing
             | ItemKind::SilverRing
             | ItemKind::GoldRing
@@ -846,6 +882,8 @@ impl ItemKind {
                 | ItemKind::UnholyBlade
                 | ItemKind::RadiantMace
                 | ItemKind::NecroticScythe
+                | ItemKind::Battleaxe
+                | ItemKind::Flail
         )
     }
 
@@ -858,13 +896,15 @@ impl ItemKind {
             | ItemKind::FlamingLongsword
             | ItemKind::FrostLongsword
             | ItemKind::Warhammer
-            | ItemKind::RadiantMace => Dice::new(1, 8),
+            | ItemKind::RadiantMace
+            | ItemKind::Flail => Dice::new(1, 8),
             ItemKind::SteelLongsword
             | ItemKind::SilveredSword
             | ItemKind::Scythe
             | ItemKind::HolyBlade
             | ItemKind::UnholyBlade
-            | ItemKind::NecroticScythe => Dice::new(1, 10),
+            | ItemKind::NecroticScythe
+            | ItemKind::Battleaxe => Dice::new(1, 10),
             ItemKind::RunedSword => Dice::new(1, 12),
             _ => Dice::new(1, 2),
         }
@@ -880,7 +920,7 @@ impl ItemKind {
     pub(crate) fn damage_type(self) -> DamageType {
         match self {
             ItemKind::RustyDagger | ItemKind::Rapier | ItemKind::ShortSword => DamageType::Piercing,
-            ItemKind::Warhammer => DamageType::Bludgeoning,
+            ItemKind::Warhammer | ItemKind::Flail => DamageType::Bludgeoning,
             ItemKind::FlamingLongsword => DamageType::Fire,
             ItemKind::FrostLongsword => DamageType::Cold,
             ItemKind::HolyBlade => DamageType::Holy,
@@ -908,6 +948,8 @@ impl ItemKind {
             ItemKind::Rapier => "pierces",
             ItemKind::GoblinSword => "hacks",
             ItemKind::Warhammer => "crushes",
+            ItemKind::Battleaxe => "cleaves",
+            ItemKind::Flail => "bashes",
             ItemKind::RadiantMace => "smashes",
             ItemKind::Scythe | ItemKind::NecroticScythe => "reaps",
             _ => "slashes",
@@ -921,13 +963,16 @@ impl ItemKind {
             ItemKind::LeatherArmor => 2,
             ItemKind::GoblinArmor => 3,
             ItemKind::ChainMail => 4,
+            ItemKind::ScaleMail => 4,
             ItemKind::PlateArmor => 6,
             ItemKind::RunicArmor => 7,
             ItemKind::WoodenShield => 1,
             ItemKind::SteelShield => 2,
+            ItemKind::TowerShield => 3,
             ItemKind::LeatherCap => 1,
             ItemKind::IronHelmet => 2,
             ItemKind::HelmOfInsight => 2,
+            ItemKind::GreatHelm => 3,
             ItemKind::CopperRing | ItemKind::CopperEarring => 1,
             ItemKind::ClothGloves
             | ItemKind::LeatherGloves
@@ -969,6 +1014,13 @@ impl ItemKind {
             (ItemKind::LeatherCap, Fire) => -1,
             (ItemKind::IronHelmet, Slashing) => 1,
             (ItemKind::IronHelmet, Bludgeoning) => -1,
+            (ItemKind::ScaleMail, Slashing) => 1,
+            (ItemKind::ScaleMail, Piercing) => -1,
+            (ItemKind::TowerShield, Piercing) => 2,
+            (ItemKind::TowerShield, Slashing) => 1,
+            (ItemKind::TowerShield, Bludgeoning) => -2,
+            (ItemKind::GreatHelm, Slashing) => 1,
+            (ItemKind::GreatHelm, Piercing) => -1,
             _ => 0,
         }
     }
@@ -983,6 +1035,7 @@ impl ItemKind {
             (ItemKind::RunicArmor, Fire)
             | (ItemKind::RunicArmor, Cold)
             | (ItemKind::RunicArmor, Necrotic) => 1,
+            (ItemKind::ScaleMail, Slashing) | (ItemKind::TowerShield, Piercing) => 1,
             _ => 0,
         }
     }
@@ -990,8 +1043,10 @@ impl ItemKind {
     /// Heaviest armor category: 0 light, 1 medium, 2 heavy.
     pub(crate) fn armor_weight(self) -> u8 {
         match self {
-            ItemKind::PlateArmor | ItemKind::RunicArmor => 2,
-            ItemKind::ChainMail
+            ItemKind::PlateArmor | ItemKind::RunicArmor | ItemKind::TowerShield => 2,
+            ItemKind::ScaleMail
+            | ItemKind::GreatHelm
+            | ItemKind::ChainMail
             | ItemKind::GoblinArmor
             | ItemKind::SteelShield
             | ItemKind::IronHelmet
@@ -1012,7 +1067,7 @@ pub(crate) struct UniqueDef {
     pub(crate) min_depth: u32,
 }
 
-pub(crate) const UNIQUE_ITEMS: [UniqueDef; 5] = [
+pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
     UniqueDef {
         id: 1,
         name: "Restbringer",
@@ -1051,6 +1106,30 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 5] = [
         base: ItemKind::Scythe,
         bonus: 2,
         damage_type: DamageType::Necrotic,
+        min_depth: 6,
+    },
+    UniqueDef {
+        id: 6,
+        name: "Dawnbreaker",
+        base: ItemKind::Warhammer,
+        bonus: 3,
+        damage_type: DamageType::Radiant,
+        min_depth: 7,
+    },
+    UniqueDef {
+        id: 7,
+        name: "Aegis of Dawn",
+        base: ItemKind::TowerShield,
+        bonus: 2,
+        damage_type: DamageType::Holy,
+        min_depth: 5,
+    },
+    UniqueDef {
+        id: 8,
+        name: "Wyrmscale",
+        base: ItemKind::ScaleMail,
+        bonus: 3,
+        damage_type: DamageType::Fire,
         min_depth: 6,
     },
 ];
@@ -1180,6 +1259,30 @@ pub(crate) struct ResolvedDamage {
     pub(crate) total: i32,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct NamedMonsterDef {
+    pub(crate) id: u8,
+    pub(crate) name: &'static str,
+    pub(crate) kind: MonsterKind,
+    pub(crate) min_depth: u32,
+    pub(crate) hp_bonus: i32,
+    pub(crate) attack_bonus: i32,
+}
+
+pub(crate) const NAMED_MONSTERS: [NamedMonsterDef; 4] = [
+    NamedMonsterDef { id: 1, name: "Mirefang", kind: MonsterKind::Bat, min_depth: 2, hp_bonus: 6, attack_bonus: 1 },
+    NamedMonsterDef { id: 2, name: "Gorgor the Cleaver", kind: MonsterKind::Bugbear, min_depth: 3, hp_bonus: 10, attack_bonus: 1 },
+    NamedMonsterDef { id: 3, name: "Frostmaw", kind: MonsterKind::FrostTroll, min_depth: 6, hp_bonus: 12, attack_bonus: 2 },
+    NamedMonsterDef { id: 4, name: "Saint Pell the Unyielding", kind: MonsterKind::Zealot, min_depth: 6, hp_bonus: 10, attack_bonus: 2 },
+];
+
+fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
+    if id == 0 {
+        return None;
+    }
+    NAMED_MONSTERS.get(id as usize - 1)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Monster {
     pub(crate) x: usize,
@@ -1188,6 +1291,7 @@ pub struct Monster {
     pub(crate) max_hp: i32,
     pub(crate) attack: i32,
     pub(crate) energy: u16,
+    pub(crate) name_id: u8,
     pub(crate) kind: MonsterKind,
 }
 
@@ -1203,12 +1307,19 @@ impl Monster {
             max_hp: hp,
             attack: def.attack + bonus / 2,
             energy: 0,
+            name_id: 0,
             kind,
         }
     }
 
     pub(crate) fn is_alive(&self) -> bool {
         self.hp > 0
+    }
+
+    pub(crate) fn name(&self) -> &'static str {
+        named_def(self.name_id)
+            .map(|def| def.name)
+            .unwrap_or(self.kind.def().name)
     }
 }
 
@@ -1277,6 +1388,7 @@ pub(crate) enum ItemPrompt {
     Unequip,
     Drop,
     Quaff,
+    Examine,
 }
 
 pub struct DungeonState {
@@ -1300,6 +1412,7 @@ pub struct DungeonState {
     pub(crate) depth: u32,
     pub(crate) speed: u8,
     pub(crate) unique_mask: u16,
+    pub(crate) named_mask: u16,
     pub(crate) class: CharacterClass,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -1332,7 +1445,8 @@ impl DungeonState {
         let mut rng = GameRng::new(seed);
         let (tiles, rooms, _stairs) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
-        let monsters = spawn_monsters(&rooms, 1, &mut rng);
+        let mut named_mask = 0u16;
+        let monsters = spawn_monsters(&rooms, 1, &mut rng, &mut named_mask);
         let mut unique_mask = 0u16;
         let items = spawn_items(&rooms, 1, &mut rng, &mut unique_mask);
 
@@ -1363,6 +1477,7 @@ impl DungeonState {
             rng,
             items,
             unique_mask,
+            named_mask,
             inventory: Vec::new(),
             potion_stacks: Vec::new(),
             poisoned_turns: 0,
@@ -1777,7 +1892,140 @@ impl DungeonState {
                     self.end_turn();
                 }
             }
+            ItemPrompt::Examine => {
+                if let Some(lines) = self.examine_item(letter) {
+                    for line in lines {
+                        self.set_message(&line);
+                    }
+                    self.record_debug(alloc::format!(
+                        "Player examined inventory letter {}.",
+                        letter as char
+                    ));
+                } else {
+                    self.set_message("No such item.");
+                }
+            }
         }
+    }
+
+    fn examine_item(&self, letter: u8) -> Option<Vec<alloc::string::String>> {
+        if let Some(stack) = self
+            .potion_stacks
+            .iter()
+            .find(|stack| stack.letter == letter)
+        {
+            let effect = match stack.kind {
+                ItemKind::Potion => "restores 8 + WIS/2 hit points",
+                ItemKind::CurePoisonPotion => "cures poison",
+                ItemKind::CureDiseasePotion => "cures disease",
+                _ => "has no effect",
+            };
+            return Some(vec![alloc::format!("{}: {}.", stack.name(), effect)]);
+        }
+        let gear = self
+            .inventory
+            .iter()
+            .find(|gear| gear.letter == letter)
+            .or_else(|| {
+                self.equipment
+                    .iter()
+                    .flatten()
+                    .find(|gear| gear.letter == letter)
+            })
+            .copied()?;
+
+        let mut lines = Vec::new();
+        let kind = gear.kind;
+        if gear.unique > 0 {
+            lines.push(alloc::format!(
+                "{} -- unique {}.",
+                gear.name(),
+                kind.name()
+            ));
+        } else {
+            lines.push(alloc::format!("{}.", gear.name()));
+        }
+
+        if kind.is_weapon() {
+            let die = kind.weapon_dice();
+            lines.push(alloc::format!(
+                "Damage {}d{} {}, {} saves; crit x{}; magic +{} to hit and damage.",
+                die.count,
+                die.sides,
+                gear.damage_type().label(),
+                if kind.weapon_uses_dexterity() { "DEX" } else { "STR" },
+                kind.critical_multiplier(),
+                gear.bonus
+            ));
+        } else {
+            lines.push(alloc::format!(
+                "Base AC {} + magic {} = {} AC.",
+                kind.gear_ac(),
+                gear.bonus,
+                kind.gear_ac() + gear.ac_bonus()
+            ));
+        }
+
+        let attrs = kind.attribute_bonuses();
+        let names = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
+        let mut attr_text = alloc::string::String::new();
+        for (index, bonus) in attrs.iter().enumerate() {
+            if *bonus != 0 {
+                if !attr_text.is_empty() {
+                    attr_text.push_str(", ");
+                }
+                attr_text.push_str(&alloc::format!("{} {:+}", names[index], bonus));
+            }
+        }
+        if !attr_text.is_empty() {
+            lines.push(alloc::format!("Ability bonuses: {}.", attr_text));
+        }
+        if kind.sight_bonus() > 0 {
+            lines.push(alloc::format!("Sight radius +{} squares.", kind.sight_bonus()));
+        }
+        if kind.speed_bonus() > 0 {
+            lines.push(alloc::format!(
+                "Speed +0.{} (speed bonus).",
+                kind.speed_bonus()
+            ));
+        }
+
+        let mut modifiers = alloc::string::String::new();
+        let mut soaks = alloc::string::String::new();
+        for damage_type in ALL_DAMAGE_TYPES {
+            let delta = kind.ac_modifier_vs(damage_type);
+            if delta != 0 {
+                if !modifiers.is_empty() {
+                    modifiers.push_str(", ");
+                }
+                modifiers.push_str(&alloc::format!(
+                    "{} AC {:+}",
+                    damage_type.short_label(),
+                    delta
+                ));
+            }
+            let soak = kind.soak_vs(damage_type);
+            if soak > 0 {
+                if !soaks.is_empty() {
+                    soaks.push_str(", ");
+                }
+                soaks.push_str(&alloc::format!(
+                    "{} {}",
+                    damage_type.short_label(),
+                    soak
+                ));
+            }
+        }
+        if !modifiers.is_empty() {
+            lines.push(alloc::format!("AC modifiers: {}.", modifiers));
+        }
+        if !soaks.is_empty() {
+            lines.push(alloc::format!("Damage soak: {}.", soaks));
+        }
+        if lines.len() == 1 {
+            lines.push(alloc::string::String::from("It has no special properties."));
+        }
+        Some(lines)
     }
 
     fn quaff_potion(&mut self, letter: u8) -> bool {
@@ -1837,7 +2085,9 @@ impl DungeonState {
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
         self.tiles = tiles;
         self.explored = vec![false; W * H];
-        self.monsters = spawn_monsters(&rooms, self.depth, &mut rng);
+        let mut named_mask = self.named_mask;
+        self.monsters = spawn_monsters(&rooms, self.depth, &mut rng, &mut named_mask);
+        self.named_mask = named_mask;
         let mut unique_mask = self.unique_mask;
         self.items = spawn_items(&rooms, self.depth, &mut rng, &mut unique_mask);
         self.unique_mask = unique_mask;
@@ -2242,7 +2492,8 @@ impl DungeonState {
                     self.draw_tile(ctx, b'@', 97);
                 } else if let Some(monster) = self.monsters.iter().find(|m| m.x == x && m.y == y && m.is_alive()) {
                     let def = monster.kind.def();
-                    self.draw_tile(ctx, def.glyph, def.color);
+                    let color = if monster.name_id > 0 { 93 } else { def.color };
+                    self.draw_tile(ctx, def.glyph, color);
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
                     let color = if item.unique > 0 {
                         93
@@ -2296,7 +2547,7 @@ impl DungeonState {
                 "Stairs: > or #down Enter",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
-                "Debug: D",
+                "Debug: D   Examine: #examine",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -2369,6 +2620,7 @@ impl DungeonState {
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
                         ItemPrompt::Drop => "Drop which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
+                        ItemPrompt::Examine => "Examine which item? [a-z]",
                     },
                 );
                 row += 1;
@@ -2698,7 +2950,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 3] = [b"#quit", b"#down", b"#descend"];
+        const COMMANDS: [&[u8]; 4] = [b"#quit", b"#down", b"#descend", b"#examine"];
 
         let Some(ch) = Self::command_char(key) else {
             self.command_buf.clear();
@@ -2734,6 +2986,11 @@ impl DungeonState {
                     b"#down" | b"#descend" => {
                         self.begin_action();
                         self.try_descend();
+                    }
+                    b"#examine" => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Examine);
+                        self.replace_message("Examine which item? [a-z]");
                     }
                     _ => self.replace_message("Unknown command."),
                 }
@@ -3087,7 +3344,7 @@ impl DungeonState {
         }
         let kind = self.monsters[monster_index].kind;
         let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
-        let monster_name = kind.def().name;
+        let monster_name = self.monsters[monster_index].name();
         let monster_ac = kind.def().ac;
         let plan = self.attack_plan();
 
@@ -3311,16 +3568,15 @@ impl DungeonState {
         if index >= self.monsters.len() || !self.monsters[index].is_alive() {
             return;
         }
-        let (mx, my, kind, attack) = {
+        let (mx, my, kind, attack, name) = {
             let m = &self.monsters[index];
-            (m.x as i32, m.y as i32, m.kind, m.attack)
+            (m.x as i32, m.y as i32, m.kind, m.attack, m.name())
         };
         let px = self.px as i32;
         let py = self.py as i32;
         let dx = px - mx;
         let dy = py - my;
         if dx.abs() <= 1 && dy.abs() <= 1 && (dx != 0 || dy != 0) {
-            let name = kind.def().name;
             let attack_type = kind.damage_type();
             let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
             let total_roll = raw_roll + attack;
@@ -3431,7 +3687,7 @@ impl DungeonState {
             && dx.abs().max(dy.abs()) <= range
             && self.has_line_of_sight(mx, my, px, py)
         {
-            self.monster_ranged_attack(kind, attack);
+            self.monster_ranged_attack(name, kind, attack);
             return;
         }
         if dx.abs().max(dy.abs()) > 8 || !self.has_line_of_sight(mx, my, px, py) {
@@ -3464,8 +3720,7 @@ impl DungeonState {
         }
     }
 
-    fn monster_ranged_attack(&mut self, kind: MonsterKind, attack: i32) {
-        let name = kind.def().name;
+    fn monster_ranged_attack(&mut self, name: &str, kind: MonsterKind, attack: i32) {
         let attack_type = DamageType::Piercing;
         let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
         let total_roll = raw_roll + attack;
@@ -4244,7 +4499,7 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
     }
 }
 
-fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Monster> {
+fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mask: &mut u16) -> Vec<Monster> {
     let mut monsters: Vec<Monster> = Vec::new();
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
     for (room_index, room) in rooms.iter().enumerate() {
@@ -4285,6 +4540,45 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R) -> Vec<Mo
             }
         }
     }
+    if rooms.len() > 1 && depth >= 2 {
+        let named_chance = (25 + depth * 4).min(60);
+        if rng.next_u32() % 100 < named_chance {
+            let mut candidates = [0u8; NAMED_MONSTERS.len()];
+            let mut count = 0usize;
+            for def in NAMED_MONSTERS {
+                let bit = 1u16 << (def.id - 1);
+                if def.min_depth <= depth && *named_mask & bit == 0 {
+                    candidates[count] = def.id;
+                    count += 1;
+                }
+            }
+            if count > 0 {
+                let id = candidates[(rng.next_u32() as usize) % count];
+                *named_mask |= 1u16 << (id - 1);
+                if let Some(def) = named_def(id) {
+                    let room_count = rooms.len() - 1;
+                    let start = (rng.next_u32() as usize) % room_count;
+                    'place: for offset in 0..room_count {
+                        let room = &rooms[1 + (start + offset) % room_count];
+                        for _ in 0..10 {
+                            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
+                            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+                            if monsters.iter().any(|m| m.x == x && m.y == y) {
+                                continue;
+                            }
+                            let mut monster = Monster::new(def.kind, x, y, depth);
+                            monster.hp += def.hp_bonus;
+                            monster.max_hp += def.hp_bonus;
+                            monster.attack += def.attack_bonus;
+                            monster.name_id = def.id;
+                            monsters.push(monster);
+                            break 'place;
+                        }
+                    }
+                }
+            }
+        }
+    }
     monsters
 }
 
@@ -4308,7 +4602,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 47] = [
+const GEAR_LOOT: [ItemKind; 52] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -4323,6 +4617,11 @@ const GEAR_LOOT: [ItemKind; 47] = [
     ItemKind::HolyBlade,
     ItemKind::UnholyBlade,
     ItemKind::NecroticScythe,
+    ItemKind::Battleaxe,
+    ItemKind::Flail,
+    ItemKind::ScaleMail,
+    ItemKind::TowerShield,
+    ItemKind::GreatHelm,
     ItemKind::Scythe,
     ItemKind::WoodenShield,
     ItemKind::SteelShield,
@@ -4977,7 +5276,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, attack: 20, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, name_id: 0, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
@@ -5080,7 +5379,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 47);
+        assert_eq!(GEAR_LOOT.len(), 52);
     }
 
     #[test]
@@ -5553,7 +5852,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0,
+            max_hp: 100, energy: 0, name_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -5703,7 +6002,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 1,
-            max_hp: 1, energy: 0,
+            max_hp: 1, energy: 0, name_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -5834,7 +6133,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0,
+            max_hp: 40, energy: 0, name_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -5893,7 +6192,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0,
+            max_hp: 40, energy: 0, name_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -6067,7 +6366,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0,
+            max_hp: 40, energy: 0, name_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -6140,7 +6439,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0,
+            max_hp: 100, energy: 0, name_id: 0,
             attack: 0,
             kind: MonsterKind::Rat, // AC 9
         });
@@ -6166,7 +6465,7 @@ mod tests {
             x: 0,
             y: 0,
             hp: 5,
-            max_hp: 20, energy: 0,
+            max_hp: 20, energy: 0, name_id: 0,
             attack: 0,
             kind: MonsterKind::Troll,
         });
@@ -6179,7 +6478,8 @@ mod tests {
         for seed in 0..100u64 {
             let (_, rooms, _) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0xabcd);
-            let monsters = spawn_monsters(&rooms, 4, &mut rng);
+            let mut named_mask = 0u16;
+            let monsters = spawn_monsters(&rooms, 4, &mut rng, &mut named_mask);
             for kind in [
                 MonsterKind::Goblin,
                 MonsterKind::GoblinArcher,
@@ -6209,7 +6509,7 @@ mod tests {
             x: 14,
             y: 10,
             hp: 6,
-            max_hp: 6, energy: 0,
+            max_hp: 6, energy: 0, name_id: 0,
             attack: 2,
             kind: MonsterKind::GoblinArcher,
         });
@@ -6294,7 +6594,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 8,
-            max_hp: 8, energy: 0,
+            max_hp: 8, energy: 0, name_id: 0,
             attack: 2,
             kind: MonsterKind::Snake,
         });
@@ -6326,7 +6626,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 5,
-            max_hp: 5, energy: 0,
+            max_hp: 5, energy: 0, name_id: 0,
             attack: 1,
             kind: MonsterKind::Bat,
         });
@@ -6369,7 +6669,7 @@ mod tests {
             hp: 1000,
             max_hp: 1000,
             attack: 0,
-            energy: 0,
+            energy: 0, name_id: 0,
             kind: MonsterKind::Rat, // speed 1.2
         });
         state.debug_log.clear();
@@ -6466,7 +6766,7 @@ mod tests {
                 hp: 100,
                 max_hp: 100,
                 attack: 0,
-                energy: 0,
+                energy: 0, name_id: 0,
                 kind: MonsterKind::FrostTroll,
             });
             state.messages.clear();
@@ -6558,7 +6858,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0,
+            energy: 0, name_id: 0,
             kind: MonsterKind::FireImp,
         });
         state.rng = rng_with_first_d20(20);
@@ -6583,7 +6883,7 @@ mod tests {
                 hp: 12,
                 max_hp: 12,
                 attack: 10,
-                energy: 0,
+                energy: 0, name_id: 0,
                 kind: MonsterKind::Zealot,
             });
             state.px = 10;
@@ -6600,6 +6900,62 @@ mod tests {
         let mut warrior = make_state(CharacterClass::Warrior);
         warrior.end_turn();
         assert_eq!(warrior.hit_points, 90);
+    }
+
+    #[test]
+    fn named_monsters_spawn_once_with_their_names_and_bonuses() {
+        let mut mask = 0u16;
+        let mut seen = [false; NAMED_MONSTERS.len()];
+        let mut found = 0usize;
+        for seed in 0..200u64 {
+            let (_, rooms, _) = generate_level(seed, 6);
+            let mut rng = GameRng::new(seed ^ 0x55aa);
+            let monsters = spawn_monsters(&rooms, 6, &mut rng, &mut mask);
+            for monster in monsters.iter().filter(|m| m.name_id > 0) {
+                let index = monster.name_id as usize - 1;
+                assert!(!seen[index], "{} spawned twice", monster.name());
+                seen[index] = true;
+                found += 1;
+                let def = named_def(monster.name_id).unwrap();
+                assert_eq!(monster.name(), def.name);
+                assert_eq!(monster.kind, def.kind);
+                assert_eq!(monster.attack, monster.kind.def().attack + 2 + def.attack_bonus);
+            }
+        }
+        assert!(found >= 2);
+        assert_eq!(mask, (1u16 << NAMED_MONSTERS.len()) - 1);
+    }
+
+    #[test]
+    fn examine_command_reports_gear_properties() {
+        let mut state = DungeonState::new_with_seed(116);
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        let mut restbringer = Gear::unique_gear(1).unwrap();
+        restbringer.letter = b'a';
+        state.inventory.push(restbringer);
+        let mut chain = Gear::with_bonus(ItemKind::ChainMail, 1);
+        chain.letter = b'b';
+        state.inventory.push(chain);
+
+        let unique_lines = state.examine_item(b'a').unwrap();
+        let unique_text = unique_lines.join(" ");
+        assert!(unique_text.contains("Restbringer"), "{unique_text}");
+        assert!(unique_text.contains("holy"), "{unique_text}");
+        assert!(unique_text.contains("magic +2"), "{unique_text}");
+
+        let armor_lines = state.examine_item(b'b').unwrap();
+        let armor_text = armor_lines.join(" ");
+        assert!(armor_text.contains("Base AC 4 + magic 1 = 5"), "{armor_text}");
+        assert!(armor_text.contains("slash AC +2"), "{armor_text}");
+        assert!(armor_text.contains("blunt AC -2"), "{armor_text}");
+        assert!(armor_text.contains("slash 1"), "{armor_text}");
+
+        for ch in b"#ex" {
+            state.handle_command_key(GameKey::Char(*ch));
+        }
+        state.handle_command_key(GameKey::Char(b'\n'));
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::Examine)));
     }
 
 }

@@ -5,12 +5,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 14;
+const VERSION: u16 = 15;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -41,6 +41,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
     push_u16(&mut payload, state.unique_mask);
+    push_u16(&mut payload, state.named_mask);
     payload.push(state.speed);
     payload.push(state.class as u8);
     push_u32(&mut payload, state.level);
@@ -78,6 +79,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_i32(&mut payload, monster.max_hp);
         push_i32(&mut payload, monster.attack);
         push_u16(&mut payload, monster.energy);
+        payload.push(monster.name_id);
     }
     push_u16(&mut payload, state.items.len() as u16);
     for item in &state.items {
@@ -190,6 +192,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let unique_mask = r.u16()?;
+    let named_mask = r.u16()?;
     let speed = r.u8()?;
     if speed == 0 || speed > 99 {
         return None;
@@ -262,7 +265,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let max_hp = r.i32()?;
         let attack = r.i32()?;
         let energy = r.u16()?;
-        monsters.push(Monster { x, y, hp, max_hp, attack, energy, kind });
+        let name_id = r.u8()?;
+        if name_id as usize > NAMED_MONSTERS.len() {
+            return None;
+        }
+        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -354,6 +361,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         seed,
         depth,
         unique_mask,
+        named_mask,
         speed,
         class,
         level,
