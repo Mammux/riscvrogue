@@ -400,11 +400,11 @@ consumed if you are not affected).
 ## Scrolls and spells
 
 Spell scrolls are consumable items (`?`) found as rare floor loot and monster
-drops. Enchant Armor scrolls are uncommon, while Destroy Armor scrolls are
-rarer still. Scrolls of the same spell stack like potions in a single
-inventory slot with a sticky letter.
+drops. Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
+Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell
+stack like potions in a single inventory slot with a sticky letter.
 
-At the start of each new game, the two scroll spells are assigned distinct
+At the start of each new game, the four scroll spells are assigned distinct
 gibberish aliases at random from a fixed pool (for example `scroll labeled AB
 RACA DABRA` and `scroll labeled KAZAM ZOT BAM`). The random alias mapping is
 stored in the save file. Until the player reads a scroll of a spell for the
@@ -419,6 +419,11 @@ identifies that spell for the rest of the run.
   90% at +6, and 100% at +7. Destroyed armor loses any attribute bonuses it
   granted.
 - **Destroy Armor** — destroys one random worn armor piece, also removing any
+  attribute bonuses it granted.
+- **Enchant Weapon** — raises the magical bonus of one random wielded weapon
+  by 1, with the same escalating destruction chance above +3. Destroyed
+  weapons lose any attribute bonuses they granted.
+- **Destroy Weapon** — destroys one random wielded weapon, also removing any
   attribute bonuses it granted.
 
 Reading a scroll consumes it and takes a turn. Unidentified labels stay

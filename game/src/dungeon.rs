@@ -462,6 +462,8 @@ pub enum ItemKind {
     Longbow = 75,
     Crossbow = 76,
     SiegeBallista = 77,
+    ScrollEnchantWeapon = 78,
+    ScrollDestroyWeapon = 79,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -546,7 +548,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 78] = [
+const ITEM_KINDS: [ItemKind; 80] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -625,6 +627,8 @@ const ITEM_KINDS: [ItemKind; 78] = [
     ItemKind::Longbow,
     ItemKind::Crossbow,
     ItemKind::SiegeBallista,
+    ItemKind::ScrollEnchantWeapon,
+    ItemKind::ScrollDestroyWeapon,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -781,7 +785,10 @@ impl ItemKind {
             | ItemKind::ElvenBoots
             | ItemKind::BootsOfSwiftness => b']',
             ItemKind::Lantern => b'(',
-            ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor => b'?',
+            ItemKind::ScrollEnchantArmor
+            | ItemKind::ScrollDestroyArmor
+            | ItemKind::ScrollEnchantWeapon
+            | ItemKind::ScrollDestroyWeapon => b'?',
             ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -882,7 +889,10 @@ impl ItemKind {
             ItemKind::Claymore => "claymore",
             ItemKind::Robes => "robes",
             ItemKind::Lantern => "lantern",
-            ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor => "unidentified scroll",
+            ItemKind::ScrollEnchantArmor
+            | ItemKind::ScrollDestroyArmor
+            | ItemKind::ScrollEnchantWeapon
+            | ItemKind::ScrollDestroyWeapon => "unidentified scroll",
             ItemKind::FoodRation => "food ration",
             ItemKind::FoodBread => "loaf of bread",
             ItemKind::FoodCheese => "wheel of cheese",
@@ -983,7 +993,10 @@ impl ItemKind {
     pub(crate) fn is_scroll(self) -> bool {
         matches!(
             self,
-            ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor
+            ItemKind::ScrollEnchantArmor
+                | ItemKind::ScrollDestroyArmor
+                | ItemKind::ScrollEnchantWeapon
+                | ItemKind::ScrollDestroyWeapon
         )
     }
 
@@ -991,6 +1004,8 @@ impl ItemKind {
         match self {
             ItemKind::ScrollEnchantArmor => "enchant armor",
             ItemKind::ScrollDestroyArmor => "destroy armor",
+            ItemKind::ScrollEnchantWeapon => "enchant weapon",
+            ItemKind::ScrollDestroyWeapon => "destroy weapon",
             _ => "",
         }
     }
@@ -1094,6 +1109,8 @@ impl ItemKind {
             | ItemKind::CureDiseasePotion
             | ItemKind::ScrollEnchantArmor
             | ItemKind::ScrollDestroyArmor
+            | ItemKind::ScrollEnchantWeapon
+            | ItemKind::ScrollDestroyWeapon
             | ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -1234,8 +1251,12 @@ impl ItemKind {
             ItemKind::Bow => 3,
             ItemKind::Longbow | ItemKind::Crossbow => 4,
             ItemKind::SiegeBallista => 7,
-            ItemKind::CurePoisonPotion | ItemKind::ScrollEnchantArmor => 2,
-            ItemKind::CureDiseasePotion | ItemKind::ScrollDestroyArmor => 3,
+            ItemKind::CurePoisonPotion
+            | ItemKind::ScrollEnchantArmor
+            | ItemKind::ScrollEnchantWeapon => 2,
+            ItemKind::CureDiseasePotion
+            | ItemKind::ScrollDestroyArmor
+            | ItemKind::ScrollDestroyWeapon => 3,
         }
     }
 
@@ -1313,6 +1334,8 @@ impl ItemKind {
             | ItemKind::Gold
             | ItemKind::ScrollEnchantArmor
             | ItemKind::ScrollDestroyArmor
+            | ItemKind::ScrollEnchantWeapon
+            | ItemKind::ScrollDestroyWeapon
             | ItemKind::FoodRation
             | ItemKind::FoodBread
             | ItemKind::FoodCheese
@@ -2309,7 +2332,7 @@ pub struct DungeonState {
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
     pub(crate) scrolls_identified: u8,
-    pub(crate) scroll_labels: [u8; 2],
+    pub(crate) scroll_labels: [u8; 4],
     pub(crate) food_stacks: Vec<FoodStack>,
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
@@ -2721,6 +2744,8 @@ impl DungeonState {
         let bit = match kind {
             ItemKind::ScrollEnchantArmor => 1,
             ItemKind::ScrollDestroyArmor => 2,
+            ItemKind::ScrollEnchantWeapon => 4,
+            ItemKind::ScrollDestroyWeapon => 8,
             _ => 0,
         };
         bit != 0 && self.scrolls_identified & bit != 0
@@ -2730,6 +2755,8 @@ impl DungeonState {
         let index = match kind {
             ItemKind::ScrollEnchantArmor => self.scroll_labels[0],
             ItemKind::ScrollDestroyArmor => self.scroll_labels[1],
+            ItemKind::ScrollEnchantWeapon => self.scroll_labels[2],
+            ItemKind::ScrollDestroyWeapon => self.scroll_labels[3],
             _ => 0,
         };
         SCROLL_LABELS
@@ -2757,6 +2784,8 @@ impl DungeonState {
         let bit = match kind {
             ItemKind::ScrollEnchantArmor => 1,
             ItemKind::ScrollDestroyArmor => 2,
+            ItemKind::ScrollEnchantWeapon => 4,
+            ItemKind::ScrollDestroyWeapon => 8,
             _ => 0,
         };
         self.scrolls_identified |= bit;
@@ -3568,6 +3597,12 @@ impl DungeonState {
                 ItemKind::ScrollDestroyArmor => {
                     "reading it destroys a random worn armor piece"
                 }
+                ItemKind::ScrollEnchantWeapon => {
+                    "reading it enchants a random wielded weapon, raising its magical bonus by 1; weapons raised above +3 may be destroyed by the unstable magic"
+                }
+                ItemKind::ScrollDestroyWeapon => {
+                    "reading it destroys a random wielded weapon"
+                }
                 _ => "it has no known effect",
             };
             return Some(alloc::format!(
@@ -3956,6 +3991,8 @@ impl DungeonState {
         match kind {
             ItemKind::ScrollEnchantArmor => self.cast_enchant_armor(),
             ItemKind::ScrollDestroyArmor => self.cast_destroy_armor(),
+            ItemKind::ScrollEnchantWeapon => self.cast_enchant_weapon(),
+            ItemKind::ScrollDestroyWeapon => self.cast_destroy_weapon(),
             _ => {}
         }
         true
@@ -3968,6 +4005,18 @@ impl DungeonState {
             .filter(|&index| {
                 self.equipment[index]
                     .map(|gear| gear.kind.can_be_enchanted_armor())
+                    .unwrap_or(false)
+            })
+            .collect()
+    }
+
+    fn equipped_weapon_slots(&self) -> Vec<usize> {
+        ALL_SLOTS
+            .iter()
+            .map(|slot| slot.index())
+            .filter(|&index| {
+                self.equipment[index]
+                    .map(|gear| gear.kind.is_weapon())
                     .unwrap_or(false)
             })
             .collect()
@@ -4053,6 +4102,70 @@ impl DungeonState {
         };
         self.set_message(&alloc::format!("The {} is destroyed!", item_name));
         self.record_debug(alloc::format!("Destroy armor destroyed the worn {}.", item_name));
+    }
+
+    fn cast_enchant_weapon(&mut self) {
+        let candidates = self.equipped_weapon_slots();
+        let Some(slot) = self.pick_worn_armor_slot(&candidates) else {
+            self.set_message("Nothing happens. You have no wielded weapon to enchant.");
+            return;
+        };
+        let mut gear = self.equipment[slot].unwrap();
+        gear.bonus = gear.bonus.saturating_add(1);
+        let bonus = gear.bonus;
+        let item_name = if gear.is_named() {
+            gear.name()
+        } else {
+            alloc::string::String::from(gear.kind.name())
+        };
+        let destruction_chance = Self::enchant_destruction_chance(bonus);
+        let destroyed = destruction_chance > 0
+            && (self.rng.next_u32() % 100) < destruction_chance;
+        if destroyed {
+            self.equipment[slot] = None;
+            self.apply_item_attributes(gear, -1);
+            let msg = alloc::format!(
+                "The {} glows with magical energy (+{}) but cannot hold the power and is destroyed!",
+                item_name,
+                bonus
+            );
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "Enchant weapon destroyed the wielded {} after raising it to +{}.",
+                item_name,
+                bonus
+            ));
+        } else {
+            self.equipment[slot] = Some(gear);
+            let msg = alloc::format!(
+                "The {} glows with magical energy (+{}).",
+                item_name,
+                bonus
+            );
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "Enchant weapon raised the wielded {} to +{}.",
+                item_name,
+                bonus
+            ));
+        }
+    }
+
+    fn cast_destroy_weapon(&mut self) {
+        let candidates = self.equipped_weapon_slots();
+        let Some(slot) = self.pick_worn_armor_slot(&candidates) else {
+            self.set_message("Nothing happens. You have no wielded weapon to destroy.");
+            return;
+        };
+        let gear = self.equipment[slot].take().unwrap();
+        self.apply_item_attributes(gear, -1);
+        let item_name = if gear.is_named() {
+            gear.name()
+        } else {
+            alloc::string::String::from(gear.kind.name())
+        };
+        self.set_message(&alloc::format!("The {} is destroyed!", item_name));
+        self.record_debug(alloc::format!("Destroy weapon destroyed the wielded {}.", item_name));
     }
 
     fn quaff_potion(&mut self, letter: u8) -> bool {
@@ -6265,11 +6378,8 @@ impl DungeonState {
             }
             let scroll_chance = (1 + self.depth / 3).min(4);
             if self.rng.next_u32() % 100 < scroll_chance {
-                let kind = if self.rng.next_u32() % 100 < 80 {
-                    ItemKind::ScrollEnchantArmor
-                } else {
-                    ItemKind::ScrollDestroyArmor
-                };
+                let kind =
+                    monster_scroll_kind_for_roll(self.rng.next_u32() % 100);
                 let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
                 self.items.push(Item {
                     x: mx,
@@ -8279,14 +8389,19 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
     }
 }
 
-fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 2] {
-    let count = SCROLL_LABELS.len() as u32;
-    let first = rng.next_u32() % count;
-    let mut second = rng.next_u32() % (count - 1);
-    if second >= first {
-        second += 1;
+fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 4] {
+    let count = SCROLL_LABELS.len();
+    let mut labels = [0u8; 4];
+    let mut selected = 0usize;
+    while selected < labels.len() {
+        let candidate = (rng.next_u32() as usize % count) as u8;
+        if labels[..selected].contains(&candidate) {
+            continue;
+        }
+        labels[selected] = candidate;
+        selected += 1;
     }
-    [first as u8, second as u8]
+    labels
 }
 
 fn random_food_kind<R: RngCore>(rng: &mut R) -> ItemKind {
@@ -8309,12 +8424,28 @@ fn random_meal_kind<R: RngCore>(rng: &mut R) -> ItemKind {
 }
 
 fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
-    if roll < 8 {
+    if roll < 5 {
         Some(ItemKind::ScrollEnchantArmor)
-    } else if roll < 10 {
+    } else if roll < 7 {
         Some(ItemKind::ScrollDestroyArmor)
+    } else if roll < 12 {
+        Some(ItemKind::ScrollEnchantWeapon)
+    } else if roll < 14 {
+        Some(ItemKind::ScrollDestroyWeapon)
     } else {
         None
+    }
+}
+
+fn monster_scroll_kind_for_roll(roll: u32) -> ItemKind {
+    if roll < 40 {
+        ItemKind::ScrollEnchantArmor
+    } else if roll < 50 {
+        ItemKind::ScrollDestroyArmor
+    } else if roll < 90 {
+        ItemKind::ScrollEnchantWeapon
+    } else {
+        ItemKind::ScrollDestroyWeapon
     }
 }
 
@@ -12739,27 +12870,37 @@ mod tests {
         let (lines, _) = state.wrapped_message_page();
         assert!(lines.iter().any(|line| line.text.contains("Read which scroll")));
 
-        assert_eq!(
-            scroll_kind_for_roll(0),
-            Some(ItemKind::ScrollEnchantArmor)
-        );
-        assert_eq!(
-            scroll_kind_for_roll(7),
-            Some(ItemKind::ScrollEnchantArmor)
-        );
-        assert_eq!(
-            scroll_kind_for_roll(8),
-            Some(ItemKind::ScrollDestroyArmor)
-        );
-        assert_eq!(
-            scroll_kind_for_roll(9),
-            Some(ItemKind::ScrollDestroyArmor)
-        );
-        assert_eq!(scroll_kind_for_roll(10), None);
+        for roll in 0..5 {
+            assert_eq!(
+                scroll_kind_for_roll(roll),
+                Some(ItemKind::ScrollEnchantArmor)
+            );
+        }
+        for roll in 5..7 {
+            assert_eq!(
+                scroll_kind_for_roll(roll),
+                Some(ItemKind::ScrollDestroyArmor)
+            );
+        }
+        for roll in 7..12 {
+            assert_eq!(
+                scroll_kind_for_roll(roll),
+                Some(ItemKind::ScrollEnchantWeapon)
+            );
+        }
+        for roll in 12..14 {
+            assert_eq!(
+                scroll_kind_for_roll(roll),
+                Some(ItemKind::ScrollDestroyWeapon)
+            );
+        }
+        assert_eq!(scroll_kind_for_roll(14), None);
 
-        let mut enchant = 0usize;
-        let mut destroy = 0usize;
-        for seed in 0..400u64 {
+        let mut enchant_armor = 0usize;
+        let mut destroy_armor = 0usize;
+        let mut enchant_weapon = 0usize;
+        let mut destroy_weapon = 0usize;
+        for seed in 0..500u64 {
             let (tiles, rooms, _, _, _) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0xabc);
             let mut unique = 0u16;
@@ -12773,44 +12914,158 @@ mod tests {
                 &mut myth,
             );
             for item in items {
-                if item.kind == ItemKind::ScrollEnchantArmor {
-                    enchant += 1;
-                } else if item.kind == ItemKind::ScrollDestroyArmor {
-                    destroy += 1;
+                match item.kind {
+                    ItemKind::ScrollEnchantArmor => enchant_armor += 1,
+                    ItemKind::ScrollDestroyArmor => destroy_armor += 1,
+                    ItemKind::ScrollEnchantWeapon => enchant_weapon += 1,
+                    ItemKind::ScrollDestroyWeapon => destroy_weapon += 1,
+                    _ => {}
                 }
             }
         }
-        assert!(enchant > 0, "enchant armor scrolls should spawn");
-        assert!(destroy > 0, "destroy armor scrolls should spawn");
-        assert!(
-            enchant > destroy,
-            "enchant armor should be more common than destroy armor ({enchant} vs {destroy})"
-        );
+        assert!(enchant_armor > 0);
+        assert!(destroy_armor > 0);
+        assert!(enchant_weapon > 0);
+        assert!(destroy_weapon > 0);
+        assert!(enchant_armor > destroy_armor);
+        assert!(enchant_weapon > destroy_weapon);
     }
 
     #[test]
     fn unidentified_scroll_labels_are_randomized_per_game() {
-        let mut seen: Vec<[u8; 2]> = Vec::new();
+        let spell_kinds = [
+            ItemKind::ScrollEnchantArmor,
+            ItemKind::ScrollDestroyArmor,
+            ItemKind::ScrollEnchantWeapon,
+            ItemKind::ScrollDestroyWeapon,
+        ];
+        let mut seen: Vec<[u8; 4]> = Vec::new();
         for seed in 0..64u64 {
             let state = DungeonState::new_with_seed(seed);
             let labels = state.scroll_labels;
-            assert_ne!(labels[0], labels[1], "each spell needs a distinct alias");
-            assert!((labels[0] as usize) < SCROLL_LABELS.len());
-            assert!((labels[1] as usize) < SCROLL_LABELS.len());
-            assert_eq!(
-                state.scroll_label(ItemKind::ScrollEnchantArmor),
-                SCROLL_LABELS[labels[0] as usize]
-            );
-            assert_eq!(
-                state.scroll_label(ItemKind::ScrollDestroyArmor),
-                SCROLL_LABELS[labels[1] as usize]
-            );
+            for index in 0..labels.len() {
+                assert!((labels[index] as usize) < SCROLL_LABELS.len());
+                for earlier in 0..index {
+                    assert_ne!(
+                        labels[earlier], labels[index],
+                        "each spell needs a distinct alias"
+                    );
+                }
+                assert_eq!(
+                    state.scroll_label(spell_kinds[index]),
+                    SCROLL_LABELS[labels[index] as usize]
+                );
+            }
             seen.push(labels);
         }
         assert!(
             seen.iter().any(|labels| *labels != seen[0]),
             "scroll aliases should vary between games"
         );
+    }
+
+    #[test]
+    fn weapon_scrolls_enchant_and_destroy_wielded_weapons() {
+        let mut state = DungeonState::new_with_seed(260);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::new(ItemKind::SteelLongsword));
+        state.equipment[GearSlot::Armor.index()] =
+            Some(Gear::new(ItemKind::ChainMail));
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantWeapon,
+            count: 2,
+            letter: b'b',
+        });
+        let label = state.scroll_label(ItemKind::ScrollEnchantWeapon);
+        assert!(state.scroll_stack_name(state.scroll_stacks[0]).contains(label));
+        assert!(state.read_scroll(b'b'));
+        assert!(state.is_scroll_identified(ItemKind::ScrollEnchantWeapon));
+        assert_eq!(
+            state.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+            1
+        );
+        assert_eq!(
+            state.equipment[GearSlot::Armor.index()].unwrap().bonus,
+            0
+        );
+        assert_eq!(state.scroll_stacks[0].count, 1);
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("steel longsword") && text.contains("+1"), "{text}");
+
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollDestroyWeapon,
+            count: 1,
+            letter: b'c',
+        });
+        assert!(state.read_scroll(b'c'));
+        assert!(state.is_scroll_identified(ItemKind::ScrollDestroyWeapon));
+        assert!(state.equipment[GearSlot::RightHand.index()].is_none());
+        assert!(state.equipment[GearSlot::Armor.index()].is_some());
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("steel longsword") && text.contains("destroyed"), "{text}");
+
+        // Weapon scrolls do not touch armor.
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollDestroyWeapon,
+            count: 1,
+            letter: b'd',
+        });
+        assert!(state.read_scroll(b'd'));
+        assert!(state.equipment[GearSlot::Armor.index()].is_some());
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("no wielded weapon"), "{text}");
+
+        // Enchant weapon cannot target armor-only equipment either.
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantWeapon,
+            count: 1,
+            letter: b'e',
+        });
+        assert!(state.read_scroll(b'e'));
+        assert_eq!(
+            state.equipment[GearSlot::Armor.index()].unwrap().bonus,
+            0
+        );
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("no wielded weapon"), "{text}");
+    }
+
+    #[test]
+    fn enchant_weapon_can_destroy_a_weapon_above_plus_three() {
+        let mut state = DungeonState::new_with_seed(261);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::with_bonus(ItemKind::SteelLongsword, 3));
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantWeapon,
+            count: 1,
+            letter: b'b',
+        });
+        let mut seed = 0u64;
+        state.rng = loop {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 100 < 30 {
+                break GameRng::new(seed);
+            }
+            seed += 1;
+        };
+        assert!(state.read_scroll(b'b'));
+        assert!(state.equipment[GearSlot::RightHand.index()].is_none());
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("destroyed"), "{text}");
     }
 
     #[test]
