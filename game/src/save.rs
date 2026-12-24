@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 27;
+const VERSION: u16 = 28;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -61,6 +61,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.px as u8);
     payload.push(state.py as u8);
     push_i32(&mut payload, state.hit_points);
+    push_i32(&mut payload, state.mana);
     push_i32(&mut payload, state.strength);
     push_i32(&mut payload, state.dexterity);
     push_i32(&mut payload, state.constitution);
@@ -271,6 +272,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let hit_points = r.i32()?;
+    let mana = r.i32()?;
     let strength = r.i32()?;
     let dexterity = r.i32()?;
     let constitution = r.i32()?;
@@ -496,6 +498,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         px,
         py,
         hit_points,
+        mana,
         strength,
         dexterity,
         constitution,
@@ -747,6 +750,20 @@ mod tests {
         let mut untouched = DisplayOptions::default();
         assert!(!decode_options(&bad, &mut untouched));
         assert_eq!(untouched.keymap, Keymap::No);
+    }
+
+    #[test]
+    fn round_trip_preserves_wizard_mana() {
+        let mut state = DungeonState::new_with_seed(0x77aa);
+        state.select_class(CharacterClass::Wizard);
+        state.mana = state.max_mana() - 5;
+        let before = state.mana;
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.class, CharacterClass::Wizard);
+        assert_eq!(loaded.mana, before);
+        assert_eq!(loaded.max_mana(), state.max_mana());
+        assert_eq!(encode(&loaded), bytes);
     }
 
     #[test]

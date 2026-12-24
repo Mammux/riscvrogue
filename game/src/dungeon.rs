@@ -2183,6 +2183,8 @@ const HUNGER_WELL_FED_ABOVE: i32 = 400;
 const HUNGER_HUNGRY_AT: i32 = 250;
 const HUNGER_VERY_HUNGRY_AT: i32 = 100;
 const MYTH_FOOD_SATIETY: i32 = 250;
+const MAGIC_MISSILE_COST: i32 = 3;
+const IDENTIFY_SPELL_COST: i32 = 4;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -2322,6 +2324,8 @@ pub(crate) enum ItemPrompt {
     Quaff,
     ReadScroll,
     IdentifyTarget,
+    CastSpell,
+    MagicMissileTarget,
     Eat,
     Examine,
     Pickup,
@@ -2335,6 +2339,7 @@ pub struct DungeonState {
     pub(crate) px: usize,
     pub(crate) py: usize,
     pub(crate) hit_points: i32,
+    pub(crate) mana: i32,
     pub(crate) strength: i32,
     pub(crate) dexterity: i32,
     pub(crate) constitution: i32,
@@ -2418,6 +2423,7 @@ impl DungeonState {
             px: px as usize,
             py: py as usize,
             hit_points: 24,
+            mana: 0,
             strength: 10,
             dexterity: 10,
             constitution: 10,
@@ -3543,6 +3549,31 @@ impl DungeonState {
                     self.item_prompt = Some(ItemPrompt::IdentifyTarget);
                 }
             }
+            ItemPrompt::CastSpell => match letter {
+                b'm' => {
+                    if self.class != CharacterClass::Wizard {
+                        self.set_message("Only wizards can cast spells.");
+                    } else if self.mana < MAGIC_MISSILE_COST {
+                        self.set_message("Not enough mana.");
+                    } else {
+                        self.item_prompt = Some(ItemPrompt::MagicMissileTarget);
+                        self.replace_message("Magic Missile at which direction? [move key, Esc cancels]");
+                    }
+                }
+                b'i' => {
+                    let _ = self.cast_identify_spell();
+                }
+                _ => self.replace_message("Cancelled."),
+            },
+            ItemPrompt::MagicMissileTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_magic_missile(dx, dy) {
+                    self.end_turn();
+                }
+            }
             ItemPrompt::Eat => {
                 if self.eat_food(letter) {
                     self.end_turn();
@@ -4083,6 +4114,116 @@ impl DungeonState {
         true
     }
 
+    fn command_direction(ch: u8) -> Option<(i32, i32)> {
+        match ch {
+            b'h' => Some((-1, 0)),
+            b'l' => Some((1, 0)),
+            b'k' => Some((0, -1)),
+            b'j' => Some((0, 1)),
+            b'y' => Some((-1, -1)),
+            b'u' => Some((1, -1)),
+            b'b' => Some((-1, 1)),
+            b'n' => Some((1, 1)),
+            _ => None,
+        }
+    }
+
+    fn cast_identify_spell(&mut self) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("Only wizards can cast spells.");
+            return false;
+        }
+        if !self.has_unidentified_targets() {
+            self.set_message("Nothing happens. You have no unidentified items.");
+            return false;
+        }
+        if self.mana < IDENTIFY_SPELL_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= IDENTIFY_SPELL_COST;
+        self.record_debug(alloc::format!(
+            "Wizard cast Identify for {} mana ({} remaining).",
+            IDENTIFY_SPELL_COST,
+            self.mana
+        ));
+        self.item_prompt = Some(ItemPrompt::IdentifyTarget);
+        self.replace_message("Identify which item? [a-z]");
+        false
+    }
+
+    fn cast_magic_missile(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("Only wizards can cast spells.");
+            return false;
+        }
+        if self.mana < MAGIC_MISSILE_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let mut target: Option<usize> = None;
+        let max_steps = W.max(H) as i32;
+        for step in 1..=max_steps {
+            let tx = self.px as i32 + dx * step;
+            let ty = self.py as i32 + dy * step;
+            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+                break;
+            }
+            let ux = tx as usize;
+            let uy = ty as usize;
+            if is_opaque(self.tiles[uy * W + ux]) {
+                break;
+            }
+            if let Some(index) = self.find_monster_at(ux, uy) {
+                if visibility[uy * W + ux] {
+                    target = Some(index);
+                }
+                break;
+            }
+        }
+        let Some(monster_index) = target else {
+            self.set_message("The magic missile finds no visible target in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let roll = Dice::new(1, 4).roll(&mut self.rng);
+        let damage = roll + level;
+        self.mana -= MAGIC_MISSILE_COST;
+        self.monsters[monster_index].hp -= damage;
+        let dead = self.monsters[monster_index].hp <= 0;
+        let text = if dead {
+            alloc::format!("Your magic missile slays {}.", monster_ref)
+        } else {
+            alloc::format!(
+                "Your magic missile hits {} for {} damage.",
+                monster_ref,
+                damage
+            )
+        };
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Wizard cast Magic Missile for {} mana ({} remaining): 1d4 rolled {} + level {} = {} damage to {} (hp {}).",
+            MAGIC_MISSILE_COST,
+            self.mana,
+            roll,
+            level,
+            damage,
+            monster_name,
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
     fn has_unidentified_targets(&self) -> bool {
         self.scroll_stacks
             .iter()
@@ -4442,6 +4583,16 @@ impl DungeonState {
             .max(1)
     }
 
+    pub(crate) fn max_mana(&self) -> i32 {
+        if self.class != CharacterClass::Wizard {
+            return 0;
+        }
+        (self.intelligence.max(0) * 2
+            + (self.level.saturating_sub(1) as i32) * 4
+            + (self.depth as i32 - 1) * 4)
+            .max(0)
+    }
+
     fn regeneration_period(&self) -> u8 {
         if self.poisoned_turns > 0 || self.diseased {
             return 0;
@@ -4692,6 +4843,9 @@ impl DungeonState {
         while self.xp >= Self::xp_for_next_level(self.level) {
             self.level += 1;
             self.hit_points = (self.hit_points + 4).min(self.max_hp());
+            if self.class == CharacterClass::Wizard {
+                self.mana = (self.mana + 4).min(self.max_mana());
+            }
             let mut msg = alloc::string::String::from("You attain level ");
             msg.push_str(&alloc::format!("{}!", self.level));
             self.set_message(&msg);
@@ -4707,6 +4861,7 @@ impl DungeonState {
             CharacterClass::Warrior => 0,
             CharacterClass::Rogue => 1,
             CharacterClass::Paladin => 4,
+            CharacterClass::Wizard => 3,
         };
         stats[primary] = 12 + (self.rng.next_u32() % 4) as i32;
         self.strength = stats[0];
@@ -4716,11 +4871,13 @@ impl DungeonState {
         self.wisdom = stats[4];
         self.charisma = stats[5];
         self.hit_points = self.max_hp();
+        self.mana = self.max_mana();
     }
 
-    fn select_class(&mut self, class: CharacterClass) {
+    pub(crate) fn select_class(&mut self, class: CharacterClass) {
         self.class = class;
         self.roll_starting_stats();
+        self.mana = self.max_mana();
         self.choosing_class = false;
         let mut msg = alloc::string::String::from("You begin as a ");
         msg.push_str(class.label());
@@ -4759,7 +4916,13 @@ impl DungeonState {
         let potions = compact_count(self.total_potions() as u64);
         let class = self.class.short_label();
 
-        let hp_part = alloc::format!(" HP {}/{}", hp, max_hp);
+        let hp_part = if self.class == CharacterClass::Wizard {
+            let mana = compact_count(self.mana.max(0) as u64);
+            let max_mana = compact_count(self.max_mana() as u64);
+            alloc::format!(" HP {}/{} MP {}/{}", hp, max_hp, mana, max_mana)
+        } else {
+            alloc::format!(" HP {}/{}", hp, max_hp)
+        };
         let roomy_rest = alloc::format!(
             " | AC {} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
             ac,
@@ -4998,6 +5161,7 @@ impl DungeonState {
                 "Fire: f then direction",
                 "Drop: d then letter",
                 "Quaff: q   Read: r   Wait: .",
+                "Cast (Wizard): c then m/i",
                 "Stairs: > or #down Enter",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
@@ -5153,6 +5317,8 @@ impl DungeonState {
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
+                        ItemPrompt::CastSpell => "Cast which spell? [m/i]",
+                        ItemPrompt::MagicMissileTarget => "Magic Missile direction?",
                         ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
@@ -5210,8 +5376,12 @@ impl DungeonState {
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
         ctx.print("      Wisdom adds a little damage and AC.\n\n");
+        ctx.set_sgr(96);
+        ctx.print("  Z - Wizard\n");
+        ctx.reset_style();
+        ctx.print("      Intelligence fuels mana for spells.\n\n");
         ctx.set_sgr(90);
-        ctx.print(" Press W, R, or P to begin.");
+        ctx.print(" Press W, R, P, or Z to begin.");
         ctx.reset_style();
     }
 
@@ -7028,6 +7198,7 @@ impl GameState for DungeonState {
                     GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
                     GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),
                     GameKey::Char(b'p') | GameKey::Char(b'P') => Some(CharacterClass::Paladin),
+                    GameKey::Char(b'z') | GameKey::Char(b'Z') => Some(CharacterClass::Wizard),
                     _ => None,
                 };
                 if let Some(class) = class {
@@ -7213,6 +7384,18 @@ impl GameState for DungeonState {
                         self.item_prompt = Some(ItemPrompt::ReadScroll);
                         self.replace_message("Read which scroll? [a-z]");
                     }
+                    GameKey::Char(b'c') => {
+                        if self.class != CharacterClass::Wizard {
+                            self.set_message("You have no magical training.");
+                        } else {
+                            self.item_prompt = Some(ItemPrompt::CastSpell);
+                            self.replace_message(&alloc::format!(
+                                "Cast which spell? [m Magic Missile {}, i Identify {}, Esc cancels]",
+                                MAGIC_MISSILE_COST,
+                                IDENTIFY_SPELL_COST
+                            ));
+                        }
+                    }
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
@@ -7387,6 +7570,7 @@ pub enum CharacterClass {
     Warrior = 0,
     Rogue = 1,
     Paladin = 2,
+    Wizard = 3,
 }
 
 impl CharacterClass {
@@ -7395,6 +7579,7 @@ impl CharacterClass {
             0 => Some(Self::Warrior),
             1 => Some(Self::Rogue),
             2 => Some(Self::Paladin),
+            3 => Some(Self::Wizard),
             _ => None,
         }
     }
@@ -7404,6 +7589,7 @@ impl CharacterClass {
             Self::Warrior => "Warrior",
             Self::Rogue => "Rogue",
             Self::Paladin => "Paladin",
+            Self::Wizard => "Wizard",
         }
     }
 
@@ -7412,6 +7598,7 @@ impl CharacterClass {
             Self::Warrior => "WAR",
             Self::Rogue => "ROG",
             Self::Paladin => "PAL",
+            Self::Wizard => "WIZ",
         }
     }
 }
@@ -10020,6 +10207,7 @@ mod tests {
                 CharacterClass::Warrior,
                 CharacterClass::Rogue,
                 CharacterClass::Paladin,
+                CharacterClass::Wizard,
             ] {
                 let mut state = DungeonState::new_with_seed(seed);
                 state.select_class(class);
@@ -10035,6 +10223,7 @@ mod tests {
                     CharacterClass::Warrior => stats[0],
                     CharacterClass::Rogue => stats[1],
                     CharacterClass::Paladin => stats[4],
+                    CharacterClass::Wizard => stats[3],
                 };
                 assert!((12..=15).contains(&primary));
                 for (index, value) in stats.iter().enumerate() {
@@ -10042,6 +10231,7 @@ mod tests {
                         CharacterClass::Warrior => 0,
                         CharacterClass::Rogue => 1,
                         CharacterClass::Paladin => 4,
+                        CharacterClass::Wizard => 3,
                     } {
                         assert!((8..=11).contains(value));
                         assert!(primary > *value);
@@ -10056,6 +10246,221 @@ mod tests {
             }
         }
         assert!(seen_different, "stats should vary between games");
+    }
+
+    #[test]
+    fn wizard_intelligence_controls_mana_pool_and_scales_with_level() {
+        let mut state = DungeonState::new_with_seed(270);
+        state.select_class(CharacterClass::Wizard);
+        assert_eq!(state.class.label(), "Wizard");
+        assert_eq!(state.class.short_label(), "WIZ");
+        assert_eq!(CharacterClass::from_u8(3), Some(CharacterClass::Wizard));
+        assert!((12..=15).contains(&state.intelligence));
+        assert_eq!(state.max_mana(), state.intelligence * 2);
+        assert_eq!(state.mana, state.max_mana());
+        let hud = state.format_hud();
+        assert!(hud.contains(&alloc::format!(
+            "MP {}/{}",
+            state.mana, state.max_mana()
+        )), "{hud}");
+        assert!(hud.contains("WIZ"), "{hud}");
+
+        let base_mana = state.max_mana();
+        state.intelligence += 2;
+        assert_eq!(state.max_mana(), base_mana + 4);
+
+        let mut level_state = DungeonState::new_with_seed(271);
+        level_state.select_class(CharacterClass::Wizard);
+        let base = level_state.max_mana();
+        level_state.gain_xp(20);
+        assert_eq!(level_state.level, 2);
+        assert_eq!(level_state.max_mana(), base + 4);
+        assert_eq!(level_state.mana, base + 4);
+        level_state.mana = level_state.max_mana() - 10;
+        let before = level_state.mana;
+        level_state.gain_xp(60);
+        assert_eq!(level_state.level, 3);
+        assert_eq!(level_state.mana, before + 4);
+
+        let mut warrior = DungeonState::new_with_seed(272);
+        warrior.select_class(CharacterClass::Warrior);
+        assert_eq!(warrior.max_mana(), 0);
+        assert_eq!(warrior.mana, 0);
+        assert!(!warrior.format_hud().contains("MP "));
+
+        let mut picking = DungeonState::new_with_seed(273);
+        assert!(picking.choosing_class);
+        tick_keys(&mut picking, b"z");
+        assert!(!picking.choosing_class);
+        assert_eq!(picking.class, CharacterClass::Wizard);
+        assert_eq!(picking.mana, picking.max_mana());
+    }
+
+    #[test]
+    fn wizard_magic_missile_spends_mana_and_grows_with_level() {
+        let mut state = DungeonState::new_with_seed(274);
+        state.select_class(CharacterClass::Wizard);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.px = 10;
+        state.py = 10;
+        state.level = 1;
+        state.mana = state.max_mana();
+        state.monsters.push(Monster {
+            x: 13,
+            y: 10,
+            hp: 100,
+            max_hp: 100,
+            attack: 0,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Skeleton,
+        });
+
+        tick_keys(&mut state, b"c");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+        let (lines, _) = state.wrapped_message_page();
+        assert!(lines.iter().any(|line| line.text.contains("Cast which spell")));
+        tick_keys(&mut state, b"m");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::MagicMissileTarget)));
+        let mana_before = state.mana;
+        let hp_before = state.monsters[0].hp;
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"l");
+        assert!(state.item_prompt.is_none());
+        assert_eq!(state.mana, mana_before - MAGIC_MISSILE_COST);
+        let damage = hp_before - state.monsters[0].hp;
+        assert!((2..=5).contains(&damage), "level 1 magic missile dealt {damage}");
+        assert_eq!(state.turn, turn_before + 1);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("magic missile hits the skeleton"), "{msg}");
+
+        // Missing in a direction costs no mana and takes no turn.
+        let mana_before = state.mana;
+        let hp_before = state.monsters[0].hp;
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"c");
+        tick_keys(&mut state, b"m");
+        tick_keys(&mut state, b"h");
+        assert_eq!(state.mana, mana_before);
+        assert_eq!(state.monsters[0].hp, hp_before);
+        assert_eq!(state.turn, turn_before);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no visible target"), "{msg}");
+
+        // A wall between wizard and monster blocks the spell.
+        state.tiles[10 * W + 12] = TILE_WALL;
+        let mana_before = state.mana;
+        assert!(!state.cast_magic_missile(1, 0));
+        assert_eq!(state.mana, mana_before);
+        state.tiles[10 * W + 12] = TILE_ROOM;
+
+        // Damage grows with wizard level.
+        state.level = 5;
+        state.mana = state.max_mana();
+        let hp_before = state.monsters[0].hp;
+        assert!(state.cast_magic_missile(1, 0));
+        let damage = hp_before - state.monsters[0].hp;
+        assert!((6..=9).contains(&damage), "level 5 magic missile dealt {damage}");
+
+        // Low mana refuses the spell.
+        state.mana = MAGIC_MISSILE_COST - 1;
+        let hp_before = state.monsters[0].hp;
+        assert!(!state.cast_magic_missile(1, 0));
+        assert_eq!(state.monsters[0].hp, hp_before);
+        assert_eq!(state.mana, MAGIC_MISSILE_COST - 1);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Not enough mana"), "{msg}");
+
+        // A killing magic missile follows the normal death/loot path.
+        state.monsters[0].hp = 1;
+        state.mana = state.max_mana();
+        let xp_before = state.xp;
+        assert!(state.cast_magic_missile(1, 0));
+        assert!(!state.monsters[0].is_alive());
+        assert!(state.xp > xp_before);
+
+        let mut warrior = DungeonState::new_with_seed(275);
+        warrior.select_class(CharacterClass::Warrior);
+        warrior.tiles = vec![TILE_ROOM; W * H];
+        warrior.lit = vec![true; W * H];
+        warrior.monsters.clear();
+        warrior.px = 10;
+        warrior.py = 10;
+        warrior.mana = 10;
+        warrior.monsters.push(Monster {
+            x: 13,
+            y: 10,
+            hp: 10,
+            max_hp: 10,
+            attack: 0,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Skeleton,
+        });
+        assert!(!warrior.cast_magic_missile(1, 0));
+        assert_eq!(warrior.mana, 10);
+        let msg = core::str::from_utf8(warrior.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Only wizards"), "{msg}");
+    }
+
+    #[test]
+    fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
+        let mut state = DungeonState::new_with_seed(276);
+        state.select_class(CharacterClass::Wizard);
+        state.inventory.clear();
+        state.scroll_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+
+        let mana_before = state.mana;
+        assert!(!state.cast_identify_spell());
+        assert_eq!(state.mana, mana_before);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no unidentified items"), "{msg}");
+
+        let mut sword = Gear::new(ItemKind::IronLongsword);
+        assert!(!sword.bonus_known);
+        sword.letter = b'c';
+        state.inventory.push(sword);
+        tick_keys(&mut state, b"c");
+        tick_keys(&mut state, b"i");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
+        assert_eq!(state.mana, mana_before - IDENTIFY_SPELL_COST);
+        let turn_before = state.turn;
+        state.handle_item_prompt(GameKey::Char(b'c'));
+        assert!(state.inventory[0].bonus_known);
+        assert_eq!(state.inventory[0].name(), "iron longsword +0");
+        assert_eq!(state.turn, turn_before + 1);
+
+        let mut second = Gear::new(ItemKind::SteelLongsword);
+        second.letter = b'd';
+        state.inventory.push(second);
+        state.mana = IDENTIFY_SPELL_COST - 1;
+        tick_keys(&mut state, b"c");
+        tick_keys(&mut state, b"i");
+        assert!(state.item_prompt.is_none());
+        assert_eq!(state.mana, IDENTIFY_SPELL_COST - 1);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Not enough mana"), "{msg}");
+
+        let mut warrior = DungeonState::new_with_seed(277);
+        warrior.select_class(CharacterClass::Warrior);
+        warrior.inventory.clear();
+        warrior.scroll_stacks.clear();
+        warrior.equipment = [None; SLOT_COUNT];
+        let mut sword = Gear::new(ItemKind::IronLongsword);
+        sword.letter = b'a';
+        warrior.inventory.push(sword);
+        warrior.mana = 10;
+        assert!(!warrior.cast_identify_spell());
+        assert_eq!(warrior.mana, 10);
+        let msg = core::str::from_utf8(warrior.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Only wizards"), "{msg}");
     }
 
     #[test]

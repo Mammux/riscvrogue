@@ -151,10 +151,12 @@ features implemented by the game:
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
   potion.
 - `r`, then a scroll letter: read a spell scroll. If it is an Identify
-  scroll, choose a second item letter to identify another unidentified item
-  (currently an unidentified scroll). `Esc` cancels the target prompt.
+  scroll, choose a second item letter to identify another unidentified scroll
+  or gear item. `Esc` cancels the target prompt.
 - `f`, then a movement direction: fire your equipped ranged weapon in that
   direction. `Esc` cancels the firing prompt.
+- `c` (Wizard only), then `m` and a movement direction to cast Magic Missile,
+  or `i` to cast Identify. `Esc` cancels spell and target prompts.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
@@ -628,12 +630,13 @@ and other undead do not regenerate.
 
 ## Classes and character levels
 
-A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.
-Starting ability scores are rolled slightly randomly: the class's primary stat
-(STR for Warriors, DEX for Rogues, WIS for Paladins) is 12–15, and the other
-five stats are 8–11. Every new character starts holding a lantern in the left
-hand. Some equipment grants bonuses while worn: Helm of Insight
-+1 INT/WIS, Gauntlets of Strength +2 STR, and Elven Boots +1 DEX.
+A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin, or
+`Z` Wizard. Starting ability scores are rolled slightly randomly: the class's
+primary stat (STR for Warriors, DEX for Rogues, WIS for Paladins, INT for
+Wizards) is 12–15, and the other five stats are 8–11. Every new character
+starts holding a lantern in the left hand. Some equipment grants bonuses while
+worn: Helm of Insight +1 INT/WIS, Gauntlets of Strength +2 STR, and Elven
+Boots +1 DEX.
 
 Jewelry is never generated as plain or `+N` magical gear. Every ring and
 earring has exactly one fixed effect:
@@ -660,6 +663,31 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
   standard D&D Dexterity modifier for AC.
 - **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, and all
   incoming holy damage is halved (after gear soak).
+- **Wizard:** Intelligence determines the size of their mana pool. Wizards
+  can cast spells; other classes cannot cast class spells (they can still use
+  scrolls).
+
+### Mana and Wizard spells
+
+A Wizard's maximum mana is `INT * 2`, plus 4 for each level above 1 and 4 for
+each dungeon depth below 1, and current mana is shown as `MP cur/max` next to
+HP in the HUD. Mana works like a spell-casting counterpart to hit points:
+gaining a level adds 4 maximum mana and restores 4 current mana (clamped to
+the maximum). Descending does not refill mana. Mana is saved with the game.
+
+Press `c` to cast a spell:
+
+- **Magic Missile** (`c`, `m`, then a direction) costs 3 mana. It automatically
+  hits the first visible monster along that direction (walls block it) for
+  `1d4 + wizard level` damage, so damage starts at 2–5 at level 1 and grows
+  every level. It bypasses armor soak and damage-type resistances. A killing
+  Magic Missile uses the normal XP, loot, and monster-drop path.
+- **Identify** (`c`, then `i`) costs 4 mana and uses the same target prompt as
+  an Identify scroll, revealing an unidentified scroll or one unidentified
+  gear item. Reading the prompt and cancelling still spends the mana.
+
+Casting does not consume a turn if no valid target is found, no unidentified
+item exists, or mana is insufficient.
 
 ## Testing
 
