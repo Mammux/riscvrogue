@@ -125,7 +125,9 @@ features implemented by the game:
   its door continues running along the tunnel beyond; other room exits do not
   stop a straight run across the room. Terrain passed during the run is
   revealed normally.
-- `,`: pick up the item or gold under the player.
+- `,`: pick up the item or gold under the player. If several things share the
+  square, a right-side chooser lists them with letters; press the letter of
+  the item to take (Esc cancels).
 - `:`: describe what is on the current square without taking a turn (items,
   gold, and stairs down when present).
 - `i`: toggle the inventory/equipment overlay on the right side. Gear and

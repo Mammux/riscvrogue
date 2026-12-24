@@ -1390,6 +1390,7 @@ pub(crate) enum ItemPrompt {
     Drop,
     Quaff,
     Examine,
+    Pickup,
 }
 
 pub struct DungeonState {
@@ -1427,6 +1428,7 @@ pub struct DungeonState {
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
+    pub(crate) pickup_list: bool,
     pub(crate) pickup_edit: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
     pub(crate) message_serial: u64,
@@ -1486,6 +1488,7 @@ impl DungeonState {
             equipment: [None; SLOT_COUNT],
             money: 0,
             item_prompt: None,
+            pickup_list: false,
             pickup_edit: None,
             debug_log: Vec::new(),
             message_serial: 0,
@@ -1550,6 +1553,45 @@ impl DungeonState {
     fn acknowledge_messages(&mut self) {
         let (_, end, _) = self.packed_message_page();
         self.message_shown = end;
+    }
+
+    fn pickup_item_label(item: &Item) -> alloc::string::String {
+        if item.kind == ItemKind::Gold {
+            alloc::format!("{} gold", item.amount.max(1))
+        } else if let Some(gear) = item.gear() {
+            gear.name()
+        } else {
+            alloc::string::String::from(item.kind.name())
+        }
+    }
+
+    /// Handle the `,` command. Returns true when a single item was picked up
+    /// immediately (the caller should consume a turn). Multiple items open the
+    /// pickup chooser instead.
+    fn start_pickup(&mut self) -> bool {
+        let indices: Vec<usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.x == self.px && item.y == self.py)
+            .map(|(index, _)| index)
+            .collect();
+        match indices.len() {
+            0 => {
+                self.set_message("There is nothing here to pick up.");
+                false
+            }
+            1 => self.pick_item_at(indices[0]),
+            _ => {
+                self.options.inventory_open = false;
+                self.options.menu_open = false;
+                self.options.help_open = false;
+                self.pickup_list = true;
+                self.item_prompt = Some(ItemPrompt::Pickup);
+                self.replace_message("Pick up which item? [a-z]");
+                false
+            }
+        }
     }
 
     fn pick_item_at_player(&mut self) -> bool {
@@ -1852,6 +1894,7 @@ impl DungeonState {
         let Some(prompt) = self.item_prompt.take() else {
             return;
         };
+        self.pickup_list = false;
         self.begin_action();
         let Some(ch) = Self::command_char(key) else {
             self.set_message("Cancelled.");
@@ -1905,6 +1948,27 @@ impl DungeonState {
                     ));
                 } else {
                     self.set_message("No such item.");
+                }
+            }
+            ItemPrompt::Pickup => {
+                let index = (letter.wrapping_sub(b'a')) as usize;
+                let ground: Vec<usize> = self
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| item.x == self.px && item.y == self.py)
+                    .map(|(index, _)| index)
+                    .collect();
+                if (b'a'..=b'z').contains(&letter) {
+                    if let Some(&item_index) = ground.get(index) {
+                        if self.pick_item_at(item_index) {
+                            self.end_turn();
+                        }
+                    } else {
+                        self.set_message("No such item here.");
+                    }
+                } else {
+                    self.set_message("Cancelled.");
                 }
             }
         }
@@ -2559,6 +2623,25 @@ impl DungeonState {
             return;
         }
 
+        if self.pickup_list {
+            line(ctx, row, 96, "ITEMS HERE");
+            row += 1;
+            let mut letter = b'a';
+            for item in self
+                .items
+                .iter()
+                .filter(|item| item.x == self.px && item.y == self.py)
+            {
+                let text = alloc::format!("{} - {}", letter as char, Self::pickup_item_label(item));
+                ctx.goto(row, COL);
+                ctx.print(&text);
+                row += 1;
+                letter += 1;
+            }
+            line(ctx, row, 93, "Pick up which item? [a-z]");
+            return;
+        }
+
         if self.options.inventory_open {
             line(ctx, row, 96, "INVENTORY");
             row += 1;
@@ -2623,6 +2706,7 @@ impl DungeonState {
                         ItemPrompt::Drop => "Drop which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
+                        ItemPrompt::Pickup => "Pick up which item? [a-z]",
                     },
                 );
                 row += 1;
@@ -3180,7 +3264,7 @@ impl DungeonState {
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
         self.render(ctx, &visibility);
-        if self.options.inventory_open || self.options.menu_open || self.options.help_open {
+        if self.options.inventory_open || self.options.menu_open || self.options.help_open || self.pickup_list {
             self.render_side_panel(ctx);
         }
     }
@@ -3990,6 +4074,7 @@ impl GameState for DungeonState {
                 self.options.help_open = false;
                 self.options.debug_open = false;
                 self.item_prompt = None;
+                self.pickup_list = false;
                 self.pickup_edit = None;
                 self.command_buf.clear();
                 self.confirm_quit = false;
@@ -4052,7 +4137,7 @@ impl GameState for DungeonState {
                         self.autorun(dx, dy);
                     }
                     GameKey::Char(b',') => {
-                        if self.pick_item_at_player() {
+                        if self.start_pickup() {
                             self.end_turn();
                         }
                     }
@@ -7072,6 +7157,42 @@ mod tests {
 
         let protection_text = state.examine_item(b'c').unwrap().join(" ");
         assert!(protection_text.contains("1 AC"), "{protection_text}");
+    }
+
+    #[test]
+    fn multiple_ground_items_prompt_for_pickup_choice() {
+        let mut state = DungeonState::new_with_seed(121);
+        state.monsters.clear();
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, unique: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, unique: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, unique: 0 });
+
+        assert!(!state.start_pickup());
+        assert!(state.pickup_list);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::Pickup)));
+        assert_eq!(state.items.len(), 3);
+        assert_eq!(state.turn, 0);
+
+        // Letter b selects the second listed item (the sword).
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        assert!(!state.pickup_list);
+        assert_eq!(state.items.len(), 2);
+        assert_eq!(state.inventory[0].kind, ItemKind::IronLongsword);
+        assert_eq!(state.inventory[0].bonus, 1);
+        assert_eq!(state.turn, 1);
+
+        // Two items remain, so another chooser opens; then a single item
+        // remaining is picked up immediately without a prompt.
+        assert!(!state.start_pickup());
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        assert_eq!(state.items.len(), 1);
+        assert!(state.potion_stacks.is_empty() || state.total_potions() == 0);
+        assert!(state.start_pickup());
+        assert_eq!(state.total_potions(), 1);
+        assert!(state.items.is_empty());
     }
 
 }

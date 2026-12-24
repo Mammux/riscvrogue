@@ -376,6 +376,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         equipment,
         money,
         item_prompt: None,
+        pickup_list: false,
         pickup_edit: None,
         debug_log: Vec::new(),
         message_serial: 0,
