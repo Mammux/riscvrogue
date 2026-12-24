@@ -30,6 +30,11 @@ pub enum MonsterKind {
     FrostTroll = 13,
     FireImp = 14,
     Zealot = 15,
+    Wolf = 16,
+    GiantSpider = 17,
+    Minotaur = 18,
+    Lich = 19,
+    DragonWhelp = 20,
 }
 
 pub(crate) struct MonsterDef {
@@ -40,25 +45,31 @@ pub(crate) struct MonsterDef {
     pub(crate) ac: i32,
     pub(crate) xp: i32,
     pub(crate) name: &'static str,
+    pub(crate) description: &'static str,
 }
 
-pub(crate) const MONSTERS: [MonsterDef; 16] = [
-    MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat" },
-    MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin" },
-    MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc" },
-    MonsterDef { glyph: b'O', color: 95, hp: 20, attack: 5, ac: 13, xp: 35, name: "ogre" },
-    MonsterDef { glyph: b'T', color: 95, hp: 30, attack: 7, ac: 14, xp: 60, name: "troll" },
-    MonsterDef { glyph: b'h', color: 92, hp: 10, attack: 3, ac: 11, xp: 15, name: "hobgoblin" },
-    MonsterDef { glyph: b'B', color: 94, hp: 16, attack: 4, ac: 12, xp: 28, name: "bugbear" },
-    MonsterDef { glyph: b'b', color: 90, hp: 5, attack: 1, ac: 11, xp: 6, name: "bat" },
-    MonsterDef { glyph: b's', color: 92, hp: 8, attack: 2, ac: 11, xp: 12, name: "snake" },
-    MonsterDef { glyph: b'W', color: 95, hp: 18, attack: 4, ac: 13, xp: 42, name: "wraith" },
-    MonsterDef { glyph: b'Z', color: 97, hp: 14, attack: 3, ac: 13, xp: 24, name: "skeleton" },
-    MonsterDef { glyph: b'a', color: 93, hp: 6, attack: 2, ac: 10, xp: 12, name: "goblin archer" },
-    MonsterDef { glyph: b'A', color: 91, hp: 11, attack: 3, ac: 12, xp: 24, name: "orc archer" },
-    MonsterDef { glyph: b'F', color: 96, hp: 28, attack: 6, ac: 14, xp: 55, name: "frost troll" },
-    MonsterDef { glyph: b'i', color: 91, hp: 10, attack: 3, ac: 12, xp: 18, name: "fire imp" },
-    MonsterDef { glyph: b'z', color: 93, hp: 12, attack: 3, ac: 12, xp: 20, name: "zealot" },
+pub(crate) const MONSTERS: [MonsterDef; 21] = [
+    MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat", description: "A mangy dungeon rat that bites when cornered." },
+    MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin", description: "A small goblinoid raider that fights in packs." },
+    MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc", description: "A brutish orc warrior that prefers slashing weapons." },
+    MonsterDef { glyph: b'O', color: 95, hp: 20, attack: 5, ac: 13, xp: 35, name: "ogre", description: "A huge, slow ogre that crushes foes with heavy blows." },
+    MonsterDef { glyph: b'T', color: 95, hp: 30, attack: 7, ac: 14, xp: 60, name: "troll", description: "A hulking troll whose wounds knit shut every turn." },
+    MonsterDef { glyph: b'h', color: 92, hp: 10, attack: 3, ac: 11, xp: 15, name: "hobgoblin", description: "A disciplined goblinoid soldier that stabs with cunning." },
+    MonsterDef { glyph: b'B', color: 94, hp: 16, attack: 4, ac: 12, xp: 28, name: "bugbear", description: "A large, sneaky goblinoid bruiser that leads raids." },
+    MonsterDef { glyph: b'b', color: 90, hp: 5, attack: 1, ac: 11, xp: 6, name: "bat", description: "A fast cave bat whose bite can spread disease." },
+    MonsterDef { glyph: b's', color: 92, hp: 8, attack: 2, ac: 11, xp: 12, name: "snake", description: "A venomous snake whose bite poisons the blood." },
+    MonsterDef { glyph: b'W', color: 95, hp: 18, attack: 4, ac: 13, xp: 42, name: "wraith", description: "A restless wraith that drains life and resists poison and necrotic magic." },
+    MonsterDef { glyph: b'Z', color: 97, hp: 14, attack: 3, ac: 13, xp: 24, name: "skeleton", description: "An animated skeleton whose bones resist blades but shatter under blunt blows." },
+    MonsterDef { glyph: b'a', color: 93, hp: 6, attack: 2, ac: 10, xp: 12, name: "goblin archer", description: "A goblin archer that shoots from range and advances when sight is blocked." },
+    MonsterDef { glyph: b'A', color: 91, hp: 11, attack: 3, ac: 12, xp: 24, name: "orc archer", description: "An orc marksman whose heavy arrows hit harder than a goblin's." },
+    MonsterDef { glyph: b'F', color: 96, hp: 28, attack: 6, ac: 14, xp: 55, name: "frost troll", description: "A frost troll that regenerates, deals cold damage, and fears fire." },
+    MonsterDef { glyph: b'i', color: 91, hp: 10, attack: 3, ac: 12, xp: 18, name: "fire imp", description: "A cackling fire imp immune to flame but vulnerable to cold and holy power." },
+    MonsterDef { glyph: b'z', color: 93, hp: 12, attack: 3, ac: 12, xp: 20, name: "zealot", description: "A masked zealot whose blade burns with holy power." },
+    MonsterDef { glyph: b'w', color: 97, hp: 9, attack: 2, ac: 11, xp: 14, name: "wolf", description: "A lean wolf that runs down prey with quick bites." },
+    MonsterDef { glyph: b'S', color: 92, hp: 8, attack: 2, ac: 11, xp: 16, name: "giant spider", description: "A giant spider whose poisonous bite can stop a careless adventurer." },
+    MonsterDef { glyph: b'M', color: 93, hp: 26, attack: 6, ac: 14, xp: 60, name: "minotaur", description: "A maze-dwelling minotaur that gores intruders with its horns." },
+    MonsterDef { glyph: b'L', color: 95, hp: 24, attack: 6, ac: 15, xp: 80, name: "lich", description: "An undead lich that wields necrotic magic and hates holy light." },
+    MonsterDef { glyph: b'D', color: 91, hp: 30, attack: 7, ac: 15, xp: 90, name: "dragon whelp", description: "A young dragon whose fiery breath is deadly but vulnerable to cold." },
 ];
 
 impl MonsterKind {
@@ -80,6 +91,11 @@ impl MonsterKind {
             13 => Some(Self::FrostTroll),
             14 => Some(Self::FireImp),
             15 => Some(Self::Zealot),
+            16 => Some(Self::Wolf),
+            17 => Some(Self::GiantSpider),
+            18 => Some(Self::Minotaur),
+            19 => Some(Self::Lich),
+            20 => Some(Self::DragonWhelp),
             _ => None,
         }
     }
@@ -101,6 +117,11 @@ impl MonsterKind {
             MonsterKind::FrostTroll => "claws",
             MonsterKind::FireImp => "burns",
             MonsterKind::Zealot => "smites",
+            MonsterKind::Wolf => "bites",
+            MonsterKind::GiantSpider => "bites",
+            MonsterKind::Minotaur => "gores",
+            MonsterKind::Lich => "drains the life from",
+            MonsterKind::DragonWhelp => "burns",
         }
     }
 
@@ -116,8 +137,17 @@ impl MonsterKind {
         )
     }
 
+    pub(crate) fn regeneration(self) -> i32 {
+        match self {
+            MonsterKind::Troll | MonsterKind::FrostTroll => 2,
+            MonsterKind::Skeleton | MonsterKind::Wraith | MonsterKind::Lich => 0,
+            _ => 1,
+        }
+    }
+
+    #[allow(dead_code)]
     pub(crate) fn regenerates(self) -> bool {
-        matches!(self, MonsterKind::Troll | MonsterKind::FrostTroll)
+        self.regeneration() > 0
     }
 
     pub(crate) fn damage_type(self) -> DamageType {
@@ -127,6 +157,11 @@ impl MonsterKind {
             MonsterKind::FireImp => DamageType::Fire,
             MonsterKind::FrostTroll => DamageType::Cold,
             MonsterKind::Zealot => DamageType::Holy,
+            MonsterKind::Wolf | MonsterKind::GiantSpider | MonsterKind::Minotaur => {
+                DamageType::Piercing
+            }
+            MonsterKind::Lich => DamageType::Necrotic,
+            MonsterKind::DragonWhelp => DamageType::Fire,
             _ => DamageType::Slashing,
         }
     }
@@ -143,7 +178,8 @@ impl MonsterKind {
             (MonsterKind::FrostTroll, Fire)
             | (MonsterKind::FireImp, Cold | Holy)
             | (MonsterKind::Skeleton, Bludgeoning | Holy | Radiant)
-            | (MonsterKind::Wraith, Holy | Radiant) => 2,
+            | (MonsterKind::Wraith | MonsterKind::Lich, Holy | Radiant)
+            | (MonsterKind::DragonWhelp, Cold) => 2,
             _ => 1,
         }
     }
@@ -153,7 +189,11 @@ impl MonsterKind {
     }
 
     pub(crate) fn venom_damage(self) -> i32 {
-        if self == MonsterKind::Snake { 2 } else { 0 }
+        if matches!(self, MonsterKind::Snake | MonsterKind::GiantSpider) {
+            2
+        } else {
+            0
+        }
     }
 
     pub(crate) fn damage_soak(self) -> i32 {
@@ -179,8 +219,11 @@ impl MonsterKind {
     /// Base speed in tenths (10 = 1.0).
     pub(crate) fn speed(self) -> u8 {
         match self {
+            MonsterKind::Wolf => 13,
             MonsterKind::Bat => 16,
             MonsterKind::Rat => 12,
+            MonsterKind::GiantSpider => 11,
+            MonsterKind::DragonWhelp => 9,
             MonsterKind::Wraith => 11,
             MonsterKind::Ogre | MonsterKind::Troll => 8,
             MonsterKind::Skeleton => 9,
@@ -252,6 +295,10 @@ pub enum ItemKind {
     ScaleMail = 57,
     TowerShield = 58,
     GreatHelm = 59,
+    Spear = 60,
+    Trident = 61,
+    Claymore = 62,
+    Robes = 63,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -336,7 +383,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 60] = [
+const ITEM_KINDS: [ItemKind; 64] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -397,6 +444,10 @@ const ITEM_KINDS: [ItemKind; 60] = [
     ItemKind::ScaleMail,
     ItemKind::TowerShield,
     ItemKind::GreatHelm,
+    ItemKind::Spear,
+    ItemKind::Trident,
+    ItemKind::Claymore,
+    ItemKind::Robes,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -506,6 +557,9 @@ impl ItemKind {
             | ItemKind::Battleaxe
             | ItemKind::Flail
             | ItemKind::TowerShield
+            | ItemKind::Spear
+            | ItemKind::Trident
+            | ItemKind::Claymore
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::CopperEarring
@@ -531,7 +585,8 @@ impl ItemKind {
             | ItemKind::IronHelmet
             | ItemKind::HelmOfInsight
             | ItemKind::ScaleMail
-            | ItemKind::GreatHelm => b'[',
+            | ItemKind::GreatHelm
+            | ItemKind::Robes => b'[',
             ItemKind::ClothGloves
             | ItemKind::LeatherGloves
             | ItemKind::GauntletsOfStrength
@@ -628,6 +683,10 @@ impl ItemKind {
             ItemKind::ScaleMail => "scale mail",
             ItemKind::TowerShield => "tower shield",
             ItemKind::GreatHelm => "great helm",
+            ItemKind::Spear => "spear",
+            ItemKind::Trident => "trident",
+            ItemKind::Claymore => "claymore",
+            ItemKind::Robes => "robes",
         }
     }
 
@@ -650,7 +709,8 @@ impl ItemKind {
             | ItemKind::PlateArmor
             | ItemKind::RunicArmor
             | ItemKind::GoblinArmor
-            | ItemKind::ScaleMail => "a suit of",
+            | ItemKind::ScaleMail
+            | ItemKind::Robes => "a suit of",
             ItemKind::IronLongsword | ItemKind::IronHelmet => "an",
             _ => "a",
         }
@@ -728,7 +788,9 @@ impl ItemKind {
             | ItemKind::SilverEarring
             | ItemKind::SilverRing
             | ItemKind::Warhammer
-            | ItemKind::ScaleMail => 2,
+            | ItemKind::ScaleMail
+            | ItemKind::Spear
+            | ItemKind::Robes => 2,
             ItemKind::SteelShield
             | ItemKind::IronHelmet
             | ItemKind::StuddedTrousers
@@ -746,7 +808,8 @@ impl ItemKind {
             | ItemKind::Battleaxe
             | ItemKind::Flail
             | ItemKind::TowerShield
-            | ItemKind::GreatHelm => 4,
+            | ItemKind::GreatHelm
+            | ItemKind::Trident => 4,
             ItemKind::SilveredSword
             | ItemKind::PlateArmor
             | ItemKind::GauntletsOfStrength
@@ -756,7 +819,8 @@ impl ItemKind {
             ItemKind::HelmOfInsight | ItemKind::ElvenBoots | ItemKind::RingOfHaste => 7,
             ItemKind::BootsOfSwiftness
             | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword => 6,
+            | ItemKind::FrostLongsword
+            | ItemKind::Claymore => 6,
             ItemKind::HolyBlade | ItemKind::UnholyBlade => 7,
             ItemKind::RunedSword | ItemKind::RunicArmor | ItemKind::NecroticScythe => 8,
             ItemKind::Potion | ItemKind::Gold => 1,
@@ -784,7 +848,10 @@ impl ItemKind {
             | ItemKind::RadiantMace
             | ItemKind::NecroticScythe
             | ItemKind::Battleaxe
-            | ItemKind::Flail => &WEAPON_SLOTS,
+            | ItemKind::Flail
+            | ItemKind::Spear
+            | ItemKind::Trident
+            | ItemKind::Claymore => &WEAPON_SLOTS,
             ItemKind::WoodenShield
             | ItemKind::SteelShield
             | ItemKind::TowerShield => &LEFT_HAND_ONLY,
@@ -802,7 +869,8 @@ impl ItemKind {
             | ItemKind::PlateArmor
             | ItemKind::RunicArmor
             | ItemKind::GoblinArmor
-            | ItemKind::ScaleMail => &ARMOR_ONLY,
+            | ItemKind::ScaleMail
+            | ItemKind::Robes => &ARMOR_ONLY,
             ItemKind::CopperRing
             | ItemKind::SilverRing
             | ItemKind::GoldRing
@@ -884,6 +952,9 @@ impl ItemKind {
                 | ItemKind::NecroticScythe
                 | ItemKind::Battleaxe
                 | ItemKind::Flail
+                | ItemKind::Spear
+                | ItemKind::Trident
+                | ItemKind::Claymore
         )
     }
 
@@ -897,15 +968,17 @@ impl ItemKind {
             | ItemKind::FrostLongsword
             | ItemKind::Warhammer
             | ItemKind::RadiantMace
-            | ItemKind::Flail => Dice::new(1, 8),
+            | ItemKind::Flail
+            | ItemKind::Spear => Dice::new(1, 8),
             ItemKind::SteelLongsword
             | ItemKind::SilveredSword
             | ItemKind::Scythe
             | ItemKind::HolyBlade
             | ItemKind::UnholyBlade
             | ItemKind::NecroticScythe
-            | ItemKind::Battleaxe => Dice::new(1, 10),
-            ItemKind::RunedSword => Dice::new(1, 12),
+            | ItemKind::Battleaxe
+            | ItemKind::Trident => Dice::new(1, 10),
+            ItemKind::RunedSword | ItemKind::Claymore => Dice::new(1, 12),
             _ => Dice::new(1, 2),
         }
     }
@@ -919,7 +992,11 @@ impl ItemKind {
 
     pub(crate) fn damage_type(self) -> DamageType {
         match self {
-            ItemKind::RustyDagger | ItemKind::Rapier | ItemKind::ShortSword => DamageType::Piercing,
+            ItemKind::RustyDagger
+            | ItemKind::Rapier
+            | ItemKind::ShortSword
+            | ItemKind::Spear
+            | ItemKind::Trident => DamageType::Piercing,
             ItemKind::Warhammer | ItemKind::Flail => DamageType::Bludgeoning,
             ItemKind::FlamingLongsword => DamageType::Fire,
             ItemKind::FrostLongsword => DamageType::Cold,
@@ -945,10 +1022,10 @@ impl ItemKind {
     pub(crate) fn attack_verb(self) -> &'static str {
         match self {
             ItemKind::RustyDagger => "stabs",
-            ItemKind::Rapier => "pierces",
+            ItemKind::Rapier | ItemKind::Spear | ItemKind::Trident => "pierces",
             ItemKind::GoblinSword => "hacks",
             ItemKind::Warhammer => "crushes",
-            ItemKind::Battleaxe => "cleaves",
+            ItemKind::Battleaxe | ItemKind::Claymore => "cleaves",
             ItemKind::Flail => "bashes",
             ItemKind::RadiantMace => "smashes",
             ItemKind::Scythe | ItemKind::NecroticScythe => "reaps",
@@ -959,7 +1036,7 @@ impl ItemKind {
     /// Base armor class contribution when equipped.
     pub(crate) fn gear_ac(self) -> i32 {
         match self {
-            ItemKind::PaddedArmor => 1,
+            ItemKind::PaddedArmor | ItemKind::Robes => 1,
             ItemKind::LeatherArmor => 2,
             ItemKind::GoblinArmor => 3,
             ItemKind::ChainMail => 4,
@@ -993,8 +1070,8 @@ impl ItemKind {
     pub(crate) fn ac_modifier_vs(self, damage_type: DamageType) -> i32 {
         use DamageType::*;
         match (self, damage_type) {
-            (ItemKind::PaddedArmor, Cold) => 1,
-            (ItemKind::PaddedArmor, Fire) => -1,
+            (ItemKind::PaddedArmor | ItemKind::Robes, Cold) => 1,
+            (ItemKind::PaddedArmor | ItemKind::Robes, Fire) => -1,
             (ItemKind::LeatherArmor, Bludgeoning) => 1,
             (ItemKind::LeatherArmor, Fire) => -1,
             (ItemKind::ChainMail, Slashing) => 2,
@@ -1029,7 +1106,7 @@ impl ItemKind {
     pub(crate) fn soak_vs(self, damage_type: DamageType) -> i32 {
         use DamageType::*;
         match (self, damage_type) {
-            (ItemKind::PaddedArmor, Cold) => 1,
+            (ItemKind::PaddedArmor | ItemKind::Robes, Cold) => 1,
             (ItemKind::ChainMail, Slashing) => 1,
             (ItemKind::PlateArmor, Slashing) | (ItemKind::PlateArmor, Piercing) => 1,
             (ItemKind::RunicArmor, Fire)
@@ -1065,6 +1142,7 @@ pub(crate) struct UniqueDef {
     pub(crate) bonus: u8,
     pub(crate) damage_type: DamageType,
     pub(crate) min_depth: u32,
+    pub(crate) description: &'static str,
 }
 
 pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
@@ -1075,6 +1153,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 2,
         damage_type: DamageType::Holy,
         min_depth: 4,
+        description: "A gleaming longsword whose edge burns with holy light against the unholy.",
     },
     UniqueDef {
         id: 2,
@@ -1083,6 +1162,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 2,
         damage_type: DamageType::Cold,
         min_depth: 4,
+        description: "A slender rapier rimed in perpetual frost that freezes what it pierces.",
     },
     UniqueDef {
         id: 3,
@@ -1091,6 +1171,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 2,
         damage_type: DamageType::Fire,
         min_depth: 3,
+        description: "A longsword wreathed in banked flame that scorches every foe it strikes.",
     },
     UniqueDef {
         id: 4,
@@ -1099,6 +1180,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 2,
         damage_type: DamageType::Unholy,
         min_depth: 5,
+        description: "A brutal warhammer forged in the dark and hungry for desecration.",
     },
     UniqueDef {
         id: 5,
@@ -1107,6 +1189,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 2,
         damage_type: DamageType::Necrotic,
         min_depth: 6,
+        description: "A black scythe that reaps souls and drinks their fading life.",
     },
     UniqueDef {
         id: 6,
@@ -1115,6 +1198,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 3,
         damage_type: DamageType::Radiant,
         min_depth: 7,
+        description: "A radiant warhammer that blazes like sunrise when it crushes the wicked.",
     },
     UniqueDef {
         id: 7,
@@ -1123,6 +1207,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 2,
         damage_type: DamageType::Holy,
         min_depth: 5,
+        description: "A tower shield said to have sheltered a dawnlit saint from a thousand blows.",
     },
     UniqueDef {
         id: 8,
@@ -1131,6 +1216,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         bonus: 3,
         damage_type: DamageType::Fire,
         min_depth: 6,
+        description: "Scale armor hammered from a wyrm's hide and tempered in dragonfire.",
     },
 ];
 
@@ -1267,13 +1353,14 @@ pub(crate) struct NamedMonsterDef {
     pub(crate) min_depth: u32,
     pub(crate) hp_bonus: i32,
     pub(crate) attack_bonus: i32,
+    pub(crate) description: &'static str,
 }
 
 pub(crate) const NAMED_MONSTERS: [NamedMonsterDef; 4] = [
-    NamedMonsterDef { id: 1, name: "Mirefang", kind: MonsterKind::Bat, min_depth: 2, hp_bonus: 6, attack_bonus: 1 },
-    NamedMonsterDef { id: 2, name: "Gorgor the Cleaver", kind: MonsterKind::Bugbear, min_depth: 3, hp_bonus: 10, attack_bonus: 1 },
-    NamedMonsterDef { id: 3, name: "Frostmaw", kind: MonsterKind::FrostTroll, min_depth: 6, hp_bonus: 12, attack_bonus: 2 },
-    NamedMonsterDef { id: 4, name: "Saint Pell the Unyielding", kind: MonsterKind::Zealot, min_depth: 6, hp_bonus: 10, attack_bonus: 2 },
+    NamedMonsterDef { id: 1, name: "Mirefang", kind: MonsterKind::Bat, min_depth: 2, hp_bonus: 6, attack_bonus: 1, description: "Mirefang is a diseased dire bat whose bite spreads fever through the dark." },
+    NamedMonsterDef { id: 2, name: "Gorgor the Cleaver", kind: MonsterKind::Bugbear, min_depth: 3, hp_bonus: 10, attack_bonus: 1, description: "Gorgor the Cleaver is a scarred bugbear warlord who rallies goblinoid warbands." },
+    NamedMonsterDef { id: 3, name: "Frostmaw", kind: MonsterKind::FrostTroll, min_depth: 6, hp_bonus: 12, attack_bonus: 2, description: "Frostmaw is an ancient frost troll whose icy wounds close as fast as they are cut." },
+    NamedMonsterDef { id: 4, name: "Saint Pell the Unyielding", kind: MonsterKind::Zealot, min_depth: 6, hp_bonus: 10, attack_bonus: 2, description: "Saint Pell the Unyielding is a fallen zealot who smites intruders with blinding holy fury." },
 ];
 
 fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
@@ -1384,6 +1471,12 @@ impl PotionStack {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EncounteredMonster {
+    Kind(MonsterKind),
+    Named(u8),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
@@ -1391,6 +1484,7 @@ pub(crate) enum ItemPrompt {
     Quaff,
     Examine,
     Pickup,
+    Monster,
 }
 
 pub struct DungeonState {
@@ -1429,6 +1523,9 @@ pub struct DungeonState {
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_list: bool,
+    pub(crate) monster_list: bool,
+    pub(crate) encountered_kinds: u32,
+    pub(crate) encountered_names: u16,
     pub(crate) pickup_edit: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
     pub(crate) message_serial: u64,
@@ -1489,6 +1586,9 @@ impl DungeonState {
             money: 0,
             item_prompt: None,
             pickup_list: false,
+            monster_list: false,
+            encountered_kinds: 0,
+            encountered_names: 0,
             pickup_edit: None,
             debug_log: Vec::new(),
             message_serial: 0,
@@ -1555,6 +1655,114 @@ impl DungeonState {
         self.message_shown = end;
     }
 
+    fn note_visible_monsters(&mut self, visibility: &[bool]) {
+        for monster in &self.monsters {
+            if !monster.is_alive() {
+                continue;
+            }
+            let index = monster.y * W + monster.x;
+            if visibility.get(index).copied().unwrap_or(false) {
+                self.encountered_kinds |= 1u32 << (monster.kind as u32);
+                if monster.name_id > 0 {
+                    self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
+                }
+            }
+        }
+    }
+
+    fn encountered_monsters(&self) -> Vec<EncounteredMonster> {
+        let mut entries = Vec::new();
+        for index in 0..MONSTERS.len() {
+            if self.encountered_kinds & (1u32 << index as u32) != 0 {
+                if let Some(kind) = MonsterKind::from_u8(index as u8) {
+                    entries.push(EncounteredMonster::Kind(kind));
+                }
+            }
+        }
+        for def in NAMED_MONSTERS {
+            if self.encountered_names & (1u16 << (def.id - 1)) != 0 {
+                entries.push(EncounteredMonster::Named(def.id));
+            }
+        }
+        entries
+    }
+
+    fn encountered_monster_name(entry: EncounteredMonster) -> &'static str {
+        match entry {
+            EncounteredMonster::Kind(kind) => kind.def().name,
+            EncounteredMonster::Named(id) => named_def(id).map(|d| d.name).unwrap_or("unknown"),
+        }
+    }
+
+    fn monster_info(&self, entry: EncounteredMonster) -> Vec<alloc::string::String> {
+        let (kind, description) = match entry {
+            EncounteredMonster::Kind(kind) => (kind, kind.def().description),
+            EncounteredMonster::Named(id) => {
+                let def = named_def(id).unwrap();
+                (def.kind, def.description)
+            }
+        };
+        let def = kind.def();
+        let name = Self::encountered_monster_name(entry);
+        let mut lines = vec![
+            alloc::format!("{}: {}", name, description),
+            alloc::format!(
+                "HP {}  attack {}  AC {}  speed {}.{}  XP {}  {} damage.",
+                def.hp,
+                def.attack,
+                def.ac,
+                kind.speed() / 10,
+                kind.speed() % 10,
+                def.xp,
+                kind.damage_type().label()
+            ),
+        ];
+        let mut abilities: Vec<&'static str> = Vec::new();
+        if kind.is_goblinoid() {
+            abilities.push("goblinoid warbands");
+        }
+        if kind.regeneration() > 0 {
+            abilities.push("regeneration");
+        }
+        if kind.ranged_range() > 0 {
+            abilities.push("ranged attack");
+        }
+        if kind.venom_damage() > 0 {
+            abilities.push("venom");
+        }
+        if kind.life_drain() {
+            abilities.push("life drain");
+        }
+        if kind.damage_soak() > 0 {
+            abilities.push("bone soak");
+        }
+        if !abilities.is_empty() {
+            lines.push(alloc::format!("Abilities: {}.", abilities.join(", ")));
+        }
+        let mut immune = alloc::string::String::new();
+        let mut vulnerable = alloc::string::String::new();
+        for damage_type in ALL_DAMAGE_TYPES {
+            match kind.damage_multiplier(damage_type) {
+                0 => {
+                    if !immune.is_empty() { immune.push_str(", "); }
+                    immune.push_str(damage_type.label());
+                }
+                2 => {
+                    if !vulnerable.is_empty() { vulnerable.push_str(", "); }
+                    vulnerable.push_str(damage_type.label());
+                }
+                _ => {}
+            }
+        }
+        if !immune.is_empty() {
+            lines.push(alloc::format!("Immune: {}.", immune));
+        }
+        if !vulnerable.is_empty() {
+            lines.push(alloc::format!("Vulnerable: {}.", vulnerable));
+        }
+        lines
+    }
+
     fn pickup_item_label(item: &Item) -> alloc::string::String {
         if item.kind == ItemKind::Gold {
             alloc::format!("{} gold", item.amount.max(1))
@@ -1594,6 +1802,7 @@ impl DungeonState {
         }
     }
 
+    #[allow(dead_code)]
     fn pick_item_at_player(&mut self) -> bool {
         let Some(index) = self.items.iter().position(|i| i.x == self.px && i.y == self.py) else {
             return false;
@@ -1895,6 +2104,7 @@ impl DungeonState {
             return;
         };
         self.pickup_list = false;
+        self.monster_list = false;
         self.begin_action();
         let Some(ch) = Self::command_char(key) else {
             self.set_message("Cancelled.");
@@ -1971,6 +2181,21 @@ impl DungeonState {
                     self.set_message("Cancelled.");
                 }
             }
+            ItemPrompt::Monster => {
+                let entries = self.encountered_monsters();
+                let index = (letter.wrapping_sub(b'a')) as usize;
+                if (b'a'..=b'z').contains(&letter) {
+                    if let Some(&entry) = entries.get(index) {
+                        for line in self.monster_info(entry) {
+                            self.set_message(&line);
+                        }
+                    } else {
+                        self.set_message("No such encountered monster.");
+                    }
+                } else {
+                    self.set_message("Cancelled.");
+                }
+            }
         }
     }
 
@@ -2008,6 +2233,9 @@ impl DungeonState {
                 gear.name(),
                 kind.name()
             ));
+            if let Some(def) = unique_def(gear.unique) {
+                lines.push(alloc::string::String::from(def.description));
+            }
         } else {
             lines.push(alloc::format!("{}.", gear.name()));
         }
@@ -2614,12 +2842,29 @@ impl DungeonState {
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
                 "Debug: D   Examine: #examine",
+                "Monster lore: #monster Enter",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
                 line(ctx, row, 97, text);
                 row += 1;
             }
+            return;
+        }
+
+        if self.monster_list {
+            line(ctx, row, 96, "MONSTERS ENCOUNTERED");
+            row += 1;
+            let mut letter = b'a';
+            for entry in self.encountered_monsters() {
+                let name = Self::encountered_monster_name(entry);
+                let text = alloc::format!("{} - {}", letter as char, name);
+                ctx.goto(row, COL);
+                ctx.print(&text);
+                row += 1;
+                letter += 1;
+            }
+            line(ctx, row, 93, "Which monster? [a-z]");
             return;
         }
 
@@ -2707,6 +2952,7 @@ impl DungeonState {
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
+                        ItemPrompt::Monster => "Which monster? [a-z]",
                     },
                 );
                 row += 1;
@@ -3038,7 +3284,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 4] = [b"#quit", b"#down", b"#descend", b"#examine"];
+        const COMMANDS: [&[u8]; 5] = [b"#quit", b"#down", b"#descend", b"#examine", b"#monster"];
 
         let Some(ch) = Self::command_char(key) else {
             self.command_buf.clear();
@@ -3079,6 +3325,18 @@ impl DungeonState {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Examine);
                         self.replace_message("Examine which item? [a-z]");
+                    }
+                    b"#monster" => {
+                        if self.encountered_monsters().is_empty() {
+                            self.replace_message("You have not encountered any monsters yet.");
+                        } else {
+                            self.options.inventory_open = false;
+                            self.options.menu_open = false;
+                            self.options.help_open = false;
+                            self.monster_list = true;
+                            self.item_prompt = Some(ItemPrompt::Monster);
+                            self.replace_message("Which monster? [a-z]");
+                        }
                     }
                     _ => self.replace_message("Unknown command."),
                 }
@@ -3263,8 +3521,9 @@ impl DungeonState {
         }
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
+        self.note_visible_monsters(&visibility);
         self.render(ctx, &visibility);
-        if self.options.inventory_open || self.options.menu_open || self.options.help_open || self.pickup_list {
+        if self.options.inventory_open || self.options.menu_open || self.options.help_open || self.pickup_list || self.monster_list {
             self.render_side_panel(ctx);
         }
     }
@@ -3400,6 +3659,7 @@ impl DungeonState {
             // just the final square when the run finishes.
             let visibility = self.compute_visibility();
             self.update_explored(&visibility);
+            self.note_visible_monsters(&visibility);
             self.end_turn();
             if self.is_dead() {
                 break;
@@ -3924,18 +4184,18 @@ impl DungeonState {
                 self.monsters[index].energy -= threshold;
                 self.monster_turn(index);
             }
-            let (regenerates, alive, hp, max_hp, name) = {
+            let (regen, alive, hp, max_hp, name) = {
                 let monster = &self.monsters[index];
                 (
-                    monster.kind.regenerates(),
+                    monster.kind.regeneration(),
                     monster.is_alive(),
                     monster.hp,
                     monster.max_hp,
-                    monster.kind.def().name,
+                    monster.name(),
                 )
             };
-            if regenerates && alive && hp < max_hp {
-                let healed = (max_hp - hp).min(2);
+            if regen > 0 && alive && hp < max_hp {
+                let healed = (max_hp - hp).min(regen);
                 self.monsters[index].hp = hp + healed;
                 self.record_debug(alloc::format!(
                     "{} regenerated {} hit points ({} / {}).",
@@ -3950,7 +4210,9 @@ impl DungeonState {
                 break;
             }
         }
+        let mut poison_ticked = false;
         if !self.is_dead() && self.poisoned_turns > 0 {
+            poison_ticked = true;
             let (poison_damage, poison_soak, _) =
                 self.mitigate_incoming(1, DamageType::Poison);
             self.apply_damage(poison_damage);
@@ -3969,6 +4231,19 @@ impl DungeonState {
             if self.is_dead() {
                 self.set_message("You die in the dungeon.");
             }
+        }
+        if !self.is_dead()
+            && !poison_ticked
+            && !self.diseased
+            && self.hit_points > 0
+            && self.hit_points < self.max_hp()
+        {
+            self.hit_points += 1;
+            self.record_debug(alloc::format!(
+                "Natural regeneration restored 1 hit point ({}/{}).",
+                self.hit_points,
+                self.max_hp()
+            ));
         }
     }
 
@@ -4075,6 +4350,7 @@ impl GameState for DungeonState {
                 self.options.debug_open = false;
                 self.item_prompt = None;
                 self.pickup_list = false;
+                self.monster_list = false;
                 self.pickup_edit = None;
                 self.command_buf.clear();
                 self.confirm_quit = false;
@@ -4559,59 +4835,66 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
     let roll = rng.next_u32() % 100;
     match depth {
         1 => {
-            if roll < 50 { MonsterKind::Rat }
-            else if roll < 80 { MonsterKind::Goblin }
-            else if roll < 92 { MonsterKind::GoblinArcher }
-            else { MonsterKind::Bat }
+            if roll < 48 { MonsterKind::Rat }
+            else if roll < 78 { MonsterKind::Goblin }
+            else if roll < 90 { MonsterKind::GoblinArcher }
+            else if roll < 96 { MonsterKind::Bat }
+            else { MonsterKind::Wolf }
         }
         2 => {
-            if roll < 20 { MonsterKind::Rat }
-            else if roll < 45 { MonsterKind::Goblin }
-            else if roll < 62 { MonsterKind::GoblinArcher }
-            else if roll < 76 { MonsterKind::Hobgoblin }
-            else if roll < 88 { MonsterKind::Orc }
-            else if roll < 95 { MonsterKind::Bat }
-            else { MonsterKind::Snake }
+            if roll < 18 { MonsterKind::Rat }
+            else if roll < 42 { MonsterKind::Goblin }
+            else if roll < 58 { MonsterKind::GoblinArcher }
+            else if roll < 72 { MonsterKind::Hobgoblin }
+            else if roll < 84 { MonsterKind::Orc }
+            else if roll < 92 { MonsterKind::Bat }
+            else if roll < 97 { MonsterKind::Snake }
+            else { MonsterKind::Wolf }
         }
         3 => {
-            if roll < 8 { MonsterKind::Rat }
-            else if roll < 25 { MonsterKind::Goblin }
-            else if roll < 40 { MonsterKind::GoblinArcher }
-            else if roll < 55 { MonsterKind::Hobgoblin }
-            else if roll < 70 { MonsterKind::Orc }
-            else if roll < 80 { MonsterKind::OrcArcher }
-            else if roll < 88 { MonsterKind::Bat }
-            else if roll < 95 { MonsterKind::Snake }
+            if roll < 6 { MonsterKind::Rat }
+            else if roll < 22 { MonsterKind::Goblin }
+            else if roll < 36 { MonsterKind::GoblinArcher }
+            else if roll < 51 { MonsterKind::Hobgoblin }
+            else if roll < 66 { MonsterKind::Orc }
+            else if roll < 76 { MonsterKind::OrcArcher }
+            else if roll < 84 { MonsterKind::Bat }
+            else if roll < 90 { MonsterKind::Snake }
+            else if roll < 95 { MonsterKind::GiantSpider }
             else { MonsterKind::Skeleton }
         }
         4 => {
-            if roll < 10 { MonsterKind::Goblin }
-            else if roll < 22 { MonsterKind::GoblinArcher }
-            else if roll < 35 { MonsterKind::Hobgoblin }
-            else if roll < 50 { MonsterKind::Orc }
-            else if roll < 63 { MonsterKind::OrcArcher }
-            else if roll < 74 { MonsterKind::Bugbear }
-            else if roll < 82 { MonsterKind::Snake }
-            else if roll < 90 { MonsterKind::Skeleton }
-            else if roll < 95 { MonsterKind::Ogre }
+            if roll < 8 { MonsterKind::Goblin }
+            else if roll < 18 { MonsterKind::GoblinArcher }
+            else if roll < 30 { MonsterKind::Hobgoblin }
+            else if roll < 43 { MonsterKind::Orc }
+            else if roll < 54 { MonsterKind::OrcArcher }
+            else if roll < 65 { MonsterKind::Bugbear }
+            else if roll < 73 { MonsterKind::Snake }
+            else if roll < 80 { MonsterKind::Skeleton }
+            else if roll < 86 { MonsterKind::Ogre }
+            else if roll < 91 { MonsterKind::Wolf }
+            else if roll < 95 { MonsterKind::Minotaur }
             else { MonsterKind::Troll }
         }
         _ => {
-            if roll < 8 { MonsterKind::Goblin }
-            else if roll < 16 { MonsterKind::GoblinArcher }
-            else if roll < 26 { MonsterKind::Hobgoblin }
-            else if roll < 36 { MonsterKind::Orc }
-            else if roll < 46 { MonsterKind::OrcArcher }
-            else if roll < 56 { MonsterKind::Bugbear }
-            else if roll < 66 { MonsterKind::Ogre }
-            else if roll < 74 { MonsterKind::Skeleton }
-            else if roll < 81 { MonsterKind::Troll }
-            else if roll < 88 { MonsterKind::Wraith }
-            else if roll < 92 { MonsterKind::FrostTroll }
-            else if roll < 95 { MonsterKind::FireImp }
-            else if roll < 98 { MonsterKind::Zealot }
-            else if roll < 99 { MonsterKind::Snake }
-            else { MonsterKind::Bat }
+            if roll < 7 { MonsterKind::Goblin }
+            else if roll < 13 { MonsterKind::GoblinArcher }
+            else if roll < 21 { MonsterKind::Hobgoblin }
+            else if roll < 30 { MonsterKind::Orc }
+            else if roll < 38 { MonsterKind::OrcArcher }
+            else if roll < 46 { MonsterKind::Bugbear }
+            else if roll < 54 { MonsterKind::Ogre }
+            else if roll < 62 { MonsterKind::Skeleton }
+            else if roll < 69 { MonsterKind::Troll }
+            else if roll < 76 { MonsterKind::Wraith }
+            else if roll < 81 { MonsterKind::FrostTroll }
+            else if roll < 85 { MonsterKind::FireImp }
+            else if roll < 89 { MonsterKind::Zealot }
+            else if roll < 93 { MonsterKind::Minotaur }
+            else if roll < 96 { MonsterKind::DragonWhelp }
+            else if roll < 98 { MonsterKind::Lich }
+            else { MonsterKind::GiantSpider }
         }
     }
 }
@@ -4719,7 +5002,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 52] = [
+const GEAR_LOOT: [ItemKind; 56] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -4739,6 +5022,10 @@ const GEAR_LOOT: [ItemKind; 52] = [
     ItemKind::ScaleMail,
     ItemKind::TowerShield,
     ItemKind::GreatHelm,
+    ItemKind::Spear,
+    ItemKind::Trident,
+    ItemKind::Claymore,
+    ItemKind::Robes,
     ItemKind::Scythe,
     ItemKind::WoodenShield,
     ItemKind::SteelShield,
@@ -5398,7 +5685,8 @@ mod tests {
         state.dexterity = 0;
         state.end_turn();
         assert_eq!(state.turn, 1);
-        assert_eq!(state.hit_points, hp - 20);
+        // 20 damage, then 1 point of natural regeneration.
+        assert_eq!(state.hit_points, hp - 19);
     }
 
     #[test]
@@ -5496,7 +5784,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 52);
+        assert_eq!(GEAR_LOOT.len(), 56);
     }
 
     #[test]
@@ -6268,7 +6556,13 @@ mod tests {
         state.equipment = [None; SLOT_COUNT];
         state.turn = 1;
         state.end_turn();
-        let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
+        let log = state
+            .debug_log
+            .iter()
+            .rev()
+            .find(|entry| core::str::from_utf8(entry).unwrap().contains("attacked player"))
+            .map(|entry| alloc::string::String::from_utf8_lossy(entry).into_owned())
+            .unwrap();
         assert!(log.contains("attacked player"), "{log}");
         assert!(log.contains("against AC"), "{log}");
         assert!(log.contains("rolled"), "{log}");
@@ -6636,11 +6930,18 @@ mod tests {
         let damage = (sim.next_u32() % 6 + 1) as i32;
         let hp = state.hit_points;
         state.end_turn();
-        assert_eq!(state.hit_points, hp - damage);
+        // One point of damage is restored by natural regeneration.
+        assert_eq!(state.hit_points, hp - damage + 1);
         assert_eq!((state.monsters[0].x, state.monsters[0].y), (14, 10));
         let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(message.contains("goblin archer shoots you"), "{message}");
-        let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
+        let log = state
+            .debug_log
+            .iter()
+            .rev()
+            .find(|entry| core::str::from_utf8(entry).unwrap().contains("shot player"))
+            .map(|entry| alloc::string::String::from_utf8_lossy(entry).into_owned())
+            .unwrap();
         assert!(log.contains("shot player"), "{log}");
         assert!(log.contains("1d6"), "{log}");
     }
@@ -7193,6 +7494,84 @@ mod tests {
         assert!(state.start_pickup());
         assert_eq!(state.total_potions(), 1);
         assert!(state.items.is_empty());
+    }
+
+    #[test]
+    fn natural_regeneration_heals_player_and_most_monsters_by_one() {
+        let mut state = DungeonState::new_with_seed(122);
+        state.monsters.clear();
+        state.hit_points = state.max_hp() - 5;
+        let before = state.hit_points;
+        state.end_turn();
+        assert_eq!(state.hit_points, before + 1);
+
+        // Poison suppresses natural healing for that turn.
+        state.poisoned_turns = 2;
+        let before = state.hit_points;
+        state.end_turn();
+        assert_eq!(state.hit_points, before - 1); // 1 poison damage, no regen
+        assert_eq!(state.poisoned_turns, 1);
+
+        // A wounded rat regenerates 1; an undead skeleton does not.
+        state.poisoned_turns = 0;
+        state.monsters.clear();
+        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, kind: MonsterKind::Rat });
+        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, kind: MonsterKind::Skeleton });
+        state.px = 20;
+        state.py = 20;
+        state.end_turn();
+        assert_eq!(state.monsters[0].hp, 6);
+        assert_eq!(state.monsters[1].hp, 5);
+        assert_eq!(MonsterKind::Troll.regeneration(), 2);
+        assert_eq!(MonsterKind::Lich.regeneration(), 0);
+    }
+
+    #[test]
+    fn monster_lore_tracks_encounters_and_reports_abilities() {
+        let mut state = DungeonState::new_with_seed(123);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 12,
+            y: 10,
+            hp: 10,
+            max_hp: 10,
+            attack: 3,
+            energy: 0,
+            name_id: 0,
+            kind: MonsterKind::FireImp,
+        });
+        let visibility = state.compute_visibility();
+        state.note_visible_monsters(&visibility);
+        let entries = state.encountered_monsters();
+        assert!(entries.contains(&EncounteredMonster::Kind(MonsterKind::FireImp)));
+        let info = state.monster_info(EncounteredMonster::Kind(MonsterKind::FireImp)).join(" ");
+        assert!(info.contains("fire imp"), "{info}");
+        assert!(info.contains("immune to flame"), "{info}");
+        assert!(info.contains("Immune: fire, unholy"), "{info}");
+        assert!(info.contains("Vulnerable: cold, holy"), "{info}");
+
+        for ch in b"#monster" {
+            state.handle_command_key(GameKey::Char(*ch));
+        }
+        state.handle_command_key(GameKey::Char(b'\n'));
+        assert!(state.monster_list);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::Monster)));
+
+        // Every unique artifact and named monster has a one-sentence description.
+        for def in UNIQUE_ITEMS {
+            assert!(!def.description.is_empty());
+            assert!(def.description.ends_with('.'));
+        }
+        for def in NAMED_MONSTERS {
+            assert!(!def.description.is_empty());
+            assert!(def.description.ends_with('.'));
+        }
+        for def in MONSTERS.iter() {
+            assert!(!def.description.is_empty());
+        }
     }
 
 }

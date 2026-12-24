@@ -162,8 +162,11 @@ features implemented by the game:
   also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see its
   damage/AC, magic bonus, ability bonuses, sight/speed effect, AC modifiers
-  by damage type, and soak values. Examining takes no turn. Ctrl-C also asks
-  for confirmation.
+  by damage type, soak values, and unique-item lore. `#monster` lists monsters
+  you have encountered (tracked in the save); choose a letter to see its
+  description, stats, damage type, abilities, immunities, and vulnerabilities.
+  Examining or looking up lore takes no turn. Ctrl-C also asks for
+  confirmation.
 
 Status messages appear at the top of the screen. Short consecutive messages
 share a line when they fit; if a turn produces more than three display lines,
@@ -212,6 +215,9 @@ unarmed) and the ability that weapon uses:
 | Holy blade | d10 | STR, holy |
 | Unholy blade | d10 | STR, unholy |
 | Necrotic scythe | d10 | STR, necrotic, x3 critical |
+| Spear | d8 | STR, piercing |
+| Trident | d10 | STR, piercing |
+| Claymore | d12 | STR, slashing |
 | Steel longsword | d10 | STR |
 | Silvered sword | d10 | STR |
 | Scythe | d10 | STR |
@@ -268,8 +274,9 @@ against fire; wooden shields resist piercing but are weak to fire; steel
 shields resist slashing/piercing but are weak to bludgeoning. Scale mail
 (AC 4) adds +1 slashing / −1 piercing and soaks 1 slashing; tower shields
 (AC 3) add +2 piercing / +1 slashing / −2 bludgeoning and soak 1 piercing;
-great helms (AC 3) add +1 slashing / −1 piercing. The debug overlay lists
-every active typed AC modifier and soak value.
+great helms (AC 3) add +1 slashing / −1 piercing; robes give AC 1 and are
+warm against cold (+1 AC, soak 1) but weak to fire (−1 AC). The debug overlay
+lists every active typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5` (shown in inventory and messages, e.g. `rapier +2`). Jewelry
@@ -341,7 +348,7 @@ and orc archers can be found. Special abilities include:
 - **Snakes** add 2 poison damage to a successful bite and poison the player
   for 6 turns (1 damage per turn).
 - **Skeletons** absorb 2 points from each physical hit.
-- Bats sometimes appear in small groups.
+- Bats sometimes appear in small groups and have a 40% chance to inflict
 
 ### Named monsters
 
@@ -353,6 +360,13 @@ save). They use bright gold glyphs and their own names in combat messages:
 - **Frostmaw** — an elite frost troll with cold immunity, fire vulnerability,
   and regeneration.
 - **Saint Pell the Unyielding** — a powerful holy-smiting zealot.
+
+## Natural regeneration
+
+The player and most monsters regain 1 HP at the end of each turn while below
+maximum HP. The player does not regenerate on a turn where poison deals damage
+or while diseased. Trolls and frost trolls regenerate 2 HP per turn instead;
+skeletons, wraiths, and liches do not regenerate naturally.
 
 ## Classes and character levels
 
