@@ -135,6 +135,18 @@ impl MonsterKind {
             _ => Dice::new(1, 4),
         }
     }
+
+    /// Base speed in tenths (10 = 1.0).
+    pub(crate) fn speed(self) -> u8 {
+        match self {
+            MonsterKind::Bat => 16,
+            MonsterKind::Rat => 12,
+            MonsterKind::Wraith => 11,
+            MonsterKind::Ogre | MonsterKind::Troll => 8,
+            MonsterKind::Skeleton => 9,
+            _ => 10,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -186,6 +198,8 @@ pub enum ItemKind {
     Scythe = 43,
     CurePoisonPotion = 44,
     CureDiseasePotion = 45,
+    BootsOfSwiftness = 46,
+    RingOfHaste = 47,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -211,7 +225,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 46] = [
+const ITEM_KINDS: [ItemKind; 48] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -258,6 +272,8 @@ const ITEM_KINDS: [ItemKind; 46] = [
     ItemKind::Scythe,
     ItemKind::CurePoisonPotion,
     ItemKind::CureDiseasePotion,
+    ItemKind::BootsOfSwiftness,
+    ItemKind::RingOfHaste,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -370,7 +386,8 @@ impl ItemKind {
             | ItemKind::EarringOfLight
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
-            | ItemKind::RingOfLight => b'=',
+            | ItemKind::RingOfLight
+            | ItemKind::RingOfHaste => b'=',
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -389,7 +406,8 @@ impl ItemKind {
             | ItemKind::SoftBoots
             | ItemKind::LeatherBoots
             | ItemKind::IronBoots
-            | ItemKind::ElvenBoots => b']',
+            | ItemKind::ElvenBoots
+            | ItemKind::BootsOfSwiftness => b']',
         }
     }
 
@@ -461,6 +479,8 @@ impl ItemKind {
             ItemKind::RingOfPresence => "ring of presence",
             ItemKind::RingOfLight => "ring of light",
             ItemKind::Scythe => "scythe",
+            ItemKind::BootsOfSwiftness => "boots of swiftness",
+            ItemKind::RingOfHaste => "ring of haste",
         }
     }
 
@@ -507,6 +527,7 @@ impl ItemKind {
                 | ItemKind::RunicArmor
                 | ItemKind::GauntletsOfStrength
                 | ItemKind::ElvenBoots
+                | ItemKind::BootsOfSwiftness
         )
     }
 
@@ -525,6 +546,7 @@ impl ItemKind {
                 | ItemKind::RingOfWisdom
                 | ItemKind::RingOfPresence
                 | ItemKind::RingOfLight
+                | ItemKind::RingOfHaste
         )
     }
 
@@ -568,7 +590,8 @@ impl ItemKind {
             | ItemKind::RubyRing
             | ItemKind::RingOfPower
             | ItemKind::RingOfPresence => 6,
-            ItemKind::HelmOfInsight | ItemKind::ElvenBoots => 7,
+            ItemKind::HelmOfInsight | ItemKind::ElvenBoots | ItemKind::RingOfHaste => 7,
+            ItemKind::BootsOfSwiftness => 6,
             ItemKind::RunedSword | ItemKind::RunicArmor => 8,
             ItemKind::Potion | ItemKind::Gold => 1,
             ItemKind::CurePoisonPotion => 2,
@@ -606,7 +629,8 @@ impl ItemKind {
             | ItemKind::RingOfPower
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
-            | ItemKind::RingOfLight => &RING_SLOTS,
+            | ItemKind::RingOfLight
+            | ItemKind::RingOfHaste => &RING_SLOTS,
             ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
                 &GLOVES_ONLY
             }
@@ -616,7 +640,8 @@ impl ItemKind {
             ItemKind::SoftBoots
             | ItemKind::LeatherBoots
             | ItemKind::IronBoots
-            | ItemKind::ElvenBoots => &BOOTS_ONLY,
+            | ItemKind::ElvenBoots
+            | ItemKind::BootsOfSwiftness => &BOOTS_ONLY,
             ItemKind::Potion
             | ItemKind::CurePoisonPotion
             | ItemKind::CureDiseasePotion
@@ -645,6 +670,14 @@ impl ItemKind {
     pub(crate) fn sight_bonus(self) -> i32 {
         match self {
             ItemKind::EarringOfLight | ItemKind::RingOfLight => 3,
+            _ => 0,
+        }
+    }
+
+    /// Speed bonus in tenths (2 = +0.2).
+    pub(crate) fn speed_bonus(self) -> i32 {
+        match self {
+            ItemKind::BootsOfSwiftness | ItemKind::RingOfHaste => 2,
             _ => 0,
         }
     }
@@ -728,7 +761,8 @@ impl ItemKind {
             | ItemKind::IronBoots => 2,
             ItemKind::ClothTrousers
             | ItemKind::SoftBoots
-            | ItemKind::ElvenBoots => 1,
+            | ItemKind::ElvenBoots
+            | ItemKind::BootsOfSwiftness => 1,
             _ => 0,
         }
     }
@@ -855,6 +889,7 @@ pub struct Monster {
     pub(crate) hp: i32,
     pub(crate) max_hp: i32,
     pub(crate) attack: i32,
+    pub(crate) energy: u16,
     pub(crate) kind: MonsterKind,
 }
 
@@ -869,6 +904,7 @@ impl Monster {
             hp,
             max_hp: hp,
             attack: def.attack + bonus / 2,
+            energy: 0,
             kind,
         }
     }
@@ -961,6 +997,7 @@ pub struct DungeonState {
     pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
+    pub(crate) speed: u8,
     pub(crate) class: CharacterClass,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -1015,6 +1052,7 @@ impl DungeonState {
             keymap_dirty: true,
             seed,
             depth: 1,
+            speed: 10,
             class: CharacterClass::Warrior,
             level: 1,
             choosing_class: true,
@@ -2431,7 +2469,9 @@ impl DungeonState {
             .sum();
         crate::cprint!(
             ctx.console_mut(),
-            " Gear AC +{}  DEX AC cap +{}  Potions {}  Poison {}\n",
+            " Speed {}.{}  Gear AC +{}  DEX AC cap +{}  Potions {}  Poison {}\n",
+            self.effective_speed() / 10,
+            self.effective_speed() % 10,
             gear_ac,
             self.armor_weight_cap(),
             self.total_potions(),
@@ -2554,6 +2594,16 @@ impl DungeonState {
 
     fn apply_damage(&mut self, amount: i32) {
         self.hit_points = (self.hit_points - amount).max(0);
+    }
+
+    fn effective_speed(&self) -> u8 {
+        let bonus: i32 = self
+            .equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.kind.speed_bonus())
+            .sum();
+        (self.speed as i32 + bonus).clamp(1, 99) as u8
     }
 
     fn sight_radius(&self) -> i32 {
@@ -3028,8 +3078,20 @@ impl DungeonState {
 
     fn end_turn(&mut self) {
         self.turn += 1;
+        let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
-            self.monster_turn(index);
+            if !self.monsters[index].is_alive() {
+                continue;
+            }
+            let monster_speed = self.monsters[index].kind.speed() as u16;
+            self.monsters[index].energy = self.monsters[index].energy.saturating_add(monster_speed);
+            while self.monsters[index].is_alive()
+                && self.monsters[index].energy >= threshold
+                && !self.is_dead()
+            {
+                self.monsters[index].energy -= threshold;
+                self.monster_turn(index);
+            }
             let (regenerates, alive, hp, max_hp, name) = {
                 let monster = &self.monsters[index];
                 (
@@ -3837,6 +3899,12 @@ const GEAR_LOOT: [ItemKind; 40] = [
 /// Pick level-appropriate loot. Deeper levels unlock stronger base items and
 /// weight jewelry and magic items much more heavily than ordinary gear.
 pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind {
+    if depth >= 6 && rng.next_u32() % 100 < 4 {
+        if depth >= 7 && rng.next_u32() % 2 == 0 {
+            return ItemKind::RingOfHaste;
+        }
+        return ItemKind::BootsOfSwiftness;
+    }
     loop {
         let kind = GEAR_LOOT[(rng.next_u64() as usize) % GEAR_LOOT.len()];
         if kind.min_depth() > depth + 1 {
@@ -4396,7 +4464,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, attack: 20, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
@@ -4907,7 +4975,11 @@ mod tests {
             let stat_effect = kind.attribute_bonuses().iter().any(|bonus| *bonus != 0);
             let ac_effect = kind.gear_ac() > 0;
             let sight_effect = kind.sight_bonus() > 0;
-            let effects = usize::from(stat_effect) + usize::from(ac_effect) + usize::from(sight_effect);
+            let speed_effect = kind.speed_bonus() > 0;
+            let effects = usize::from(stat_effect)
+                + usize::from(ac_effect)
+                + usize::from(sight_effect)
+                + usize::from(speed_effect);
             assert_eq!(effects, 1, "{} must have exactly one effect", kind.name());
             assert_eq!(Gear::with_bonus(kind, 5).bonus, 0, "{} may not have +N", kind.name());
         }
@@ -4966,7 +5038,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100,
+            max_hp: 100, energy: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -5113,7 +5185,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 1,
-            max_hp: 1,
+            max_hp: 1, energy: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -5244,7 +5316,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40,
+            max_hp: 40, energy: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -5303,7 +5375,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40,
+            max_hp: 40, energy: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -5475,7 +5547,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40,
+            max_hp: 40, energy: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -5548,7 +5620,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100,
+            max_hp: 100, energy: 0,
             attack: 0,
             kind: MonsterKind::Rat, // AC 9
         });
@@ -5574,7 +5646,7 @@ mod tests {
             x: 0,
             y: 0,
             hp: 5,
-            max_hp: 20,
+            max_hp: 20, energy: 0,
             attack: 0,
             kind: MonsterKind::Troll,
         });
@@ -5617,7 +5689,7 @@ mod tests {
             x: 14,
             y: 10,
             hp: 6,
-            max_hp: 6,
+            max_hp: 6, energy: 0,
             attack: 2,
             kind: MonsterKind::GoblinArcher,
         });
@@ -5701,7 +5773,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 8,
-            max_hp: 8,
+            max_hp: 8, energy: 0,
             attack: 2,
             kind: MonsterKind::Snake,
         });
@@ -5733,7 +5805,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 5,
-            max_hp: 5,
+            max_hp: 5, energy: 0,
             attack: 1,
             kind: MonsterKind::Bat,
         });
@@ -5759,6 +5831,76 @@ mod tests {
         assert!(state.quaff_potion(b'a'));
         assert!(!state.diseased);
         assert_eq!(state.max_hp(), max_before);
+    }
+
+    #[test]
+    fn relative_speed_grants_extra_monster_actions() {
+        let mut state = DungeonState::new_with_seed(111);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.speed = 10;
+        state.hit_points = 1000;
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 1000,
+            max_hp: 1000,
+            attack: 0,
+            energy: 0,
+            kind: MonsterKind::Rat, // speed 1.2
+        });
+        state.debug_log.clear();
+        for _ in 0..4 {
+            state.end_turn();
+        }
+        let count_actions = |state: &DungeonState| {
+            state
+                .debug_log
+                .iter()
+                .filter(|entry| {
+                    core::str::from_utf8(entry)
+                        .map(|text| text.contains("attacked player"))
+                        .unwrap_or(false)
+                })
+                .count()
+        };
+        assert_eq!(count_actions(&state), 4);
+        state.end_turn();
+        // Fifth round: 4 * 0.2 remainder reaches 1.0 -> two actions.
+        assert_eq!(count_actions(&state), 6);
+
+        // Equipping +0.2 speed makes the player equally fast, so no double action.
+        state.equipment[GearSlot::Boots.index()] = Some(Gear::new(ItemKind::BootsOfSwiftness));
+        state.monsters[0].energy = 0;
+        state.debug_log.clear();
+        for _ in 0..5 {
+            state.end_turn();
+        }
+        assert_eq!(count_actions(&state), 5);
+    }
+
+    #[test]
+    fn rare_speed_items_increase_player_speed() {
+        let mut state = DungeonState::new_with_seed(112);
+        state.equipment = [None; SLOT_COUNT];
+        state.speed = 10;
+        assert_eq!(state.effective_speed(), 10);
+        state.equipment[GearSlot::Boots.index()] = Some(Gear::new(ItemKind::BootsOfSwiftness));
+        assert_eq!(state.effective_speed(), 12);
+        state.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfHaste));
+        assert_eq!(state.effective_speed(), 14);
+
+        let mut saw_rare = false;
+        let mut rng = GameRng::new(123);
+        for _ in 0..2000 {
+            let kind = random_gear_loot(8, &mut rng);
+            if matches!(kind, ItemKind::BootsOfSwiftness | ItemKind::RingOfHaste) {
+                saw_rare = true;
+            }
+        }
+        assert!(saw_rare, "rare speed items should appear on deep levels");
     }
 
 }

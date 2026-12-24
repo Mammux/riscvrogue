@@ -232,6 +232,21 @@ magical gear more likely and allow larger bonuses. Player attacks also roll
 `d20 + weapon bonus` against the monster's AC, and a miss is reported with the
 weapon name.
 
+## Speed and turn order
+
+Every actor has a speed from 0.1 to 9.9; the player starts at 1.0. Each time
+the player acts, every monster adds its speed to an action accumulator and
+acts each time the accumulator reaches the player's current speed. For
+example, a 1.2-speed rat facing a 1.0-speed player acts once per round and
+keeps a 0.2 remainder; after five player actions its remainder reaches 1.0
+and it gets a second action that round. Faster players therefore reduce how
+often monsters act.
+
+Monster base speeds include bat 1.6, rat 1.2, wraith 1.1, goblins/orcs/archers
+1.0, skeletons 0.9, and ogres/trolls 0.8. Two rare items can increase the
+player's speed by 0.2 each: **Boots of Swiftness** (depth 6+) and the jewelry
+**Ring of Haste** (depth 7+).
+
 ## Potions
 
 Potions are found on dungeon floors from depth 1 onward. Healing potions are
@@ -279,6 +294,7 @@ earring has exactly one fixed effect:
 | Ring of Wisdom | +1 WIS |
 | Ring of Presence | +2 CHA, −1 INT |
 | Earring/Ring of Light | +3 sight radius |
+| Ring of Haste | +0.2 speed |
 
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level

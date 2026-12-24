@@ -10,7 +10,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 12;
+const VERSION: u16 = 13;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -40,6 +40,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
+    payload.push(state.speed);
     payload.push(state.class as u8);
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
@@ -75,6 +76,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_i32(&mut payload, monster.hp);
         push_i32(&mut payload, monster.max_hp);
         push_i32(&mut payload, monster.attack);
+        push_u16(&mut payload, monster.energy);
     }
     push_u16(&mut payload, state.items.len() as u16);
     for item in &state.items {
@@ -182,6 +184,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if depth == 0 {
         return None;
     }
+    let speed = r.u8()?;
+    if speed == 0 || speed > 99 {
+        return None;
+    }
     let class = CharacterClass::from_u8(r.u8()?)?;
     let level = r.u32()?;
     if level == 0 {
@@ -249,7 +255,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let hp = r.i32()?;
         let max_hp = r.i32()?;
         let attack = r.i32()?;
-        monsters.push(Monster { x, y, hp, max_hp, attack, kind });
+        let energy = r.u16()?;
+        monsters.push(Monster { x, y, hp, max_hp, attack, energy, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -335,6 +342,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         keymap_dirty: true,
         seed,
         depth,
+        speed,
         class,
         level,
         choosing_class: false,
@@ -459,6 +467,7 @@ mod tests {
         state.charisma = 13;
         state.class = CharacterClass::Paladin;
         state.level = 4;
+        state.speed = 14;
         let mut helmet = Gear::with_bonus(ItemKind::IronHelmet, 3);
         helmet.letter = b'a';
         state.equipment[4] = Some(helmet);
@@ -488,6 +497,7 @@ mod tests {
         assert_eq!(loaded.charisma, 13);
         assert_eq!(loaded.class, CharacterClass::Paladin);
         assert_eq!(loaded.level, 4);
+        assert_eq!(loaded.speed, 14);
         assert_eq!(loaded.equipment, state.equipment);
         assert_eq!(loaded.equipment[4].unwrap().bonus, 3);
         assert_eq!(loaded.equipment[4].unwrap().letter, b'a');
