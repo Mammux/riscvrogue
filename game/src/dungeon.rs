@@ -1447,6 +1447,14 @@ impl Gear {
         }
     }
 
+    pub(crate) fn name_with_article(&self) -> alloc::string::String {
+        if self.unique > 0 {
+            self.name()
+        } else {
+            alloc::format!("{} {}", self.kind.article(), self.name())
+        }
+    }
+
     pub(crate) fn damage_type(&self) -> DamageType {
         unique_def(self.unique)
             .map(|def| def.damage_type)
@@ -2076,9 +2084,7 @@ impl DungeonState {
         gear.letter = letter;
         self.inventory.push(gear);
         let mut msg = alloc::string::String::from("You pick up ");
-        msg.push_str(gear.kind.article());
-        msg.push(' ');
-        msg.push_str(&gear.name());
+        msg.push_str(&gear.name_with_article());
         msg.push('.');
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player picked up {}.", gear.name()));
@@ -2111,9 +2117,7 @@ impl DungeonState {
             if item.kind == ItemKind::Gold {
                 msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
             } else if let Some(gear) = item.gear() {
-                msg.push_str(gear.kind.article());
-                msg.push(' ');
-                msg.push_str(&gear.name());
+                msg.push_str(&gear.name_with_article());
             } else {
                 msg.push_str(item.kind.article());
                 msg.push(' ');
@@ -2144,9 +2148,11 @@ impl DungeonState {
             bonus: gear.bonus,
             unique: gear.unique,
         });
-        let mut msg = alloc::string::String::from("You drop the ");
-        msg.push_str(&gear.name());
-        msg.push('.');
+        let msg = if gear.unique > 0 {
+            alloc::format!("You drop {}.", gear.name())
+        } else {
+            alloc::format!("You drop the {}.", gear.name())
+        };
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player dropped {}.", gear.name()));
         true
@@ -2257,8 +2263,11 @@ impl DungeonState {
             self.inventory.push(old);
         }
         self.apply_item_attributes(gear.kind, 1);
-        let mut msg = alloc::string::String::from("You equip the ");
-        msg.push_str(&gear.name());
+        let mut msg = if gear.unique > 0 {
+            alloc::format!("You equip {}", gear.name())
+        } else {
+            alloc::format!("You equip the {}", gear.name())
+        };
         msg.push_str(" (");
         msg.push_str(target.label());
         msg.push_str(").");
@@ -2278,9 +2287,11 @@ impl DungeonState {
         self.equipment[slot_index] = None;
         self.inventory.push(gear);
         self.apply_item_attributes(gear.kind, -1);
-        let mut msg = alloc::string::String::from("You remove the ");
-        msg.push_str(&gear.name());
-        msg.push('.');
+        let msg = if gear.unique > 0 {
+            alloc::format!("You remove {}.", gear.name())
+        } else {
+            alloc::format!("You remove the {}.", gear.name())
+        };
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player unequipped {}.", gear.name()));
         true
@@ -7824,6 +7835,40 @@ mod tests {
         }
         assert!(open > 0, "expected some generated open doors");
         assert!(closed > 0, "expected some generated closed doors");
+    }
+
+    #[test]
+    fn unique_artifacts_are_named_without_an_article() {
+        let mut state = DungeonState::new_with_seed(124);
+        state.items.clear();
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        let emberbrand = Gear::unique_gear(3).unwrap();
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: emberbrand.kind,
+            amount: 0,
+            bonus: emberbrand.bonus,
+            unique: emberbrand.unique,
+        });
+        state.describe_current_space();
+        assert_eq!(
+            state.messages.last().unwrap().as_slice(),
+            b"On the ground here: Emberbrand."
+        );
+        assert!(state.pick_item_at_player());
+        assert_eq!(
+            state.messages.last().unwrap().as_slice(),
+            b"You pick up Emberbrand."
+        );
+        let index = state.inventory.iter().position(|g| g.unique == 3).unwrap();
+        assert!(state.equip_carried(index));
+        let equip = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(equip, "You equip Emberbrand (right hand).");
+        assert!(state.unequip_slot(GearSlot::RightHand.index()));
+        let unequip = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(unequip, "You remove Emberbrand.");
     }
 
 }
