@@ -2186,6 +2186,9 @@ const MYTH_FOOD_SATIETY: i32 = 250;
 const MAGIC_MISSILE_COST: i32 = 3;
 const IDENTIFY_SPELL_COST: i32 = 4;
 const HEAL_SPELL_COST: i32 = 4;
+const CURE_DISEASE_COST: i32 = 3;
+const CURE_POISON_COST: i32 = 3;
+const SMITE_SPELL_COST: i32 = 4;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -2327,6 +2330,7 @@ pub(crate) enum ItemPrompt {
     IdentifyTarget,
     CastSpell,
     MagicMissileTarget,
+    SmiteTarget,
     Eat,
     Examine,
     Pickup,
@@ -3569,12 +3573,45 @@ impl DungeonState {
                     }
                 }
                 b'h' => {
-                    if self.class != CharacterClass::Paladin {
+                    if matches!(self.class, CharacterClass::Paladin | CharacterClass::Cleric) {
+                        if self.cast_heal_spell() {
+                            self.end_turn();
+                        }
+                    } else {
                         self.set_message("You do not know that spell.");
-                    } else if self.cast_heal_spell() {
+                    }
+                }
+                b'd' => {
+                    if self.class != CharacterClass::Cleric {
+                        self.set_message("You do not know that spell.");
+                    } else if self.cast_cure_disease_spell() {
                         self.end_turn();
                     }
                 }
+                b'p' => {
+                    if self.class != CharacterClass::Cleric {
+                        self.set_message("You do not know that spell.");
+                    } else if self.cast_cure_poison_spell() {
+                        self.end_turn();
+                    }
+                }
+                b's' => match self.class {
+                    CharacterClass::Cleric | CharacterClass::Paladin => {
+                        if !self.has_smite() {
+                            let required = self.smite_level_requirement().unwrap_or(0);
+                            self.set_message(&alloc::format!(
+                                "You have not learned Smite yet (level {}).",
+                                required
+                            ));
+                        } else if self.mana < SMITE_SPELL_COST {
+                            self.set_message("Not enough mana.");
+                        } else {
+                            self.item_prompt = Some(ItemPrompt::SmiteTarget);
+                            self.replace_message("Smite which direction? [move key, Esc cancels]");
+                        }
+                    }
+                    _ => self.set_message("You do not know that spell."),
+                },
                 _ => self.replace_message("Cancelled."),
             },
             ItemPrompt::MagicMissileTarget => {
@@ -3583,6 +3620,15 @@ impl DungeonState {
                     return;
                 };
                 if self.cast_magic_missile(dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::SmiteTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_smite(dx, dy) {
                     self.end_turn();
                 }
             }
@@ -4239,8 +4285,8 @@ impl DungeonState {
     }
 
     fn cast_heal_spell(&mut self) -> bool {
-        if self.class != CharacterClass::Paladin {
-            self.set_message("Only paladins can cast spells.");
+        if !matches!(self.class, CharacterClass::Paladin | CharacterClass::Cleric) {
+            self.set_message("That spell is not available to your class.");
             return false;
         }
         if self.mana < HEAL_SPELL_COST {
@@ -4261,13 +4307,166 @@ impl DungeonState {
             restored
         ));
         self.record_debug(alloc::format!(
-            "Paladin cast Heal for {} mana ({} remaining), restoring {} hit points ({}/{}).",
+            "{} cast Heal for {} mana ({} remaining), restoring {} hit points ({}/{}).",
+            self.class.label(),
             HEAL_SPELL_COST,
             self.mana,
             restored,
             self.hit_points,
             self.max_hp()
         ));
+        true
+    }
+
+    fn cast_cure_disease_spell(&mut self) -> bool {
+        if self.class != CharacterClass::Cleric {
+            self.set_message("That spell is not available to your class.");
+            return false;
+        }
+        if self.mana < CURE_DISEASE_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        if !self.diseased {
+            self.set_message("You are not diseased.");
+            return false;
+        }
+        self.mana -= CURE_DISEASE_COST;
+        self.diseased = false;
+        self.set_message("Your disease is cured.");
+        self.record_debug(alloc::format!(
+            "Cleric cast Cure Disease for {} mana ({} remaining).",
+            CURE_DISEASE_COST,
+            self.mana
+        ));
+        true
+    }
+
+    fn cast_cure_poison_spell(&mut self) -> bool {
+        if self.class != CharacterClass::Cleric {
+            self.set_message("That spell is not available to your class.");
+            return false;
+        }
+        if self.mana < CURE_POISON_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        if self.poisoned_turns == 0 {
+            self.set_message("You are not poisoned.");
+            return false;
+        }
+        self.mana -= CURE_POISON_COST;
+        self.poisoned_turns = 0;
+        self.set_message("The poison leaves your body.");
+        self.record_debug(alloc::format!(
+            "Cleric cast Cure Poison for {} mana ({} remaining).",
+            CURE_POISON_COST,
+            self.mana
+        ));
+        true
+    }
+
+    fn has_smite(&self) -> bool {
+        match self.class {
+            CharacterClass::Cleric => self.level >= 3,
+            CharacterClass::Paladin => self.level >= 5,
+            _ => false,
+        }
+    }
+
+    fn smite_level_requirement(&self) -> Option<u32> {
+        match self.class {
+            CharacterClass::Cleric => Some(3),
+            CharacterClass::Paladin => Some(5),
+            _ => None,
+        }
+    }
+
+    fn cast_smite(&mut self, dx: i32, dy: i32) -> bool {
+        let Some(required_level) = self.smite_level_requirement() else {
+            self.set_message("You do not know that spell.");
+            return false;
+        };
+        if self.level < required_level {
+            self.set_message(&alloc::format!(
+                "You have not learned Smite yet (level {}).",
+                required_level
+            ));
+            return false;
+        }
+        if self.mana < SMITE_SPELL_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let tx = self.px as i32 + dx;
+        let ty = self.py as i32 + dy;
+        if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+            self.set_message("There is no adjacent enemy in that direction.");
+            return false;
+        }
+        let Some(monster_index) = self.find_monster_at(tx as usize, ty as usize) else {
+            self.set_message("There is no adjacent enemy in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let (dice, level_bonus) = match self.class {
+            CharacterClass::Cleric => (Dice::new(2, 6), level),
+            _ => (Dice::new(1, 6), level / 2),
+        };
+        let roll = dice.roll(&mut self.rng);
+        let raw = roll + level_bonus;
+        let multiplier = monster_kind.damage_multiplier(DamageType::Holy);
+        let damage = if multiplier == 0 { 0 } else { raw * multiplier };
+        self.mana -= SMITE_SPELL_COST;
+        self.monsters[monster_index].hp -= damage;
+        let dead = self.monsters[monster_index].hp <= 0;
+        let text = if multiplier == 0 {
+            alloc::format!(
+                "Your smite strikes {} but it is immune to holy damage!",
+                monster_ref
+            )
+        } else if dead {
+            alloc::format!(
+                "Your smite slays {} with {} holy damage.",
+                monster_ref,
+                damage
+            )
+        } else {
+            let mut text = alloc::format!(
+                "Your smite strikes {} for {} holy damage.",
+                monster_ref,
+                damage
+            );
+            if multiplier == 2 {
+                text.push_str(" It is vulnerable to holy damage!");
+            }
+            text
+        };
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "{} cast Smite for {} mana ({} remaining): {}d{} rolled {} + {} = {} raw x{} = {} holy damage to {} (hp {}).",
+            self.class.label(),
+            SMITE_SPELL_COST,
+            self.mana,
+            dice.count,
+            dice.sides,
+            roll,
+            level_bonus,
+            raw,
+            multiplier,
+            damage,
+            monster_name,
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
         true
     }
 
@@ -4644,6 +4843,12 @@ impl DungeonState {
                     + (self.depth as i32 - 1) * 2)
                     .max(0)
             }
+            CharacterClass::Cleric => {
+                (self.wisdom.max(0) * 2
+                    + (self.level.saturating_sub(1) as i32) * 4
+                    + (self.depth as i32 - 1) * 4)
+                    .max(0)
+            }
             _ => 0,
         }
     }
@@ -4652,6 +4857,9 @@ impl DungeonState {
         match self.class {
             CharacterClass::Wizard => {
                 (60 / self.intelligence.max(1)).clamp(2, 15) as u8
+            }
+            CharacterClass::Cleric => {
+                (60 / self.wisdom.max(1)).clamp(2, 15) as u8
             }
             CharacterClass::Paladin => {
                 (90 / self.wisdom.max(1)).clamp(3, 20) as u8
@@ -4911,7 +5119,7 @@ impl DungeonState {
             self.level += 1;
             self.hit_points = (self.hit_points + 4).min(self.max_hp());
             match self.class {
-                CharacterClass::Wizard => {
+                CharacterClass::Wizard | CharacterClass::Cleric => {
                     self.mana = (self.mana + 4).min(self.max_mana());
                 }
                 CharacterClass::Paladin => {
@@ -4935,6 +5143,7 @@ impl DungeonState {
             CharacterClass::Rogue => 1,
             CharacterClass::Paladin => 4,
             CharacterClass::Wizard => 3,
+            CharacterClass::Cleric => 4,
         };
         stats[primary] = 12 + (self.rng.next_u32() % 4) as i32;
         self.strength = stats[0];
@@ -4991,7 +5200,7 @@ impl DungeonState {
 
         let hp_part = if matches!(
             self.class,
-            CharacterClass::Wizard | CharacterClass::Paladin
+            CharacterClass::Wizard | CharacterClass::Paladin | CharacterClass::Cleric
         ) {
             let mana = compact_count(self.mana.max(0) as u64);
             let max_mana = compact_count(self.max_mana() as u64);
@@ -5235,7 +5444,7 @@ impl DungeonState {
                 "Fire: f then direction",
                 "Drop: d then letter",
                 "Quaff: q   Read: r   Wait: .",
-                "Cast: c (Wizard/Paladin)",
+                "Cast: c (Wiz/Pal/Clr)",
                 "Stairs: > or #down Enter",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
@@ -5393,6 +5602,7 @@ impl DungeonState {
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
                         ItemPrompt::CastSpell => "Cast which spell? [m/i]",
                         ItemPrompt::MagicMissileTarget => "Magic Missile direction?",
+                        ItemPrompt::SmiteTarget => "Smite direction?",
                         ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
@@ -5449,13 +5659,17 @@ impl DungeonState {
         ctx.set_sgr(95);
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
-        ctx.print("      Wisdom adds damage, AC, mana, and a healing spell.\n\n");
+        ctx.print("      Wisdom adds damage, AC, mana, Heal, and Smite.\n\n");
+        ctx.set_sgr(94);
+        ctx.print("  C - Cleric\n");
+        ctx.reset_style();
+        ctx.print("      Wisdom fuels Heal, cures, and Smite.\n\n");
         ctx.set_sgr(96);
         ctx.print("  Z - Wizard\n");
         ctx.reset_style();
         ctx.print("      Intelligence fuels mana for spells.\n\n");
         ctx.set_sgr(90);
-        ctx.print(" Press W, R, P, or Z to begin.");
+        ctx.print(" Press W, R, P, C, or Z to begin.");
         ctx.reset_style();
     }
 
@@ -7290,6 +7504,7 @@ impl GameState for DungeonState {
                     GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
                     GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),
                     GameKey::Char(b'p') | GameKey::Char(b'P') => Some(CharacterClass::Paladin),
+                    GameKey::Char(b'c') | GameKey::Char(b'C') => Some(CharacterClass::Cleric),
                     GameKey::Char(b'z') | GameKey::Char(b'Z') => Some(CharacterClass::Wizard),
                     _ => None,
                 };
@@ -7487,10 +7702,39 @@ impl GameState for DungeonState {
                         }
                         CharacterClass::Paladin => {
                             self.item_prompt = Some(ItemPrompt::CastSpell);
-                            self.replace_message(&alloc::format!(
-                                "Cast which spell? [h Heal {}, Esc cancels]",
-                                HEAL_SPELL_COST
-                            ));
+                            let spell_text = if self.has_smite() {
+                                alloc::format!(
+                                    "Cast which spell? [h Heal {}, s Smite {}, Esc cancels]",
+                                    HEAL_SPELL_COST,
+                                    SMITE_SPELL_COST
+                                )
+                            } else {
+                                alloc::format!(
+                                    "Cast which spell? [h Heal {}, Esc cancels]",
+                                    HEAL_SPELL_COST
+                                )
+                            };
+                            self.replace_message(&spell_text);
+                        }
+                        CharacterClass::Cleric => {
+                            self.item_prompt = Some(ItemPrompt::CastSpell);
+                            let spell_text = if self.has_smite() {
+                                alloc::format!(
+                                    "Cast which spell? [h Heal {}, d Cure Disease {}, p Cure Poison {}, s Smite {}, Esc]",
+                                    HEAL_SPELL_COST,
+                                    CURE_DISEASE_COST,
+                                    CURE_POISON_COST,
+                                    SMITE_SPELL_COST
+                                )
+                            } else {
+                                alloc::format!(
+                                    "Cast which spell? [h Heal {}, d Cure Disease {}, p Cure Poison {}, Esc]",
+                                    HEAL_SPELL_COST,
+                                    CURE_DISEASE_COST,
+                                    CURE_POISON_COST
+                                )
+                            };
+                            self.replace_message(&spell_text);
                         }
                         _ => self.set_message("You have no magical training."),
                     },
@@ -7669,6 +7913,7 @@ pub enum CharacterClass {
     Rogue = 1,
     Paladin = 2,
     Wizard = 3,
+    Cleric = 4,
 }
 
 impl CharacterClass {
@@ -7678,6 +7923,7 @@ impl CharacterClass {
             1 => Some(Self::Rogue),
             2 => Some(Self::Paladin),
             3 => Some(Self::Wizard),
+            4 => Some(Self::Cleric),
             _ => None,
         }
     }
@@ -7688,6 +7934,7 @@ impl CharacterClass {
             Self::Rogue => "Rogue",
             Self::Paladin => "Paladin",
             Self::Wizard => "Wizard",
+            Self::Cleric => "Cleric",
         }
     }
 
@@ -7697,6 +7944,7 @@ impl CharacterClass {
             Self::Rogue => "ROG",
             Self::Paladin => "PAL",
             Self::Wizard => "WIZ",
+            Self::Cleric => "CLR",
         }
     }
 }
@@ -10313,6 +10561,7 @@ mod tests {
                 CharacterClass::Rogue,
                 CharacterClass::Paladin,
                 CharacterClass::Wizard,
+                CharacterClass::Cleric,
             ] {
                 let mut state = DungeonState::new_with_seed(seed);
                 state.select_class(class);
@@ -10329,6 +10578,7 @@ mod tests {
                     CharacterClass::Rogue => stats[1],
                     CharacterClass::Paladin => stats[4],
                     CharacterClass::Wizard => stats[3],
+                    CharacterClass::Cleric => stats[4],
                 };
                 assert!((12..=15).contains(&primary));
                 for (index, value) in stats.iter().enumerate() {
@@ -10337,6 +10587,7 @@ mod tests {
                         CharacterClass::Rogue => 1,
                         CharacterClass::Paladin => 4,
                         CharacterClass::Wizard => 3,
+                        CharacterClass::Cleric => 4,
                     } {
                         assert!((8..=11).contains(value));
                         assert!(primary > *value);
@@ -10550,6 +10801,21 @@ mod tests {
         paladin.end_turn();
         assert_eq!(paladin.mana, before + 1);
 
+        let mut cleric = DungeonState::new_with_seed(287);
+        cleric.select_class(CharacterClass::Cleric);
+        cleric.monsters.clear();
+        cleric.wisdom = 12;
+        let period_wis_12 = cleric.mana_regeneration_period();
+        cleric.wisdom = 24;
+        let period_wis_24 = cleric.mana_regeneration_period();
+        assert!(period_wis_24 < period_wis_12);
+        let period = cleric.mana_regeneration_period() as u64;
+        cleric.mana = cleric.max_mana() - 5;
+        let before = cleric.mana;
+        cleric.turn = period - 1;
+        cleric.end_turn();
+        assert_eq!(cleric.mana, before + 1);
+
         let mut warrior = DungeonState::new_with_seed(286);
         warrior.select_class(CharacterClass::Warrior);
         warrior.monsters.clear();
@@ -10670,6 +10936,233 @@ mod tests {
         assert_eq!(warrior.mana, 10);
         let msg = core::str::from_utf8(warrior.messages.last().unwrap()).unwrap();
         assert!(msg.contains("Only wizards"), "{msg}");
+    }
+
+    #[test]
+    fn cleric_has_wisdom_mana_and_heal_cure_spells() {
+        let mut picked = DungeonState::new_with_seed(290);
+        tick_keys(&mut picked, b"c");
+        assert!(!picked.choosing_class);
+        assert_eq!(picked.class, CharacterClass::Cleric);
+
+        let mut state = DungeonState::new_with_seed(291);
+        state.select_class(CharacterClass::Cleric);
+        assert_eq!(state.class.label(), "Cleric");
+        assert_eq!(state.class.short_label(), "CLR");
+        assert_eq!(CharacterClass::from_u8(4), Some(CharacterClass::Cleric));
+        assert!((12..=15).contains(&state.wisdom));
+        assert_eq!(state.max_mana(), state.wisdom * 2);
+        assert_eq!(state.mana, state.max_mana());
+        let base_mana = state.max_mana();
+        state.wisdom += 1;
+        assert_eq!(state.max_mana(), base_mana + 2);
+        state.wisdom -= 1;
+        let hud = state.format_hud();
+        assert!(hud.contains("Cleric"), "{hud}");
+        assert!(hud.contains("MP "), "{hud}");
+
+        let base_mana = state.max_mana();
+        state.gain_xp(20);
+        assert_eq!(state.level, 2);
+        assert_eq!(state.max_mana(), base_mana + 4);
+        assert_eq!(state.mana, base_mana + 4);
+
+        let mut heal = DungeonState::new_with_seed(292);
+        heal.select_class(CharacterClass::Cleric);
+        heal.monsters.clear();
+        heal.items.clear();
+        heal.equipment = [None; SLOT_COUNT];
+        heal.hit_points = 1;
+        heal.mana = heal.max_mana();
+        let wisdom = heal.wisdom;
+        let mana_before = heal.mana;
+        tick_keys(&mut heal, b"c");
+        tick_keys(&mut heal, b"h");
+        assert_eq!(heal.mana, mana_before - HEAL_SPELL_COST);
+        assert_eq!(heal.hit_points, 1 + 8 + wisdom / 2);
+        let msg = core::str::from_utf8(heal.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("healing spell restores"), "{msg}");
+
+        let mut cures = DungeonState::new_with_seed(293);
+        cures.select_class(CharacterClass::Cleric);
+        cures.monsters.clear();
+        cures.items.clear();
+        cures.diseased = true;
+        let mana_before = cures.mana;
+        let turn_before = cures.turn;
+        tick_keys(&mut cures, b"c");
+        tick_keys(&mut cures, b"d");
+        assert!(!cures.diseased);
+        assert_eq!(cures.mana, mana_before - CURE_DISEASE_COST);
+        assert_eq!(cures.turn, turn_before + 1);
+        let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("disease is cured"), "{msg}");
+
+        // Cure Disease does nothing when healthy.
+        let mana_before = cures.mana;
+        let turn_before = cures.turn;
+        tick_keys(&mut cures, b"c");
+        tick_keys(&mut cures, b"d");
+        assert_eq!(cures.mana, mana_before);
+        assert_eq!(cures.turn, turn_before);
+        let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("not diseased"), "{msg}");
+
+        cures.poisoned_turns = 4;
+        let mana_before = cures.mana;
+        let turn_before = cures.turn;
+        tick_keys(&mut cures, b"c");
+        tick_keys(&mut cures, b"p");
+        assert_eq!(cures.poisoned_turns, 0);
+        assert_eq!(cures.mana, mana_before - CURE_POISON_COST);
+        assert_eq!(cures.turn, turn_before + 1);
+        let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("poison leaves your body"), "{msg}");
+
+        // Cure Poison does nothing when not poisoned.
+        let mana_before = cures.mana;
+        let turn_before = cures.turn;
+        tick_keys(&mut cures, b"c");
+        tick_keys(&mut cures, b"p");
+        assert_eq!(cures.mana, mana_before);
+        assert_eq!(cures.turn, turn_before);
+
+        // Low mana refuses Cure Disease.
+        cures.diseased = true;
+        cures.mana = CURE_DISEASE_COST - 1;
+        tick_keys(&mut cures, b"c");
+        tick_keys(&mut cures, b"d");
+        assert!(cures.diseased);
+        assert_eq!(cures.mana, CURE_DISEASE_COST - 1);
+        let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Not enough mana"), "{msg}");
+
+        // A Paladin knows neither cure spell.
+        let mut paladin = DungeonState::new_with_seed(294);
+        paladin.select_class(CharacterClass::Paladin);
+        paladin.monsters.clear();
+        paladin.diseased = true;
+        paladin.poisoned_turns = 3;
+        let mana_before = paladin.mana;
+        tick_keys(&mut paladin, b"c");
+        tick_keys(&mut paladin, b"d");
+        assert!(paladin.diseased);
+        assert_eq!(paladin.mana, mana_before);
+        let msg = core::str::from_utf8(paladin.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("do not know"), "{msg}");
+    }
+
+    #[test]
+    fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
+        let setup = |class: CharacterClass, level: u32, seed: u64| {
+            let mut state = DungeonState::new_with_seed(seed);
+            state.select_class(class);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.monsters.clear();
+            state.items.clear();
+            state.equipment = [None; SLOT_COUNT];
+            state.px = 10;
+            state.py = 10;
+            state.level = level;
+            state.mana = state.max_mana();
+            state.monsters.push(Monster {
+                x: 11,
+                y: 10,
+                hp: 100,
+                max_hp: 100,
+                attack: 0,
+                energy: 0,
+                name_id: 0,
+                legend_id: 0,
+                kind: MonsterKind::Ogre,
+            });
+            state
+        };
+
+        let mut cleric2 = setup(CharacterClass::Cleric, 2, 295);
+        assert!(!cleric2.has_smite());
+        tick_keys(&mut cleric2, b"c");
+        let raw = core::str::from_utf8(cleric2.messages.last().unwrap()).unwrap();
+        assert!(!raw.contains("Smite"), "{raw}");
+        let mana_before = cleric2.mana;
+        tick_keys(&mut cleric2, b"s");
+        assert_eq!(cleric2.mana, mana_before);
+        let msg = core::str::from_utf8(cleric2.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("not learned Smite"), "{msg}");
+
+        let mut cleric3 = setup(CharacterClass::Cleric, 3, 296);
+        assert!(cleric3.has_smite());
+        tick_keys(&mut cleric3, b"c");
+        let raw = core::str::from_utf8(cleric3.messages.last().unwrap()).unwrap();
+        assert!(raw.contains("Smite"), "{raw}");
+        tick_keys(&mut cleric3, b"s");
+        assert!(matches!(cleric3.item_prompt, Some(ItemPrompt::SmiteTarget)));
+        let mana_before = cleric3.mana;
+        let turn_before = cleric3.turn;
+        tick_keys(&mut cleric3, b"l");
+        assert_eq!(cleric3.turn, turn_before + 1);
+        assert_eq!(cleric3.mana, mana_before - SMITE_SPELL_COST);
+        let cleric_damage = 100 - cleric3.monsters[0].hp;
+        assert!(
+            (5..=15).contains(&cleric_damage),
+            "cleric level 3 smite damage {cleric_damage}"
+        );
+        let msg = core::str::from_utf8(cleric3.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("holy damage"), "{msg}");
+
+        // Smite needs an adjacent target and does not spend mana or a turn
+        // when aimed at empty space.
+        let mana_before = cleric3.mana;
+        let turn_before = cleric3.turn;
+        tick_keys(&mut cleric3, b"c");
+        tick_keys(&mut cleric3, b"s");
+        tick_keys(&mut cleric3, b"h");
+        assert_eq!(cleric3.mana, mana_before);
+        assert_eq!(cleric3.turn, turn_before);
+        let msg = core::str::from_utf8(cleric3.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no adjacent enemy"), "{msg}");
+
+        // Skeleton vulnerability to holy doubles Smite damage.
+        cleric3.monsters[0].kind = MonsterKind::Skeleton;
+        cleric3.monsters[0].hp = 100;
+        cleric3.mana = cleric3.max_mana();
+        assert!(cleric3.cast_smite(1, 0));
+        let skeleton_damage = 100 - cleric3.monsters[0].hp;
+        assert!(
+            (10..=30).contains(&skeleton_damage) && skeleton_damage % 2 == 0,
+            "skeleton smite damage {skeleton_damage}"
+        );
+        let msg = core::str::from_utf8(cleric3.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("vulnerable to holy damage"), "{msg}");
+
+        let mut paladin4 = setup(CharacterClass::Paladin, 4, 297);
+        assert!(!paladin4.has_smite());
+        tick_keys(&mut paladin4, b"c");
+        let raw = core::str::from_utf8(paladin4.messages.last().unwrap()).unwrap();
+        assert!(!raw.contains("Smite"), "{raw}");
+        tick_keys(&mut paladin4, b"s");
+        let msg = core::str::from_utf8(paladin4.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("level 5"), "{msg}");
+
+        let mut paladin5 = setup(CharacterClass::Paladin, 5, 298);
+        assert!(paladin5.has_smite());
+        tick_keys(&mut paladin5, b"c");
+        let raw = core::str::from_utf8(paladin5.messages.last().unwrap()).unwrap();
+        assert!(raw.contains("Smite"), "{raw}");
+        tick_keys(&mut paladin5, b"s");
+        let mana_before = paladin5.mana;
+        tick_keys(&mut paladin5, b"l");
+        assert_eq!(paladin5.mana, mana_before - SMITE_SPELL_COST);
+        let paladin_damage = 100 - paladin5.monsters[0].hp;
+        assert!(
+            (3..=8).contains(&paladin_damage),
+            "paladin level 5 smite damage {paladin_damage}"
+        );
+        assert!(
+            paladin_damage <= 8 && cleric_damage >= 5 && paladin_damage < 15,
+            "paladin smite should be weaker than cleric smite ({paladin_damage} vs {cleric_damage})"
+        );
     }
 
     #[test]

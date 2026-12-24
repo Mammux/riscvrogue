@@ -155,11 +155,13 @@ features implemented by the game:
   or gear item. `Esc` cancels the target prompt.
 - `f`, then a movement direction: fire your equipped ranged weapon in that
   direction. `Esc` cancels the firing prompt.
-- `c` (Wizard or Paladin): Wizards choose `m` then a movement direction for
-  Magic Missile or `i` for Identify; Paladins choose `h` to cast Heal. `Esc`
-  cancels spell and target prompts. Whenever an Identify target is requested,
-  the inventory overlay opens and lists all carried and equipped items with
-  their letters.
+- `c` (Wizard, Paladin, or Cleric): Wizards choose `m` then a movement
+  direction for Magic Missile or `i` for Identify; Paladins and Clerics choose
+  `h` for Heal; Clerics choose `d` for Cure Disease or `p` for Cure Poison;
+  Clerics (level 3+) and Paladins (level 5+) choose `s` then a direction for
+  Smite. `Esc` cancels spell and target prompts. Whenever an Identify target is
+  requested, the inventory overlay opens and lists all carried and equipped
+  items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
@@ -637,13 +639,13 @@ and other undead do not regenerate.
 
 ## Classes and character levels
 
-A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin, or
-`Z` Wizard. Starting ability scores are rolled slightly randomly: the class's
-primary stat (STR for Warriors, DEX for Rogues, WIS for Paladins, INT for
-Wizards) is 12–15, and the other five stats are 8–11. Every new character
-starts holding a lantern in the left hand. Some equipment grants bonuses while
-worn: Helm of Insight +1 INT/WIS, Gauntlets of Strength +2 STR, and Elven
-Boots +1 DEX.
+A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
+`C` Cleric, or `Z` Wizard. Starting ability scores are rolled slightly
+randomly: the class's primary stat (STR for Warriors, DEX for Rogues, WIS for
+Paladins and Clerics, INT for Wizards) is 12–15, and the other five stats are
+8–11. Every new character starts holding a lantern in the left hand. Some
+equipment grants bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of
+Strength +2 STR, and Elven Boots +1 DEX.
 
 Jewelry is never generated as plain or `+N` magical gear. Every ring and
 earring has exactly one fixed effect:
@@ -670,23 +672,26 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
   standard D&D Dexterity modifier for AC.
 - **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, all
   incoming holy damage is halved (after gear soak), and Wisdom fuels a small
-  mana pool for the Heal spell.
+  mana pool for Heal and (at level 5) Smite.
+- **Cleric:** Wisdom fuels a full mana pool for Heal, Cure Disease, Cure
+  Poison, and (at level 3) Smite.
 - **Wizard:** Intelligence determines the size of their mana pool and mana
   regeneration. Wizards can cast Magic Missile and Identify; other classes
   cannot cast class spells (they can still use scrolls).
 
 ### Mana and class spells
 
-Wizards have a large mana pool: maximum mana is `INT * 2`, plus 4 for each
-level above 1 and 4 for each dungeon depth below 1. Paladins have a small
-mana pool: maximum mana is `WIS`, plus 2 for each level above 1 and 2 for
-each dungeon depth below 1. Current mana is shown as `MP cur/max` next to HP
-in the HUD for both classes, and is saved with the game. Gaining a level adds
-4 maximum/current mana for a Wizard or 2 for a Paladin (clamped to the
-maximum). Descending does not refill mana.
+Wizards and Clerics have a full mana pool, while Paladins have a small one:
+Wizards use `INT * 2`, Clerics use `WIS * 2`, and Paladins use `WIS`; Wizards
+and Clerics add 4 per level/depth above 1, while Paladins add 2. Current mana
+is shown as `MP cur/max` next to HP in the HUD for all three classes, and is
+saved with the game. Gaining a level adds 4 maximum/current mana for Wizards
+and Clerics or 2 for Paladins (clamped to the maximum). Descending does not
+refill mana.
 
 Spellcasters slowly regenerate 1 mana while below maximum: Wizards regain 1
-mana every `clamp(60 / INT, 2, 15)` turns, while Paladins regain 1 mana every
+mana every `clamp(60 / INT, 2, 15)` turns, Clerics regain 1 mana every
+`clamp(60 / WIS, 2, 15)` turns, and Paladins regain 1 mana every
 `clamp(90 / WIS, 3, 20)` turns. Higher Intelligence or Wisdom therefore makes
 regeneration faster. Non-casting classes have no mana pool.
 
@@ -702,13 +707,24 @@ Press `c` to cast a class spell:
   prompt as an Identify scroll, revealing an unidentified scroll or one
   unidentified gear item. Reading the prompt and cancelling still spends the
   mana.
-- **Heal** (Paladin: `c`, then `h`) costs 4 mana and restores
+- **Heal** (Paladin or Cleric: `c`, then `h`) costs 4 mana and restores
   `8 + WIS / 2` hit points (capped at maximum HP). Casting at full health is
   refused without spending mana or a turn.
+- **Cure Disease** (Cleric: `c`, then `d`) costs 3 mana and cures disease.
+  Casting while healthy is refused without spending mana or a turn.
+- **Cure Poison** (Cleric: `c`, then `p`) costs 3 mana and removes poison.
+  Casting while not poisoned is refused without spending mana or a turn.
+- **Smite** (Cleric at level 3+, Paladin at level 5+: `c`, then `s`, then a
+  direction) costs 4 mana and hits an adjacent enemy in that direction for
+  holy damage. Cleric Smite deals `2d6 + cleric level`; Paladin Smite deals
+  `1d6 + paladin level / 2`, so it is weaker than the Cleric's. Holy
+  vulnerability doubles the damage and holy immunity negates it. A killing
+  Smite uses the normal XP, loot, and monster-drop path.
 
 Casting does not consume a turn if no valid target is found, no unidentified
-item exists, the caster is already at full health, the spell is unknown to
-that class, or mana is insufficient.
+item exists, the caster is already at full health, the condition is already
+cured, Smite is not yet learned, the spell is unknown to that class, or mana
+is insufficient.
 
 ## Testing
 
