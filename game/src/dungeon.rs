@@ -4190,7 +4190,10 @@ impl DungeonState {
             // cleanly rather than connect to imaginary neighbours.
             return false;
         }
-        matches!(self.tiles[(y as usize) * W + (x as usize)], TILE_WALL | TILE_DOOR)
+        matches!(
+            self.tiles[(y as usize) * W + (x as usize)],
+            TILE_WALL | TILE_DOOR | TILE_DOOR_OPEN
+        )
     }
 
     fn draw_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, byte: u8, color_code: u8) {
@@ -10879,6 +10882,26 @@ mod tests {
             combined,
             "You miss the skeleton with your Emberbrand. Your offhand radiant mace smashes the skeleton. It is vulnerable to radiant damage! The skeleton claws you."
         );
+    }
+
+    #[test]
+    fn corner_walls_connect_to_open_and_closed_doors_alike() {
+        let mut state = DungeonState::new_with_seed(212);
+        state.tiles = vec![TILE_ROCK; W * H];
+        // A corner wall with a wall to the south and a doorway to the east.
+        state.tiles[5 * W + 5] = TILE_WALL;
+        state.tiles[6 * W + 5] = TILE_WALL;
+        state.tiles[5 * W + 6] = TILE_DOOR;
+        assert_eq!(state.wall_glyph(5, 5), 0xDA, "closed door keeps corner");
+        state.tiles[5 * W + 6] = TILE_DOOR_OPEN;
+        assert_eq!(state.wall_glyph(5, 5), 0xDA, "open door keeps corner");
+
+        // The same holds for the other corner orientation.
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.tiles[5 * W + 5] = TILE_WALL;
+        state.tiles[4 * W + 5] = TILE_WALL;
+        state.tiles[5 * W + 6] = TILE_DOOR_OPEN;
+        assert_eq!(state.wall_glyph(5, 5), 0xC0, "north/east corner connects");
     }
 
 }
