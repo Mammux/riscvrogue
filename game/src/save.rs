@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 19;
+const VERSION: u16 = 20;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -83,6 +83,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.extend_from_slice(&state.tiles);
     push_u16(&mut payload, state.explored.len() as u16);
     payload.extend(state.explored.iter().map(|&e| e as u8));
+    push_u16(&mut payload, state.lit.len() as u16);
+    payload.extend(state.lit.iter().map(|&l| l as u8));
     push_u16(&mut payload, state.monsters.len() as u16);
     for monster in &state.monsters {
         payload.push(monster.kind as u8);
@@ -291,7 +293,12 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if explored_len != W * H {
         return None;
     }
-    let explored = r.take(explored_len)?.iter().map(|&b| b != 0).collect();
+    let explored: Vec<bool> = r.take(explored_len)?.iter().map(|&b| b != 0).collect();
+    let lit_len = r.u16()? as usize;
+    if lit_len != W * H {
+        return None;
+    }
+    let lit: Vec<bool> = r.take(lit_len)?.iter().map(|&b| b != 0).collect();
 
     let monster_len = r.u16()? as usize;
     if monster_len > W * H {
@@ -397,6 +404,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     Some(DungeonState {
         tiles,
         explored,
+        lit,
         px,
         py,
         hit_points,
@@ -572,6 +580,7 @@ mod tests {
         assert_eq!(loaded.hit_points, 13);
         assert_eq!(loaded.rng.state(), state.rng.state());
         assert_eq!(loaded.tiles, state.tiles);
+        assert_eq!(loaded.lit, state.lit);
         assert_eq!(loaded.monsters.len(), state.monsters.len());
         assert_eq!(loaded.inventory, state.inventory);
         assert_eq!(loaded.potion_stacks.len(), 2);

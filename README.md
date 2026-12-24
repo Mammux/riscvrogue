@@ -194,6 +194,25 @@ turn. In text mode doors are
 open doors use the square tile. Both are drawn in light brown when color is
 enabled.
 
+## Lighting and vision
+
+There is no innate light radius. The player starts with a lantern in the
+left hand; a lantern only illuminates while it is equipped in a hand. If it is
+put in the pack or swapped out, the surrounding area goes dark. A lantern
+provides 5 squares of light, while a Ring or Earring of Light adds 3 squares
+and other light-bearing items add their listed bonus.
+
+Rooms are generated either lit or dark. Lit room floor squares are revealed as
+soon as the player has line of sight to them, regardless of distance. Dark
+room squares, corridors, and caves require line of sight and must also be
+within the player's light radius. Walls bordering a visible floor square are
+revealed normally.
+
+Flames are light sources too: a burning weapon held by the player or lying on
+the ground, fire creatures such as fire imps and ifrits, and campfires all
+illuminate the squares around them. Campfires have a 3-square radius; burning
+items and creatures have a 2-square radius. These lights still respect walls.
+
 ## Attributes and their effects
 
 The HUD tracks all six classic D&D ability scores, and the HP portion turns
@@ -366,7 +385,7 @@ item archetype with category-appropriate mechanics:
   alignment damage derived from the object's motifs.
 - Armor, helmets, shields, gauntlets, boots, cloaks, crowns, rings, amulets,
   and gemstones map to matching equipment slots and may add attribute bonuses,
-  sight radius, or speed.
+  light radius, or speed.
 - Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
   to healing, poison-curing, or disease-curing potions. Their names and lore
   are preserved when picked up, dropped, and examined.
@@ -468,7 +487,8 @@ wraiths, liches, and other undead do not regenerate.
 A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.
 Starting ability scores are rolled slightly randomly: the class's primary stat
 (STR for Warriors, DEX for Rogues, WIS for Paladins) is 12–15, and the other
-five stats are 8–11. Some equipment grants bonuses while worn: Helm of Insight
+five stats are 8–11. Every new character starts holding a lantern in the left
+hand. Some equipment grants bonuses while worn: Helm of Insight
 +1 INT/WIS, Gauntlets of Strength +2 STR, and Elven Boots +1 DEX.
 
 Jewelry is never generated as plain or `+N` magical gear. Every ring and
@@ -484,7 +504,7 @@ earring has exactly one fixed effect:
 | Ring of Insight | +2 INT, −1 CON |
 | Ring of Wisdom | +1 WIS |
 | Ring of Presence | +2 CHA, −1 INT |
-| Earring/Ring of Light | +3 sight radius |
+| Earring/Ring of Light | +3 light radius |
 | Ring of Haste | +0.2 speed |
 
 Every character starts at level 1 and gains XP from kills. Reaching

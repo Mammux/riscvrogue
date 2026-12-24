@@ -411,6 +411,7 @@ pub enum ItemKind {
     Trident = 61,
     Claymore = 62,
     Robes = 63,
+    Lantern = 64,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -495,7 +496,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 64] = [
+const ITEM_KINDS: [ItemKind; 65] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -560,6 +561,7 @@ const ITEM_KINDS: [ItemKind; 64] = [
     ItemKind::Trident,
     ItemKind::Claymore,
     ItemKind::Robes,
+    ItemKind::Lantern,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -710,11 +712,14 @@ impl ItemKind {
             | ItemKind::IronBoots
             | ItemKind::ElvenBoots
             | ItemKind::BootsOfSwiftness => b']',
+            ItemKind::Lantern => b'(',
         }
     }
 
     pub(crate) fn color(self) -> u8 {
-        if self.is_magic() {
+        if matches!(self, ItemKind::Lantern) {
+            93
+        } else if self.is_magic() {
             95
         } else if self.is_jewelry() {
             96
@@ -799,6 +804,7 @@ impl ItemKind {
             ItemKind::Trident => "trident",
             ItemKind::Claymore => "claymore",
             ItemKind::Robes => "robes",
+            ItemKind::Lantern => "lantern",
         }
     }
 
@@ -893,7 +899,8 @@ impl ItemKind {
             | ItemKind::CopperRing
             | ItemKind::ClothGloves
             | ItemKind::ClothTrousers
-            | ItemKind::SoftBoots => 1,
+            | ItemKind::SoftBoots
+            | ItemKind::Lantern => 1,
             ItemKind::IronLongsword
             | ItemKind::ShortSword
             | ItemKind::LeatherArmor
@@ -968,7 +975,8 @@ impl ItemKind {
             | ItemKind::Flail
             | ItemKind::Spear
             | ItemKind::Trident
-            | ItemKind::Claymore => &WEAPON_SLOTS,
+            | ItemKind::Claymore
+            | ItemKind::Lantern => &WEAPON_SLOTS,
             ItemKind::WoodenShield
             | ItemKind::SteelShield
             | ItemKind::TowerShield => &LEFT_HAND_ONLY,
@@ -1036,6 +1044,7 @@ impl ItemKind {
     pub(crate) fn sight_bonus(self) -> i32 {
         match self {
             ItemKind::EarringOfLight | ItemKind::RingOfLight => 3,
+            ItemKind::Lantern => 5,
             _ => 0,
         }
     }
@@ -1488,6 +1497,17 @@ impl Gear {
         bonus
     }
 
+    /// Radius of light contributed by this equipped item. Lanterns are in
+    /// `WEAPON_SLOTS`, so a lantern carried in a hand counts here while one
+    /// left in the pack does not. Burning weapons also shed a little light.
+    pub(crate) fn light_radius(&self) -> i32 {
+        let mut radius = self.sight_bonus();
+        if self.kind.is_weapon() && self.damage_type() == DamageType::Fire {
+            radius += FLAME_LIGHT_RADIUS;
+        }
+        radius
+    }
+
     pub(crate) fn speed_bonus(&self) -> i32 {
         let mut bonus = self.kind.speed_bonus();
         if let Some(def) = self.myth_def() {
@@ -1723,7 +1743,8 @@ const GRID_W: usize = 3;
 const GRID_H: usize = 3;
 const MIN_ROOM_W: i32 = 4;
 const MIN_ROOM_H: i32 = 3;
-const LOS_RADIUS: i32 = 12;
+const FLAME_LIGHT_RADIUS: i32 = 2;
+const CAMPFIRE_LIGHT_RADIUS: i32 = 3;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -1800,6 +1821,7 @@ pub(crate) enum ItemPrompt {
 pub struct DungeonState {
     pub(crate) tiles: Vec<u8>,
     pub(crate) explored: Vec<bool>,
+    pub(crate) lit: Vec<bool>,
     pub(crate) px: usize,
     pub(crate) py: usize,
     pub(crate) hit_points: i32,
@@ -1858,7 +1880,7 @@ impl DungeonState {
 
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
-        let (tiles, rooms, _stairs, level_kind) = generate_level(seed, 1);
+        let (tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
         let monsters =
@@ -1866,10 +1888,15 @@ impl DungeonState {
         let mut unique_mask = 0u16;
         let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         let items = spawn_items(&tiles, &rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
+        let mut equipment = [None; SLOT_COUNT];
+        let mut starter_lantern = Gear::new(ItemKind::Lantern);
+        starter_lantern.letter = b'a';
+        equipment[GearSlot::LeftHand.index()] = Some(starter_lantern);
 
         Self {
             tiles,
             explored: vec![false; W * H],
+            lit,
             px: px as usize,
             py: py as usize,
             hit_points: 24,
@@ -1900,7 +1927,7 @@ impl DungeonState {
             potion_stacks: Vec::new(),
             poisoned_turns: 0,
             diseased: false,
-            equipment: [None; SLOT_COUNT],
+            equipment,
             money: 0,
             item_prompt: None,
             pickup_list: false,
@@ -2785,7 +2812,7 @@ impl DungeonState {
         }
         if gear.sight_bonus() > 0 {
             text.push_str(&alloc::format!(
-                "It extends sight radius by {} squares. ",
+                "It extends light radius by {} squares. ",
                 gear.sight_bonus()
             ));
         }
@@ -2793,6 +2820,12 @@ impl DungeonState {
             text.push_str(&alloc::format!(
                 "It increases speed by 0.{}. ",
                 gear.speed_bonus()
+            ));
+        }
+
+        if kind == ItemKind::Lantern {
+            return Some(alloc::string::String::from(
+                "A hand-held lantern that shines in the dark. It extends light radius by 5 squares while carried in a hand.",
             ));
         }
 
@@ -2851,6 +2884,9 @@ impl DungeonState {
                     kind.critical_multiplier(),
                     ability
                 ));
+            }
+            if kind.is_weapon() && gear.damage_type() == DamageType::Fire {
+                text.push_str(" It burns brightly and lights the surrounding squares.");
             }
             return Some(alloc::string::String::from(text.trim_end()));
         }
@@ -3039,7 +3075,7 @@ impl DungeonState {
     fn descend(&mut self) {
         self.depth += 1;
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
-        let (tiles, rooms, _stairs, level_kind) = generate_level(self.seed, self.depth);
+        let (tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
         let mut named_mask = self.named_mask;
@@ -3059,6 +3095,7 @@ impl DungeonState {
         self.mythic_mask = mythic_mask;
         self.tiles = tiles;
         self.explored = vec![false; W * H];
+        self.lit = lit;
         self.px = px as usize;
         self.py = py as usize;
         self.turn = 0;
@@ -3821,28 +3858,117 @@ impl DungeonState {
         }
     }
 
+    fn illuminate_around(
+        &self,
+        illuminated: &mut [bool],
+        cx: i32,
+        cy: i32,
+        radius: i32,
+    ) {
+        if radius <= 0 {
+            return;
+        }
+        let x0 = (cx - radius).max(0);
+        let x1 = (cx + radius).min(W as i32 - 1);
+        let y0 = (cy - radius).max(0);
+        let y1 = (cy + radius).min(H as i32 - 1);
+        let r2 = radius * radius;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let dx = x - cx;
+                let dy = y - cy;
+                if dx * dx + dy * dy > r2 {
+                    continue;
+                }
+                if self.has_line_of_sight(cx, cy, x, y) {
+                    illuminated[(y as usize) * W + x as usize] = true;
+                }
+            }
+        }
+    }
+
+    fn item_is_fire_light(item: &Item) -> bool {
+        item.gear()
+            .map(|gear| gear.kind.is_weapon() && gear.damage_type() == DamageType::Fire)
+            .unwrap_or(false)
+    }
+
+    fn monster_is_fire_light(monster: &Monster) -> bool {
+        monster.is_alive() && monster.kind.damage_type() == DamageType::Fire
+    }
+
     fn compute_visibility(&self) -> Vec<bool> {
         let mut visible = vec![false; W * H];
         let px = self.px as i32;
         let py = self.py as i32;
 
-        let radius = self.sight_radius();
-        for y in 0..(H as i32) {
-            for x in 0..(W as i32) {
-                let dx = x - px;
-                let dy = y - py;
-                if dx * dx + dy * dy > radius * radius {
+        // Illumination map: player-held light plus independent flames.
+        let mut illuminated = vec![false; W * H];
+        let radius = self.light_radius();
+        if radius > 0 {
+            let r2 = radius * radius;
+            let x0 = (px - radius).max(0);
+            let x1 = (px + radius).min(W as i32 - 1);
+            let y0 = (py - radius).max(0);
+            let y1 = (py + radius).min(H as i32 - 1);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let dx = x - px;
+                    let dy = y - py;
+                    if dx * dx + dy * dy <= r2 {
+                        illuminated[(y as usize) * W + x as usize] = true;
+                    }
+                }
+            }
+        }
+        for y in 0..H {
+            for x in 0..W {
+                if self.tiles[y * W + x] == TILE_CAMPFIRE {
+                    self.illuminate_around(
+                        &mut illuminated,
+                        x as i32,
+                        y as i32,
+                        CAMPFIRE_LIGHT_RADIUS,
+                    );
+                }
+            }
+        }
+        for item in &self.items {
+            if Self::item_is_fire_light(item) {
+                self.illuminate_around(
+                    &mut illuminated,
+                    item.x as i32,
+                    item.y as i32,
+                    FLAME_LIGHT_RADIUS,
+                );
+            }
+        }
+        for monster in &self.monsters {
+            if Self::monster_is_fire_light(monster) {
+                self.illuminate_around(
+                    &mut illuminated,
+                    monster.x as i32,
+                    monster.y as i32,
+                    FLAME_LIGHT_RADIUS,
+                );
+            }
+        }
+
+        for y in 0..H {
+            for x in 0..W {
+                let index = y * W + x;
+                let tile = self.tiles[index];
+                let target_visible =
+                    !is_opaque(tile) || matches!(tile, TILE_STATUE | TILE_GRAVE);
+                if !target_visible {
                     continue;
                 }
-                let index = (y as usize) * W + x as usize;
-                // Open squares are lit directly. Statues are opaque but should
-                // be visible themselves when they are the target of the ray.
-                // Walls are handled afterwards only when they border a visible
-                // open square.
-                let tile = self.tiles[index];
-                if (!is_opaque(tile) || matches!(tile, TILE_STATUE | TILE_GRAVE))
-                    && self.has_line_of_sight(px, py, x, y)
-                {
+                // Lit room squares need only line of sight; dark squares need
+                // line of sight and illumination from a light source.
+                if !(self.lit[index] || illuminated[index]) {
+                    continue;
+                }
+                if self.has_line_of_sight(px, py, x as i32, y as i32) {
                     visible[index] = true;
                 }
             }
@@ -4318,33 +4444,19 @@ impl DungeonState {
         (self.speed as i32 + bonus).clamp(1, 99) as u8
     }
 
-    fn sight_radius(&self) -> i32 {
-        LOS_RADIUS
-            + self
-                .equipment
-                .iter()
-                .flatten()
-                .map(|gear| gear.sight_bonus())
-                .sum::<i32>()
+    fn light_radius(&self) -> i32 {
+        self.equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.light_radius())
+            .sum()
     }
 
     fn monster_in_sight(&self) -> bool {
-        let px = self.px as i32;
-        let py = self.py as i32;
-        let radius = self.sight_radius();
-        for monster in &self.monsters {
-            if !monster.is_alive() {
-                continue;
-            }
-            let mx = monster.x as i32;
-            let my = monster.y as i32;
-            if (mx - px).abs().max((my - py).abs()) <= radius
-                && self.has_line_of_sight(px, py, mx, my)
-            {
-                return true;
-            }
-        }
-        false
+        let visibility = self.compute_visibility();
+        self.monsters
+            .iter()
+            .any(|monster| monster.is_alive() && visibility[monster.y * W + monster.x])
     }
 
     fn player_move(&mut self, dx: i32, dy: i32) {
@@ -5541,6 +5653,7 @@ struct Room {
     x2: i32,
     y2: i32,
     theme: RoomTheme,
+    lit: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -5559,6 +5672,7 @@ impl Room {
             x2: x + w,
             y2: y + h,
             theme: RoomTheme::Ordinary,
+            lit: false,
         }
     }
 
@@ -5620,7 +5734,7 @@ impl Room {
 fn generate_level(
     seed: u64,
     depth: u32,
-) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind) {
+) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind, Vec<bool>) {
     let mut tiles = vec![TILE_ROCK; W * H];
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
     let special_roll = rng.next_u32() % 100;
@@ -5641,7 +5755,26 @@ fn generate_level(
     if rooms.len() > 1 {
         tiles[sy * W + sx] = TILE_STAIRS;
     }
-    (tiles, rooms, (sx, sy), level_kind)
+    let lit = build_lit_map(&tiles, &rooms);
+    (tiles, rooms, (sx, sy), level_kind, lit)
+}
+
+fn build_lit_map(tiles: &[u8], rooms: &[Room]) -> Vec<bool> {
+    let mut lit = vec![false; W * H];
+    for room in rooms {
+        if !room.lit || room.x2 <= room.x1 + 1 || room.y2 <= room.y1 + 1 {
+            continue;
+        }
+        for y in (room.y1 + 1)..room.y2 {
+            for x in (room.x1 + 1)..room.x2 {
+                let index = (y as usize) * W + x as usize;
+                if !matches!(tiles[index], TILE_WALL | TILE_ROCK) {
+                    lit[index] = true;
+                }
+            }
+        }
+    }
+    lit
 }
 
 fn stairs_location(rooms: &[Room], tiles: &[u8]) -> (usize, usize) {
@@ -5704,8 +5837,10 @@ fn carve_circle(tiles: &mut [u8], bounds: &Room, cx: i32, cy: i32, radius: i32) 
 }
 
 fn generate_cavern_base<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> {
-    let entrance = Room::new(4, 11, 10, 8);
-    let camp = Room::new(18, 4, 38, 23);
+    let mut entrance = Room::new(4, 11, 10, 8);
+    let mut camp = Room::new(18, 4, 38, 23);
+    entrance.lit = true;
+    camp.lit = false;
     carve_room(tiles, &entrance);
 
     // Carve a large irregular cavern rather than a rectangular room.
@@ -6635,7 +6770,10 @@ fn generate_nethackish_rooms<R: RngCore>(
             let room_x = rand_range_i32(rng, region_x0, region_x1 - room_w + 2);
             let room_y = rand_range_i32(rng, region_y0, region_y1 - room_h + 2);
 
-            let room = Room::new(room_x, room_y, room_w, room_h);
+            let mut room = Room::new(room_x, room_y, room_w, room_h);
+            // The starting room is always lit; other rooms are a mix of lit
+            // and dark so both light sources and darkvision matter.
+            room.lit = rooms.is_empty() || rng.next_u32() % 2 == 0;
 
             // Hard guarantee: rooms are never adjacent (at least one tile gap).
             if rooms.iter().any(|other| room.intersects_with_gap(other, 1)) {
@@ -6651,7 +6789,8 @@ fn generate_nethackish_rooms<R: RngCore>(
 
     // Ensure at least one room exists.
     if rooms.is_empty() {
-        let fallback = Room::new((W as i32 / 2) - 4, (H as i32 / 2) - 3, 8, 6);
+        let mut fallback = Room::new((W as i32 / 2) - 4, (H as i32 / 2) - 3, 8, 6);
+        fallback.lit = true;
         carve_room(tiles, &fallback);
         rooms.push(fallback);
         return rooms;
@@ -7928,11 +8067,11 @@ mod tests {
             Some(Gear::with_bonus(ItemKind::CopperRing, 3));
         assert_eq!(state.armor_class(), ac_before + 1);
 
-        // A light ring extends sight radius.
+        // A light ring extends the light radius.
         state.equipment = [None; SLOT_COUNT];
-        let base_sight = state.sight_radius();
+        let base_sight = state.light_radius();
         state.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfLight));
-        assert_eq!(state.sight_radius(), base_sight + 3);
+        assert_eq!(state.light_radius(), base_sight + 3);
     }
     #[test]
     fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
@@ -8162,6 +8301,7 @@ mod tests {
             if kind.is_gear()
                 && !kind.is_weapon()
                 && !kind.is_jewelry()
+                && kind != ItemKind::Lantern
             {
                 assert!(kind.gear_ac() > 0, "{} has no AC", kind.name());
             }
@@ -8585,7 +8725,7 @@ mod tests {
 
         let mut saw_group = false;
         for seed in 0..100u64 {
-            let (tiles, rooms, _, level_kind) = generate_level(seed, 4);
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0xabcd);
             let mut named_mask = 0u16;
             let monsters =
@@ -9025,7 +9165,7 @@ mod tests {
         let mut seen = [false; NAMED_MONSTERS.len()];
         let mut found = 0usize;
         for seed in 0..200u64 {
-            let (tiles, rooms, _, level_kind) = generate_level(seed, 6);
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 6);
             let mut rng = GameRng::new(seed ^ 0x55aa);
             let monsters =
                 spawn_monsters(&tiles, &rooms, level_kind, 6, &mut rng, &mut mask);
@@ -9309,7 +9449,7 @@ mod tests {
         let mut open = 0usize;
         let mut closed = 0usize;
         for seed in 0..30u64 {
-            let (tiles, _, _, _) = generate_level(seed, 1);
+            let (tiles, _, _, _, _) = generate_level(seed, 1);
             open += tiles.iter().filter(|tile| **tile == TILE_DOOR_OPEN).count();
             closed += tiles.iter().filter(|tile| **tile == TILE_DOOR).count();
         }
@@ -9364,7 +9504,7 @@ mod tests {
         }
         let mut found = None;
         for seed in 0..100u64 {
-            let (tiles, rooms, _, level_kind) = generate_level(seed, 6);
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 6);
             let mut rng = GameRng::new(seed ^ 0x1234);
             let mut named_mask = 0u16;
             let monsters =
@@ -9557,7 +9697,7 @@ mod tests {
         let mut saw_statue_room = false;
         let mut saw_maze_room = false;
         for seed in 0..400u64 {
-            let (tiles, rooms, _, level_kind) = generate_level(seed, 4);
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 4);
             if level_kind == LevelKind::GoblinCamp {
                 continue;
             }
@@ -9763,7 +9903,7 @@ mod tests {
         let mut saw_burrow = false;
         for seed in 0..700u64 {
             for depth in 2..=6u32 {
-                let (tiles, rooms, _, level_kind) = generate_level(seed, depth);
+                let (tiles, rooms, _, level_kind, _) = generate_level(seed, depth);
                 if level_kind != LevelKind::Normal {
                     continue;
                 }
@@ -9897,7 +10037,7 @@ mod tests {
                 break;
             }
         }
-        let (seed, (tiles, rooms, stairs, kind)) = found.expect("a goblin camp level should generate");
+        let (seed, (tiles, rooms, stairs, kind, _lit)) = found.expect("a goblin camp level should generate");
         assert_eq!(kind, LevelKind::GoblinCamp);
         assert_eq!(rooms.len(), 2);
         let camp = &rooms[1];
@@ -9942,7 +10082,7 @@ mod tests {
             assert!(is_room_floor(tiles[monster.y * W + monster.x]));
         }
 
-        let (tiles_again, _, _, kind_again) = generate_level(seed, 3);
+        let (tiles_again, _, _, kind_again, _) = generate_level(seed, 3);
         assert_eq!(kind_again, LevelKind::GoblinCamp);
         assert_eq!(tiles, tiles_again);
     }
@@ -9957,7 +10097,7 @@ mod tests {
                 break;
             }
         }
-        let (seed, (tiles, rooms, stairs, kind)) =
+        let (seed, (tiles, rooms, stairs, kind, _lit)) =
             found.expect("a spider hollow level should generate");
         assert_eq!(kind, LevelKind::SpiderHollow);
         assert_eq!(rooms.len(), 2);
@@ -10070,6 +10210,174 @@ mod tests {
         state.handle_look_cursor(GameKey::Char(0x1b));
         assert_eq!(state.look_cursor, None);
         assert_eq!(state.turn, 7);
+    }
+
+    #[test]
+    fn lantern_must_be_held_in_a_hand_and_gives_the_base_light() {
+        let mut state = DungeonState::new_with_seed(160);
+        let left = state.equipment[GearSlot::LeftHand.index()].expect("starter lantern");
+        assert_eq!(left.kind, ItemKind::Lantern);
+        assert_eq!(state.light_radius(), 5);
+        let text = state.examine_item(left.letter).unwrap();
+        assert!(text.contains("light radius by 5"), "{text}");
+
+        // Moving the lantern into the pack removes its light.
+        assert!(state.unequip_slot(GearSlot::LeftHand.index()));
+        assert_eq!(state.light_radius(), 0);
+        let lantern_index = state
+            .inventory
+            .iter()
+            .position(|gear| gear.kind == ItemKind::Lantern)
+            .unwrap();
+        assert!(state.inventory[lantern_index].letter == left.letter);
+        assert_eq!(state.light_radius(), 0);
+
+        // Equipping a light ring still works, and re-equipping the lantern restores it.
+        state.inventory.push(Gear::new(ItemKind::RingOfLight));
+        let ring_index = state.inventory.len() - 1;
+        assert!(state.equip_carried(ring_index));
+        assert_eq!(state.light_radius(), 3);
+        let lantern_index = state
+            .inventory
+            .iter()
+            .position(|gear| gear.kind == ItemKind::Lantern)
+            .unwrap();
+        assert!(state.equip_carried(lantern_index));
+        assert_eq!(state.light_radius(), 8);
+    }
+
+    #[test]
+    fn lit_rooms_reveal_on_line_of_sight_while_dark_rooms_need_light() {
+        let mut state = DungeonState::new_with_seed(161);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![false; W * H];
+        state.explored = vec![false; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.px = 5;
+        state.py = 10;
+        // A far-away lit patch is visible without any light if line of sight is clear.
+        for x in 20..=23 {
+            state.lit[10 * W + x] = true;
+        }
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 20], "lit square should reveal through line of sight");
+        assert!(visible[10 * W + 23]);
+        assert!(!visible[10 * W + 6], "dark square needs light");
+
+        // A wall blocks line of sight even to a lit square behind it.
+        state.tiles[10 * W + 15] = TILE_WALL;
+        let visible = state.compute_visibility();
+        assert!(!visible[10 * W + 20], "lit room should still obey line of sight");
+        state.tiles[10 * W + 15] = TILE_ROOM;
+
+        // Holding the lantern reveals nearby dark squares, but not far dark ones.
+        let mut lantern = Gear::new(ItemKind::Lantern);
+        lantern.letter = b'a';
+        state.equipment[GearSlot::LeftHand.index()] = Some(lantern);
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 8], "dark square in lantern range should be visible");
+        assert!(!visible[10 * W + 12], "dark square outside lantern range stays hidden");
+        assert!(visible[10 * W + 20], "lit square remains visible");
+    }
+
+    #[test]
+    fn fire_items_monsters_and_campfires_light_their_surroundings() {
+        let mut state = DungeonState::new_with_seed(162);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![false; W * H];
+        state.explored = vec![false; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.px = 5;
+        state.py = 10;
+
+        // A burning sword on the ground illuminates itself and nearby squares.
+        state.items.push(Item {
+            x: 15,
+            y: 10,
+            kind: ItemKind::FlamingLongsword,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+        });
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 15], "burning item should glow in the dark");
+        assert!(visible[10 * W + 17], "flame light radius should reach two squares");
+        assert!(!visible[10 * W + 18], "beyond flame light should stay dark");
+
+        // A fire monster also lights the squares around it.
+        state.items.clear();
+        state.monsters.push(Monster {
+            x: 20,
+            y: 10,
+            hp: 10,
+            max_hp: 10,
+            attack: 3,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::FireImp,
+        });
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 20], "fire monster should be visible by its own flame");
+        assert!(visible[10 * W + 22], "fire monster lights adjacent squares");
+        assert!(!visible[10 * W + 23]);
+
+        // An equipped burning weapon gives its bearer a little light.
+        state.monsters.clear();
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::FlamingLongsword));
+        assert_eq!(state.light_radius(), 2);
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 7]);
+        assert!(!visible[10 * W + 8]);
+
+        // Campfires are light sources as well.
+        state.equipment = [None; SLOT_COUNT];
+        state.tiles[10 * W + 25] = TILE_CAMPFIRE;
+        let visible = state.compute_visibility();
+        assert!(visible[10 * W + 25]);
+        assert!(visible[10 * W + 28], "campfire light should reach three squares");
+        assert!(!visible[10 * W + 29]);
+    }
+
+    #[test]
+    fn generated_levels_include_both_lit_and_dark_rooms() {
+        let mut saw_lit_room = false;
+        let mut saw_dark_room = false;
+        for seed in 0..40u64 {
+            let (tiles, rooms, _, _, lit) = generate_level(seed, 1);
+            for room in &rooms {
+                let mut interior_floor = 0usize;
+                let mut interior_lit = 0usize;
+                for y in (room.y1 + 1)..room.y2 {
+                    for x in (room.x1 + 1)..room.x2 {
+                        let index = (y as usize) * W + x as usize;
+                        if is_room_floor(tiles[index]) {
+                            interior_floor += 1;
+                            if lit[index] {
+                                interior_lit += 1;
+                            }
+                        }
+                    }
+                }
+                if interior_floor == 0 {
+                    continue;
+                }
+                if room.lit {
+                    saw_lit_room = true;
+                    assert_eq!(interior_lit, interior_floor, "lit room should have lit floor");
+                } else {
+                    saw_dark_room = true;
+                    assert_eq!(interior_lit, 0, "dark room should have no lit floor");
+                }
+            }
+        }
+        assert!(saw_lit_room, "expected some generated lit rooms");
+        assert!(saw_dark_room, "expected some generated dark rooms");
     }
 
 }
