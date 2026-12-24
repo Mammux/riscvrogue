@@ -4811,7 +4811,8 @@ impl DungeonState {
                 ));
             } else if type_multiplier == 2 {
                 text.push_str(&alloc::format!(
-                    " It is vulnerable to {} damage!",
+                    " It {} vulnerable to {} damage!",
+                    if dead { "was" } else { "is" },
                     damage_type.label()
                 ));
             }
@@ -9268,7 +9269,19 @@ mod tests {
         state.attack_monster(0);
         assert_eq!(state.monsters[0].hp, 100 - expected);
         let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
-        assert!(message.contains("vulnerable to fire"), "{message}");
+        assert!(message.contains("It is vulnerable to fire damage!"), "{message}");
+
+        let mut killing_state = setup();
+        killing_state.monsters[0].hp = 1;
+        killing_state.monsters[0].max_hp = 1;
+        killing_state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::new(ItemKind::FlamingLongsword));
+        killing_state.rng = rng_with_hit_rolls(&[14]);
+        killing_state.attack_monster(0);
+        assert!(!killing_state.monsters[0].is_alive());
+        let message = core::str::from_utf8(killing_state.messages.last().unwrap()).unwrap();
+        assert!(message.contains("It was vulnerable to fire damage!"), "{message}");
+        assert!(!message.contains("It is vulnerable"), "{message}");
 
         let mut state = setup();
         state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::FrostLongsword));
