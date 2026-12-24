@@ -1406,7 +1406,19 @@ impl DungeonState {
         self.replace_message(&msg);
     }
 
-    fn format_hud(&self) -> alloc::string::String {
+    fn hp_color(&self) -> u8 {
+        let max = self.max_hp().max(1);
+        let hp = self.hit_points.clamp(0, max);
+        if hp * 4 <= max {
+            91 // red at 25% or below
+        } else if hp * 2 <= max {
+            93 // yellow at 50% or below
+        } else {
+            96 // normal cyan
+        }
+    }
+
+    fn format_hud_parts(&self) -> (alloc::string::String, alloc::string::String) {
         let hp = compact_count(self.hit_points.max(0) as u64);
         let max_hp = compact_count(self.max_hp() as u64);
         let ac = compact_count(self.armor_class().max(0) as u64);
@@ -1425,13 +1437,9 @@ impl DungeonState {
         let potions = compact_count(self.potions as u64);
         let class = self.class.short_label();
 
-        // Keep class/level, all six ability scores, XP progress, and the
-        // resource counters on one line. Successively tighter layouts are
-        // used as numbers grow, with compact units for every number.
-        let roomy = alloc::format!(
-            " HP {}/{} | AC {} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
-            hp,
-            max_hp,
+        let hp_part = alloc::format!(" HP {}/{}", hp, max_hp);
+        let roomy_rest = alloc::format!(
+            " | AC {} | {} L{} | XP {}/{} | STR {} DEX {} CON {} INT {} WIS {} CHA {} | D{} | T{} | ${} | P{}",
             ac,
             self.class.label(),
             level,
@@ -1448,13 +1456,11 @@ impl DungeonState {
             gold,
             potions
         );
-        if roomy.len() <= 79 {
-            return roomy;
+        if hp_part.len() + roomy_rest.len() <= 79 {
+            return (hp_part, roomy_rest);
         }
-        let medium = alloc::format!(
-            " HP {}/{} AC{} {} L{} XP {}/{} | S{} D{} C{} I{} W{} Ch{} | D{} T{} ${} P{}",
-            hp,
-            max_hp,
+        let medium_rest = alloc::format!(
+            " AC{} {} L{} XP {}/{} | S{} D{} C{} I{} W{} Ch{} | D{} T{} ${} P{}",
             ac,
             class,
             level,
@@ -1471,13 +1477,11 @@ impl DungeonState {
             gold,
             potions
         );
-        if medium.len() <= 79 {
-            return medium;
+        if hp_part.len() + medium_rest.len() <= 79 {
+            return (hp_part, medium_rest);
         }
-        alloc::format!(
-            " HP{}/{} AC{} {}L{} XP{}/{} S{}D{}C{}I{}W{}Ch{} D{} T{} ${} P{}",
-            hp,
-            max_hp,
+        let compact_rest = alloc::format!(
+            " AC{} {}L{} XP{}/{} S{}D{}C{}I{}W{}Ch{} D{} T{} ${} P{}",
             ac,
             class,
             level,
@@ -1493,7 +1497,14 @@ impl DungeonState {
             turn,
             gold,
             potions
-        )
+        );
+        (hp_part, compact_rest)
+    }
+
+    #[allow(dead_code)]
+    fn format_hud(&self) -> alloc::string::String {
+        let (hp, rest) = self.format_hud_parts();
+        alloc::format!("{}{}", hp, rest)
     }
 
     fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
@@ -1542,9 +1553,11 @@ impl DungeonState {
         }
 
         ctx.put_char(b'\n');
+        let (hp_part, rest_part) = self.format_hud_parts();
+        ctx.set_sgr(self.hp_color());
+        ctx.print(&hp_part);
         ctx.set_sgr(96);
-        let hud = self.format_hud();
-        ctx.print(&hud);
+        ctx.print(&rest_part);
         ctx.put_char(b'\n');
         ctx.reset_style();
     }
@@ -4614,6 +4627,26 @@ mod tests {
         assert_eq!(lines[0], "You miss the rat. The rat hits you.");
         assert_eq!(end, 2);
         assert!(!more);
+    }
+
+    #[test]
+    fn hp_colour_turns_yellow_then_red_as_it_drops() {
+        let mut state = DungeonState::new_with_seed(100);
+        state.constitution = 10;
+        state.level = 1;
+        state.depth = 1;
+        state.hit_points = 24;
+        assert_eq!(state.hp_color(), 96);
+        state.hit_points = 13;
+        assert_eq!(state.hp_color(), 96);
+        state.hit_points = 12;
+        assert_eq!(state.hp_color(), 93);
+        state.hit_points = 7;
+        assert_eq!(state.hp_color(), 93);
+        state.hit_points = 6;
+        assert_eq!(state.hp_color(), 91);
+        state.hit_points = 1;
+        assert_eq!(state.hp_color(), 91);
     }
 
 }

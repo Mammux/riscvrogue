@@ -162,7 +162,8 @@ messages use creature verbs such as `The rat bites you.`
 
 ## Attributes and their effects
 
-The HUD tracks all six classic D&D ability scores:
+The HUD tracks all six classic D&D ability scores, and the HP portion turns
+yellow at 50% or below and red at 25% or below:
 
 | Attribute | Game effect |
 | --- | --- |
