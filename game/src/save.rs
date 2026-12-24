@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 21;
+const VERSION: u16 = 22;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -77,6 +77,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, stack.myth_id);
     }
     payload.push(state.scrolls_identified);
+    payload.extend_from_slice(&state.scroll_labels);
     payload.push(state.scroll_stacks.len() as u8);
     for stack in &state.scroll_stacks {
         payload.push(stack.kind as u8);
@@ -291,6 +292,15 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if scrolls_identified & !0b11 != 0 {
         return None;
     }
+    let scroll_label_0 = r.u8()?;
+    let scroll_label_1 = r.u8()?;
+    if scroll_label_0 as usize >= SCROLL_LABELS.len()
+        || scroll_label_1 as usize >= SCROLL_LABELS.len()
+        || scroll_label_0 == scroll_label_1
+    {
+        return None;
+    }
+    let scroll_labels = [scroll_label_0, scroll_label_1];
     let scroll_len = r.u8()? as usize;
     if scroll_len > MAX_CARRY {
         return None;
@@ -467,6 +477,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         potion_stacks,
         scroll_stacks,
         scrolls_identified,
+        scroll_labels,
         poisoned_turns,
         diseased,
         equipment,
@@ -726,6 +737,7 @@ mod tests {
         let loaded = decode(&bytes).expect("valid save");
         assert_eq!(loaded.scroll_stacks, state.scroll_stacks);
         assert_eq!(loaded.scrolls_identified, 0b01);
+        assert_eq!(loaded.scroll_labels, state.scroll_labels);
         assert_eq!(encode(&loaded), bytes);
     }
 

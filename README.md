@@ -386,9 +386,11 @@ drops. Enchant Armor scrolls are uncommon, while Destroy Armor scrolls are
 rarer still. Scrolls of the same spell stack like potions in a single
 inventory slot with a sticky letter.
 
-Until the player reads a scroll of a spell for the first time, that spell's
-scrolls show only a gibberish label (`scroll labeled AB RACA DABRA` for Enchant
-Armor and `scroll labeled KAZAM ZOT BAM` for Destroy Armor), including in
+At the start of each new game, the two scroll spells are assigned distinct
+gibberish aliases at random from a fixed pool (for example `scroll labeled AB
+RACA DABRA` and `scroll labeled KAZAM ZOT BAM`). The random alias mapping is
+stored in the save file. Until the player reads a scroll of a spell for the
+first time, that spell's scrolls show only its gibberish alias, including in
 pickup, ground, inventory, and examination text. Reading the first scroll
 identifies that spell for the rest of the run.
 

@@ -810,8 +810,7 @@ impl ItemKind {
             ItemKind::Claymore => "claymore",
             ItemKind::Robes => "robes",
             ItemKind::Lantern => "lantern",
-            ItemKind::ScrollEnchantArmor => "scroll labeled AB RACA DABRA",
-            ItemKind::ScrollDestroyArmor => "scroll labeled KAZAM ZOT BAM",
+            ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor => "unidentified scroll",
         }
     }
 
@@ -822,27 +821,11 @@ impl ItemKind {
         )
     }
 
-    pub(crate) fn scroll_label(self) -> &'static str {
-        match self {
-            ItemKind::ScrollEnchantArmor => "AB RACA DABRA",
-            ItemKind::ScrollDestroyArmor => "KAZAM ZOT BAM",
-            _ => "",
-        }
-    }
-
     pub(crate) fn spell_name(self) -> &'static str {
         match self {
             ItemKind::ScrollEnchantArmor => "enchant armor",
             ItemKind::ScrollDestroyArmor => "destroy armor",
             _ => "",
-        }
-    }
-
-    pub(crate) fn scroll_display_name(self, identified: bool) -> alloc::string::String {
-        if identified {
-            alloc::format!("scroll of {}", self.spell_name())
-        } else {
-            alloc::format!("scroll labeled {}", self.scroll_label())
         }
     }
 
@@ -1890,6 +1873,22 @@ const TILE_GRAVE: u8 = b'|';
 const TILE_WEB: u8 = b'~';
 const TILE_CAMPFIRE: u8 = b'^';
 
+/// Possible gibberish labels for unidentified scrolls. Each new game assigns
+/// two distinct entries at random to Enchant Armor and Destroy Armor and
+/// stores that mapping in the save.
+pub(crate) const SCROLL_LABELS: [&str; 10] = [
+    "AB RACA DABRA",
+    "KAZAM ZOT BAM",
+    "XYZZY PHLORP",
+    "HOCUS POCUS",
+    "FIZZLE WAZZLE",
+    "GLORP ZANZIBAR",
+    "BIBBIDI BOBBIDI",
+    "RAZZMATAZZ FOOM",
+    "WIBBLE WOBBLE",
+    "MUMBO JUMBO",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PotionStack {
     pub(crate) kind: ItemKind,
@@ -1928,17 +1927,17 @@ pub(crate) struct ScrollStack {
 }
 
 impl ScrollStack {
-    pub(crate) fn name(self, identified: bool) -> alloc::string::String {
+    pub(crate) fn name(self, identified: bool, label: &str) -> alloc::string::String {
         if self.count == 1 {
-            self.kind.scroll_display_name(identified)
+            if identified {
+                alloc::format!("scroll of {}", self.kind.spell_name())
+            } else {
+                alloc::format!("scroll labeled {}", label)
+            }
         } else if identified {
             alloc::format!("{} scrolls of {}", self.count, self.kind.spell_name())
         } else {
-            alloc::format!(
-                "{} scrolls labeled {}",
-                self.count,
-                self.kind.scroll_label()
-            )
+            alloc::format!("{} scrolls labeled {}", self.count, label)
         }
     }
 }
@@ -1996,6 +1995,7 @@ pub struct DungeonState {
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
     pub(crate) scrolls_identified: u8,
+    pub(crate) scroll_labels: [u8; 2],
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
@@ -2038,6 +2038,8 @@ impl DungeonState {
         let mut starter_lantern = Gear::new(ItemKind::Lantern);
         starter_lantern.letter = b'a';
         equipment[GearSlot::LeftHand.index()] = Some(starter_lantern);
+        let mut scroll_label_rng = GameRng::new(seed ^ 0x5C40_11A5_7EED);
+        let scroll_labels = randomize_scroll_labels(&mut scroll_label_rng);
 
         Self {
             tiles,
@@ -2073,6 +2075,7 @@ impl DungeonState {
             potion_stacks: Vec::new(),
             scroll_stacks: Vec::new(),
             scrolls_identified: 0,
+            scroll_labels,
             poisoned_turns: 0,
             diseased: false,
             equipment,
@@ -2384,7 +2387,7 @@ impl DungeonState {
         if item.kind == ItemKind::Gold {
             alloc::format!("{} gold", item.amount.max(1))
         } else if item.kind.is_scroll() {
-            item.kind.scroll_display_name(self.is_scroll_identified(item.kind))
+            self.scroll_display_name(item.kind, self.is_scroll_identified(item.kind))
         } else if let Some(gear) = item.gear() {
             gear.name()
         } else if let Some(def) = item.myth_def() {
@@ -2401,6 +2404,33 @@ impl DungeonState {
             _ => 0,
         };
         bit != 0 && self.scrolls_identified & bit != 0
+    }
+
+    pub(crate) fn scroll_label(&self, kind: ItemKind) -> &'static str {
+        let index = match kind {
+            ItemKind::ScrollEnchantArmor => self.scroll_labels[0],
+            ItemKind::ScrollDestroyArmor => self.scroll_labels[1],
+            _ => 0,
+        };
+        SCROLL_LABELS
+            .get(index as usize)
+            .copied()
+            .unwrap_or(SCROLL_LABELS[0])
+    }
+
+    fn scroll_display_name(&self, kind: ItemKind, identified: bool) -> alloc::string::String {
+        if identified {
+            alloc::format!("scroll of {}", kind.spell_name())
+        } else {
+            alloc::format!("scroll labeled {}", self.scroll_label(kind))
+        }
+    }
+
+    pub(crate) fn scroll_stack_name(&self, stack: ScrollStack) -> alloc::string::String {
+        stack.name(
+            self.is_scroll_identified(stack.kind),
+            self.scroll_label(stack.kind),
+        )
     }
 
     fn mark_scroll_identified(&mut self, kind: ItemKind) {
@@ -2547,9 +2577,10 @@ impl DungeonState {
                     letter,
                 });
             }
-            let label = item
-                .kind
-                .scroll_display_name(self.is_scroll_identified(item.kind));
+            let label = self.scroll_display_name(
+                item.kind,
+                self.is_scroll_identified(item.kind),
+            );
             let msg = alloc::format!("You pick up a {}.", label);
             self.set_message(&msg);
             self.record_debug(alloc::format!("Player picked up {}.", label));
@@ -2830,7 +2861,7 @@ impl DungeonState {
             unique: 0,
             myth_id: 0,
         });
-        let label = kind.scroll_display_name(self.is_scroll_identified(kind));
+        let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
         self.set_message(&alloc::format!("You drop a {}.", label));
         self.record_debug(alloc::format!("Player dropped {}.", label));
         true
@@ -3089,7 +3120,7 @@ impl DungeonState {
             if !identified {
                 return Some(alloc::format!(
                     "{}: its magical writing is gibberish and its spell is unknown.",
-                    stack.name(false)
+                    self.scroll_stack_name(*stack)
                 ));
             }
             let effect = match stack.kind {
@@ -3101,7 +3132,12 @@ impl DungeonState {
                 }
                 _ => "it has no known effect",
             };
-            return Some(alloc::format!("{}: {}; {}.", stack.name(true), stack.kind.spell_name(), effect));
+            return Some(alloc::format!(
+                "{}: {}; {}.",
+                self.scroll_stack_name(*stack),
+                stack.kind.spell_name(),
+                effect
+            ));
         }
         if let Some(stack) = self
             .potion_stacks
@@ -3387,8 +3423,8 @@ impl DungeonState {
         };
         let kind = self.scroll_stacks[index].kind;
         let was_identified = self.is_scroll_identified(kind);
-        let old_name = kind.scroll_display_name(was_identified);
-        let new_name = kind.scroll_display_name(true);
+        let old_name = self.scroll_display_name(kind, was_identified);
+        let new_name = self.scroll_display_name(kind, true);
         self.scroll_stacks[index].count -= 1;
         if self.scroll_stacks[index].count == 0 {
             self.scroll_stacks.remove(index);
@@ -4215,7 +4251,7 @@ impl DungeonState {
                     let text = alloc::format!(
                         "{} - {}",
                         letter as char,
-                        stack.name(self.is_scroll_identified(stack.kind))
+                        self.scroll_stack_name(*stack)
                     );
                     ctx.goto(row, COL);
                     ctx.print(&text);
@@ -5440,7 +5476,7 @@ impl DungeonState {
                     } else {
                         ItemKind::ScrollDestroyArmor
                     };
-                    let label = kind.scroll_display_name(self.is_scroll_identified(kind));
+                    let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
                     self.items.push(Item {
                         x: mx,
                         y: my,
@@ -7365,6 +7401,16 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
     } else {
         None
     }
+}
+
+fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 2] {
+    let count = SCROLL_LABELS.len() as u32;
+    let first = rng.next_u32() % count;
+    let mut second = rng.next_u32() % (count - 1);
+    if second >= first {
+        second += 1;
+    }
+    [first as u8, second as u8]
 }
 
 fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
@@ -11623,16 +11669,21 @@ mod tests {
         assert_eq!(state.scroll_stacks.len(), 1);
         assert_eq!(state.scroll_stacks[0].kind, ItemKind::ScrollEnchantArmor);
         assert_eq!(state.scroll_stacks[0].count, 2);
+        let label = state.scroll_label(ItemKind::ScrollEnchantArmor);
+        assert!(
+            SCROLL_LABELS.contains(&label),
+            "label should come from the gibberish pool: {label}"
+        );
         assert_eq!(
-            state.scroll_stacks[0].name(false),
-            "2 scrolls labeled AB RACA DABRA"
+            state.scroll_stack_name(state.scroll_stacks[0]),
+            alloc::format!("2 scrolls labeled {label}")
         );
         assert_eq!(state.carried_weight(), 2);
         let scroll_letter = state.scroll_stacks[0].letter;
 
         // Unidentified scrolls show their gibberish label when examined.
         let unknown = state.examine_item(scroll_letter).unwrap();
-        assert!(unknown.contains("AB RACA DABRA"), "{unknown}");
+        assert!(unknown.contains(label), "{unknown}");
         assert!(unknown.contains("unknown"), "{unknown}");
 
         // Only worn armor pieces can be enchanted; weapons, jewelry, and lanterns are skipped.
@@ -11646,7 +11697,7 @@ mod tests {
         assert!(state.is_scroll_identified(ItemKind::ScrollEnchantArmor));
         assert_eq!(state.scroll_stacks[0].count, 1);
         assert_eq!(
-            state.scroll_stacks[0].name(true),
+            state.scroll_stack_name(state.scroll_stacks[0]),
             "scroll of enchant armor"
         );
         assert_eq!(
@@ -11835,6 +11886,31 @@ mod tests {
         assert!(
             enchant > destroy,
             "enchant armor should be more common than destroy armor ({enchant} vs {destroy})"
+        );
+    }
+
+    #[test]
+    fn unidentified_scroll_labels_are_randomized_per_game() {
+        let mut seen: Vec<[u8; 2]> = Vec::new();
+        for seed in 0..64u64 {
+            let state = DungeonState::new_with_seed(seed);
+            let labels = state.scroll_labels;
+            assert_ne!(labels[0], labels[1], "each spell needs a distinct alias");
+            assert!((labels[0] as usize) < SCROLL_LABELS.len());
+            assert!((labels[1] as usize) < SCROLL_LABELS.len());
+            assert_eq!(
+                state.scroll_label(ItemKind::ScrollEnchantArmor),
+                SCROLL_LABELS[labels[0] as usize]
+            );
+            assert_eq!(
+                state.scroll_label(ItemKind::ScrollDestroyArmor),
+                SCROLL_LABELS[labels[1] as usize]
+            );
+            seen.push(labels);
+        }
+        assert!(
+            seen.iter().any(|labels| *labels != seen[0]),
+            "scroll aliases should vary between games"
         );
     }
 
