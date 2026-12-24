@@ -1848,6 +1848,7 @@ pub struct DungeonState {
     pub(crate) message_line_offset: usize,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
+    pub(crate) look_cursor: Option<(usize, usize)>,
 }
 
 impl DungeonState {
@@ -1917,6 +1918,7 @@ impl DungeonState {
             message_line_offset: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
+            look_cursor: None,
         }
     }
 
@@ -2316,6 +2318,139 @@ impl DungeonState {
             msg.push_str(" A staircase leads down here.");
         }
         self.set_message(&msg);
+    }
+
+    fn start_look_mode(&mut self) {
+        self.look_cursor = Some((self.px, self.py));
+        let description = self.describe_look_at(self.px, self.py);
+        self.replace_message(&description);
+    }
+
+    fn handle_look_cursor(&mut self, key: GameKey) {
+        match key {
+            GameKey::Move { dx, dy } | GameKey::Run { dx, dy } => {
+                let Some((cx, cy)) = self.look_cursor else {
+                    return;
+                };
+                let nx = (cx as i32 + dx).clamp(0, W as i32 - 1) as usize;
+                let ny = (cy as i32 + dy).clamp(0, H as i32 - 1) as usize;
+                self.look_cursor = Some((nx, ny));
+                let description = self.describe_look_at(nx, ny);
+                self.replace_message(&description);
+            }
+            GameKey::Char(0x1b)
+            | GameKey::Char(b'/')
+            | GameKey::Char(b'\n')
+            | GameKey::Char(b'\r')
+            | GameKey::Char(b' ') => {
+                self.look_cursor = None;
+            }
+            GameKey::Quit => {
+                self.look_cursor = None;
+                self.confirm_quit = true;
+                self.replace_message("Really quit? [yn]");
+            }
+            _ => {}
+        }
+    }
+
+    fn monster_look_text(monster: &Monster) -> alloc::string::String {
+        let (name, description, kind) = if let Some(legend) = monster.legend() {
+            (legend.name, legend.description, legend.base)
+        } else if let Some(def) = named_def(monster.name_id) {
+            (def.name, def.description, def.kind)
+        } else {
+            let def = monster.kind.def();
+            (def.name, def.description, monster.kind)
+        };
+        alloc::format!(
+            "{}: {} (HP {}/{}, attack {}, AC {}).",
+            name,
+            description,
+            monster.hp.max(0),
+            monster.max_hp,
+            monster.attack,
+            kind.def().ac
+        )
+    }
+
+    fn items_look_text(&self, x: usize, y: usize) -> alloc::string::String {
+        let mut labels: Vec<alloc::string::String> = Vec::new();
+        for item in self.items.iter().filter(|item| item.x == x && item.y == y) {
+            labels.push(Self::pickup_item_label(item));
+        }
+        if labels.is_empty() {
+            return alloc::string::String::new();
+        }
+        let mut text = alloc::string::String::from(" On the ground: ");
+        let shown = labels.len().min(3);
+        for (index, label) in labels.iter().take(shown).enumerate() {
+            if index > 0 {
+                text.push_str(", ");
+            }
+            text.push_str(label);
+        }
+        if labels.len() > shown {
+            text.push_str(&alloc::format!(", and {} more", labels.len() - shown));
+        }
+        text.push('.');
+        text
+    }
+
+    fn terrain_look_text(tile: u8) -> &'static str {
+        match tile {
+            TILE_WALL => "A rough stone wall.",
+            TILE_ROCK => "Solid unworked rock.",
+            TILE_ROOM => "An open dungeon floor.",
+            TILE_CORRIDOR => "A narrow corridor.",
+            TILE_DOOR => "A closed door.",
+            TILE_DOOR_OPEN => "An open doorway.",
+            TILE_STAIRS => "A staircase leading down.",
+            TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
+            TILE_BONES => "Old bones scattered across the floor.",
+            TILE_GRAVE => "A cold stone gravestone.",
+            TILE_WEB => "Thick, sticky spider webs.",
+            TILE_CAMPFIRE => "A crackling campfire.",
+            _ => "Unremarkable ground.",
+        }
+    }
+
+    fn describe_look_at(&self, x: usize, y: usize) -> alloc::string::String {
+        let index = y * W + x;
+        let prefix = alloc::format!("({}, {}) ", x + 1, y + 1);
+        if !self.explored[index] {
+            return alloc::format!("{}Unexplored darkness.", prefix);
+        }
+        let visibility = self.compute_visibility();
+        let visible = visibility[index];
+        if x == self.px && y == self.py {
+            let mut text = alloc::format!("{}You are here.", prefix);
+            let terrain = Self::terrain_look_text(self.tile(x, y));
+            if self.tile(x, y) != TILE_ROOM {
+                text.push(' ');
+                text.push_str(terrain);
+            }
+            text.push_str(&self.items_look_text(x, y));
+            return text;
+        }
+        if visible {
+            if let Some(monster) = self
+                .monsters
+                .iter()
+                .find(|m| m.is_alive() && m.x == x && m.y == y)
+            {
+                let mut text = alloc::format!("{}{}", prefix, Self::monster_look_text(monster));
+                text.push_str(&self.items_look_text(x, y));
+                return text;
+            }
+        }
+        let mut text = alloc::format!("{}{}", prefix, Self::terrain_look_text(self.tile(x, y)));
+        if visible {
+            text.push_str(&self.items_look_text(x, y));
+        } else {
+            text.push_str(" (remembered, out of sight)");
+        }
+        text
     }
 
     fn carried_len(&self) -> usize {
@@ -3350,6 +3485,10 @@ impl DungeonState {
                 let explored = self.explored[index];
                 let visible = visibility[y * W + x];
 
+                if self.look_cursor == Some((x, y)) {
+                    self.draw_tile(ctx, b'X', 93);
+                    continue;
+                }
                 if !explored {
                     self.draw_tile(ctx, b' ', 37);
                     continue;
@@ -3414,7 +3553,7 @@ impl DungeonState {
             for text in [
                 "Move: hjkl/yubn/arrows/1-9",
                 "Run: Shift+arrows",
-                "Get: ,    Look: :",
+                "Get: ,    Look: : or /",
                 "Inventory: i",
                 "Equip: e then letter",
                 "Unequip: T then letter",
@@ -4990,6 +5129,9 @@ impl GameState for DungeonState {
                 self.pickup_edit = None;
                 self.command_buf.clear();
                 self.confirm_quit = false;
+                self.look_cursor = None;
+            } else if self.look_cursor.is_some() {
+                self.handle_look_cursor(key);
             } else if matches!(key, GameKey::Char(b'D'))
                 && self.command_buf.is_empty()
                 && self.pickup_edit.is_none()
@@ -5055,6 +5197,9 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b':') => {
                         self.describe_current_space();
+                    }
+                    GameKey::Char(b'/') => {
+                        self.start_look_mode();
                     }
                     GameKey::Char(b'i') => {
                         self.options.inventory_open = !self.options.inventory_open;
@@ -9849,6 +9994,82 @@ mod tests {
             );
             assert!(is_room_floor(tiles[monster.y * W + monster.x]));
         }
+    }
+
+    #[test]
+    fn look_cursor_mode_describes_map_targets_without_taking_turns() {
+        let mut state = DungeonState::new_with_seed(150);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.explored = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 10;
+        state.py = 10;
+        state.turn = 7;
+        state.items.push(Item {
+            x: 10,
+            y: 10,
+            kind: ItemKind::Gold,
+            amount: 12,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+        });
+        state.monsters.push(Monster {
+            x: 12,
+            y: 10,
+            hp: 8,
+            max_hp: 8,
+            attack: 3,
+            energy: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Goblin,
+        });
+        state.start_look_mode();
+        assert_eq!(state.look_cursor, Some((10, 10)));
+        assert_eq!(state.turn, 7);
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("You are here"), "{text}");
+        assert!(text.contains("12 gold"), "{text}");
+
+        state.handle_look_cursor(GameKey::Move { dx: 1, dy: 0 });
+        assert_eq!(state.look_cursor, Some((11, 10)));
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("open dungeon floor"), "{text}");
+        assert_eq!(state.turn, 7);
+
+        state.handle_look_cursor(GameKey::Move { dx: 1, dy: 0 });
+        assert_eq!(state.look_cursor, Some((12, 10)));
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("goblin"), "{text}");
+        assert!(text.contains("HP 8/8"), "{text}");
+        assert_eq!(state.turn, 7);
+
+        // Cursor overlay renders as a yellow X.
+        let visibility = vec![true; W * H];
+        let mut console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            state.render(&mut ctx, &visibility);
+        }
+        assert!(console.out.windows(1).any(|window| window == b"X"));
+
+        for _ in 0..3 {
+            state.handle_look_cursor(GameKey::Move { dx: 1, dy: 0 });
+        }
+        assert_eq!(state.look_cursor, Some((15, 10)));
+        state.explored[10 * W + 15] = false;
+        let text = state.describe_look_at(15, 10);
+        assert!(text.contains("Unexplored darkness"), "{text}");
+        state.explored[10 * W + 15] = true;
+        state.tiles[10 * W + 15] = TILE_STATUE;
+        let text = state.describe_look_at(15, 10);
+        assert!(text.contains("statue"), "{text}");
+
+        state.handle_look_cursor(GameKey::Char(0x1b));
+        assert_eq!(state.look_cursor, None);
+        assert_eq!(state.turn, 7);
     }
 
 }

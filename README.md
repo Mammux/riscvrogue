@@ -132,6 +132,10 @@ features implemented by the game:
   the item to take (Esc cancels).
 - `:`: describe what is on the current square without taking a turn (items,
   gold, and stairs down when present).
+- `/`: enter look mode, placing a yellow `X` cursor on the map. Move the
+  cursor with movement keys, arrows, or numpad to read a description of the
+  terrain, monster, or items under it; unexplored squares show as darkness.
+  `Esc`, `Enter`, `Space`, or `/` closes look mode. Looking never takes a turn.
 - `i`: toggle the inventory/equipment overlay on the right side. Gear and
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
