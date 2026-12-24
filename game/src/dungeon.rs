@@ -3725,7 +3725,11 @@ impl DungeonState {
             self.monster_ranged_attack(name, kind, attack);
             return;
         }
-        if dx.abs().max(dy.abs()) > 8 || !self.has_line_of_sight(mx, my, px, py) {
+        // Ranged attackers that lose line of sight still try to advance
+        // toward the player. Other monsters need sight before chasing.
+        if dx.abs().max(dy.abs()) > 8
+            || (range == 0 && !self.has_line_of_sight(mx, my, px, py))
+        {
             return;
         }
         let mut candidates = [(0i32, 0i32); 2];
@@ -7008,5 +7012,40 @@ mod tests {
 
     }
 
+
+    #[test]
+    fn ranged_attackers_advance_when_line_of_sight_is_broken() {
+        let mut state = DungeonState::new_with_seed(119);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.tiles[10 * W + 13] = TILE_WALL;
+        state.monsters.clear();
+        state.messages.clear();
+        state.debug_log.clear();
+        state.monsters.push(Monster {
+            x: 16,
+            y: 10,
+            hp: 6,
+            max_hp: 6,
+            attack: 2,
+            energy: 0,
+            name_id: 0,
+            kind: MonsterKind::GoblinArcher,
+        });
+        state.end_turn();
+        assert_eq!(state.monsters[0].x, 15);
+        assert_eq!(state.monsters[0].y, 10);
+        assert!(!state
+            .debug_log
+            .iter()
+            .any(|entry| core::str::from_utf8(entry).unwrap().contains("shot player")));
+
+        // It keeps closing in until the wall blocks its straight path.
+        for _ in 0..4 {
+            state.end_turn();
+        }
+        assert_eq!(state.monsters[0].x, 14);
+    }
 
 }

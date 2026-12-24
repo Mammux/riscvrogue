@@ -333,7 +333,8 @@ and orc archers can be found. Special abilities include:
 - **Goblinoids** (goblins, hobgoblins, orcs, bugbears, and their archers)
   spawn in warbands; the chance of a group and its size increase with depth.
 - **Goblin and orc archers** make ranged attacks with d6/d8 damage while the
-  player is in range and line of sight, instead of moving closer.
+  player is in range and line of sight. If line of sight is broken, they try
+  to move closer until they can shoot again.
 - **Wraiths** drain life, healing themselves by the damage they inflict.
 - **Snakes** add 2 poison damage to a successful bite and poison the player
   for 6 turns (1 damage per turn).
