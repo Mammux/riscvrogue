@@ -1711,6 +1711,10 @@ impl Monster {
             .map(|def| def.name)
             .unwrap_or(self.kind.def().name)
     }
+
+    pub(crate) fn has_proper_name(&self) -> bool {
+        self.name_id > 0 || self.legend_id > 0
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -3310,16 +3314,34 @@ impl DungeonState {
         }
     }
 
+    fn monster_reference(name: &str, proper: bool) -> alloc::string::String {
+        if proper {
+            alloc::string::String::from(name)
+        } else {
+            alloc::format!("the {}", name)
+        }
+    }
+
+    fn monster_subject(name: &str, proper: bool) -> alloc::string::String {
+        if proper {
+            alloc::string::String::from(name)
+        } else {
+            alloc::format!("The {}", name)
+        }
+    }
+
     fn attack_description(
         &self,
         weapon: Option<Gear>,
         offhand: bool,
         killed: bool,
         monster: &str,
+        monster_proper: bool,
     ) -> alloc::string::String {
+        let monster_ref = Self::monster_reference(monster, monster_proper);
         match weapon {
             Some(gear) if killed => {
-                let mut text = alloc::format!("You slay the {} with your ", monster);
+                let mut text = alloc::format!("You slay {} with your ", monster_ref);
                 if offhand {
                     text.push_str("offhand ");
                 }
@@ -3335,20 +3357,27 @@ impl DungeonState {
                 text.push_str(&gear.name());
                 text.push(' ');
                 text.push_str(gear.kind.attack_verb());
-                text.push_str(" the ");
-                text.push_str(monster);
+                text.push(' ');
+                text.push_str(&monster_ref);
                 text.push('.');
                 text
             }
-            None if killed => alloc::format!("You strike down the {}.", monster),
-            None => alloc::format!("You punch the {}.", monster),
+            None if killed => alloc::format!("You strike down {}.", monster_ref),
+            None => alloc::format!("You punch {}.", monster_ref),
         }
     }
 
-    fn attack_misses_description(&self, weapon: Option<Gear>, offhand: bool, monster: &str) -> alloc::string::String {
+    fn attack_misses_description(
+        &self,
+        weapon: Option<Gear>,
+        offhand: bool,
+        monster: &str,
+        monster_proper: bool,
+    ) -> alloc::string::String {
+        let monster_ref = Self::monster_reference(monster, monster_proper);
         match weapon {
             Some(gear) => {
-                let mut text = alloc::format!("You miss the {} with your ", monster);
+                let mut text = alloc::format!("You miss {} with your ", monster_ref);
                 if offhand {
                     text.push_str("offhand ");
                 }
@@ -3356,7 +3385,7 @@ impl DungeonState {
                 text.push('.');
                 text
             }
-            None => alloc::format!("You miss the {}.", monster),
+            None => alloc::format!("You miss {}.", monster_ref),
         }
     }
 
@@ -4687,6 +4716,7 @@ impl DungeonState {
         let kind = self.monsters[monster_index].kind;
         let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
         let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ac = kind.def().ac;
         let plan = self.attack_plan();
 
@@ -4716,7 +4746,8 @@ impl DungeonState {
                 total_roll >= monster_ac
             };
             if !hit {
-                let text = self.attack_misses_description(weapon, offhand, monster_name);
+                let text =
+                    self.attack_misses_description(weapon, offhand, monster_name, monster_proper);
                 self.set_message(&text);
                 let hp = self.monsters[monster_index].hp.max(0);
                 self.record_debug(alloc::format!(
@@ -4763,7 +4794,8 @@ impl DungeonState {
             self.monsters[monster_index].hp -= damage;
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
-            let mut text = self.attack_description(weapon, offhand, dead, monster_name);
+            let mut text =
+                self.attack_description(weapon, offhand, dead, monster_name, monster_proper);
             if critical {
                 text.push_str(" Critical hit!");
             }
@@ -4937,9 +4969,16 @@ impl DungeonState {
         if index >= self.monsters.len() || !self.monsters[index].is_alive() {
             return;
         }
-        let (mx, my, kind, attack, name) = {
+        let (mx, my, kind, attack, name, proper) = {
             let m = &self.monsters[index];
-            (m.x as i32, m.y as i32, m.kind, m.attack, m.name())
+            (
+                m.x as i32,
+                m.y as i32,
+                m.kind,
+                m.attack,
+                m.name(),
+                m.has_proper_name(),
+            )
         };
         let px = self.px as i32;
         let py = self.py as i32;
@@ -4962,8 +5001,7 @@ impl DungeonState {
                 let total_damage = attack + venom;
                 let (dealt, soak, halved) = self.mitigate_incoming(total_damage, attack_type);
                 self.apply_damage(dealt);
-                let mut msg = alloc::string::String::from("The ");
-                msg.push_str(name);
+                let mut msg = Self::monster_subject(name, proper);
                 msg.push(' ');
                 msg.push_str(kind.attack_verb());
                 msg.push_str(" you.");
@@ -5033,8 +5071,7 @@ impl DungeonState {
                     }
                 }
             } else {
-                let mut msg = alloc::string::String::from("The ");
-                msg.push_str(name);
+                let mut msg = Self::monster_subject(name, proper);
                 msg.push_str(" misses you.");
                 self.set_message(&msg);
                 self.record_debug(alloc::format!(
@@ -5056,7 +5093,7 @@ impl DungeonState {
             && dx.abs().max(dy.abs()) <= range
             && self.has_line_of_sight(mx, my, px, py)
         {
-            self.monster_ranged_attack(name, kind, attack);
+            self.monster_ranged_attack(name, proper, kind, attack);
             return;
         }
         // Ranged attackers that lose line of sight still try to advance
@@ -5100,7 +5137,13 @@ impl DungeonState {
         }
     }
 
-    fn monster_ranged_attack(&mut self, name: &str, kind: MonsterKind, attack: i32) {
+    fn monster_ranged_attack(
+        &mut self,
+        name: &str,
+        proper: bool,
+        kind: MonsterKind,
+        attack: i32,
+    ) {
         let attack_type = DamageType::Piercing;
         let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
         let total_roll = raw_roll + attack;
@@ -5117,8 +5160,7 @@ impl DungeonState {
             let raw_damage = dice.roll(&mut self.rng);
             let (dealt, soak, halved) = self.mitigate_incoming(raw_damage, attack_type);
             self.apply_damage(dealt);
-            let mut msg = alloc::string::String::from("The ");
-            msg.push_str(name);
+            let mut msg = Self::monster_subject(name, proper);
             msg.push_str(" shoots you.");
             if dealt == 0 && soak > 0 {
                 msg.push_str(" Your gear absorbs it.");
@@ -5141,8 +5183,7 @@ impl DungeonState {
                 self.max_hp()
             ));
         } else {
-            let mut msg = alloc::string::String::from("The ");
-            msg.push_str(name);
+            let mut msg = Self::monster_subject(name, proper);
             msg.push_str(" shoots at you and misses.");
             self.set_message(&msg);
             self.record_debug(alloc::format!(
@@ -8705,14 +8746,14 @@ mod tests {
     fn weapon_miss_messages_put_the_monster_before_the_weapon() {
         let state = DungeonState::new_with_seed(102);
         assert_eq!(
-            state.attack_misses_description(Some(Gear::new(ItemKind::SilveredSword)), false, "orc"),
+            state.attack_misses_description(Some(Gear::new(ItemKind::SilveredSword)), false, "orc", false),
             "You miss the orc with your silvered sword."
         );
         assert_eq!(
-            state.attack_misses_description(Some(Gear::new(ItemKind::RustyDagger)), true, "rat"),
+            state.attack_misses_description(Some(Gear::new(ItemKind::RustyDagger)), true, "rat", false),
             "You miss the rat with your offhand rusty dagger."
         );
-        assert_eq!(state.attack_misses_description(None, false, "rat"), "You miss the rat.");
+        assert_eq!(state.attack_misses_description(None, false, "rat", false), "You miss the rat.");
     }
 
     #[test]
@@ -10690,6 +10731,53 @@ mod tests {
         assert_eq!(state.light_radius(), 0);
         assert!(state.equip_carried(0));
         assert_eq!(state.light_radius(), 1);
+    }
+
+    #[test]
+    fn named_monsters_are_never_given_a_leading_the() {
+        let mut state = DungeonState::new_with_seed(201);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.px = 10;
+        state.py = 10;
+        state.dexterity = 0;
+        state.hit_points = 100;
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 200,
+            max_hp: 200,
+            attack: 3,
+            energy: 0,
+            name_id: 4,
+            legend_id: 0,
+            kind: MonsterKind::Zealot,
+        });
+        state.messages.clear();
+        state.rng = rng_with_first_d20(1);
+        state.attack_monster(0);
+        let miss = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(miss, "You miss Saint Pell the Unyielding.");
+        assert!(!miss.contains("the Saint"), "{miss}");
+
+        state.messages.clear();
+        state.rng = rng_with_first_d20(20);
+        state.end_turn();
+        let attack = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(attack, "Saint Pell the Unyielding smites you.");
+        assert!(!attack.contains("The Saint"), "{attack}");
+
+        let basic = Monster::new(MonsterKind::Goblin, 11, 10, 1);
+        assert!(!basic.has_proper_name());
+        assert!(state.monsters[0].has_proper_name());
+        assert_eq!(
+            DungeonState::monster_subject(basic.name(), false),
+            "The goblin"
+        );
     }
 
 }
