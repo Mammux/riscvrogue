@@ -170,10 +170,11 @@ features implemented by the game:
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
   effect, typed AC modifiers, soak values, and lore for unique and legendary
   items. `#monster` lists monsters
-  you have encountered (tracked in the save); choose a letter to see its
-  description, stats, damage type, abilities, immunities, and vulnerabilities.
-  Examining or looking up lore takes no turn. Ctrl-C also asks for
-  confirmation.
+  you have encountered (tracked in the save); choose a letter to read a prose
+  description of the creature and its special abilities, such as poison,
+  regeneration, ranged attacks, life drain, immunities, or weaknesses. Basic
+  stat blocks (HP, AC, attack, damage, and XP) are omitted. Examining or
+  looking up lore takes no turn. Ctrl-C also asks for confirmation.
 - The bottom status area shows an extra red line whenever the player is
   affected: `Status: Poisoned (N turns)` and/or `Status: Diseased`.
 

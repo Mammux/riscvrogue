@@ -1635,7 +1635,7 @@ pub(crate) struct NamedMonsterDef {
 }
 
 pub(crate) const NAMED_MONSTERS: [NamedMonsterDef; 4] = [
-    NamedMonsterDef { id: 1, name: "Mirefang", kind: MonsterKind::Bat, min_depth: 2, hp_bonus: 6, attack_bonus: 1, description: "Mirefang is a diseased dire bat whose bite spreads fever through the dark." },
+    NamedMonsterDef { id: 1, name: "Mirefang", kind: MonsterKind::Bat, min_depth: 2, hp_bonus: 6, attack_bonus: 1, description: "Mirefang is a diseased dire bat whose bite spreads fever." },
     NamedMonsterDef { id: 2, name: "Gorgor the Cleaver", kind: MonsterKind::Bugbear, min_depth: 3, hp_bonus: 10, attack_bonus: 1, description: "Gorgor the Cleaver is a scarred bugbear warlord who rallies goblinoid warbands." },
     NamedMonsterDef { id: 3, name: "Frostmaw", kind: MonsterKind::FrostTroll, min_depth: 6, hp_bonus: 12, attack_bonus: 2, description: "Frostmaw is an ancient frost troll whose icy wounds close as fast as they are cut." },
     NamedMonsterDef { id: 4, name: "Saint Pell the Unyielding", kind: MonsterKind::Zealot, min_depth: 6, hp_bonus: 10, attack_bonus: 2, description: "Saint Pell the Unyielding is a fallen zealot who smites intruders with blinding holy fury." },
@@ -2098,65 +2098,133 @@ impl DungeonState {
                 (def.base, def.description)
             }
         };
-        let def = kind.def();
         let name = Self::encountered_monster_name(entry);
-        let mut lines = vec![
-            alloc::format!("{}: {}", name, description),
-            alloc::format!(
-                "HP {}  attack {}  AC {}  speed {}.{}  XP {}  {} damage.",
-                def.hp,
-                def.attack,
-                def.ac,
-                kind.speed() / 10,
-                kind.speed() % 10,
-                def.xp,
-                kind.damage_type().label()
-            ),
-        ];
-        let mut abilities: Vec<&'static str> = Vec::new();
-        if kind.is_goblinoid() {
-            abilities.push("goblinoid warbands");
+        let mut prose = match entry {
+            EncounteredMonster::Legend(_) => {
+                alloc::format!("{} is {}", name, lowercase_first(description))
+            }
+            _ => alloc::string::String::from(description),
+        };
+        let lower = description.to_ascii_lowercase();
+        let mut sentences: Vec<alloc::string::String> = Vec::new();
+
+        let fast = kind.speed() >= 13;
+        let slow = kind.speed() <= 9;
+        let speed_described = lower.contains("quick")
+            || lower.contains("fast")
+            || lower.contains("slow")
+            || lower.contains("speed")
+            || lower.contains("swift");
+        let regen = kind.regeneration() > 0;
+        let regen_described = lower.contains("regenerat")
+            || lower.contains("knit")
+            || lower.contains("heal");
+        if !speed_described && (fast || slow) && !regen_described && regen {
+            if fast {
+                sentences.push(alloc::string::String::from(
+                    "It moves quickly, and regenerates damage.",
+                ));
+            } else {
+                sentences.push(alloc::string::String::from(
+                    "It moves slowly, and regenerates damage.",
+                ));
+            }
+        } else {
+            if !speed_described && fast {
+                sentences.push(alloc::string::String::from("It moves quickly."));
+            } else if !speed_described && slow {
+                sentences.push(alloc::string::String::from("It moves slowly."));
+            }
+            if !regen_described && regen {
+                if kind.regeneration_period() <= 2 {
+                    sentences.push(alloc::string::String::from(
+                        "It regenerates damage quickly.",
+                    ));
+                } else {
+                    sentences.push(alloc::string::String::from("It regenerates damage."));
+                }
+            }
         }
-        if kind.regeneration() > 0 {
-            abilities.push("regeneration");
+
+        if kind.is_goblinoid()
+            && !lower.contains("warband")
+            && !lower.contains("pack")
+            && !lower.contains("raid")
+        {
+            sentences.push(alloc::string::String::from(
+                "It fights in goblinoid warbands.",
+            ));
         }
-        if kind.ranged_range() > 0 {
-            abilities.push("ranged attack");
+        if kind.ranged_range() > 0
+            && !lower.contains("shoot")
+            && !lower.contains("arrow")
+            && !lower.contains("marksman")
+            && !lower.contains("ranged")
+            && !lower.contains("distance")
+        {
+            sentences.push(alloc::string::String::from(
+                "It attacks from a distance.",
+            ));
         }
-        if kind.venom_damage() > 0 {
-            abilities.push("venom");
+        if kind.venom_damage() > 0
+            && !lower.contains("poison")
+            && !lower.contains("venom")
+            && !lower.contains("toxic")
+        {
+            sentences.push(alloc::string::String::from(
+                "Its attacks carry venom.",
+            ));
         }
-        if kind.life_drain() {
-            abilities.push("life drain");
+        if kind.life_drain()
+            && !lower.contains("drain")
+            && !lower.contains("steals")
+            && !lower.contains("steal")
+        {
+            sentences.push(alloc::string::String::from(
+                "It drains life from its victims.",
+            ));
         }
-        if kind.damage_soak() > 0 {
-            abilities.push("bone soak");
+        if kind.damage_soak() > 0
+            && !lower.contains("bone")
+            && !lower.contains("blunt")
+        {
+            sentences.push(alloc::string::String::from(
+                "Its bones absorb the impact of blows.",
+            ));
         }
-        if !abilities.is_empty() {
-            lines.push(alloc::format!("Abilities: {}.", abilities.join(", ")));
-        }
-        let mut immune = alloc::string::String::new();
-        let mut vulnerable = alloc::string::String::new();
+
+        let mut immune: Vec<&str> = Vec::new();
+        let mut vulnerable: Vec<&str> = Vec::new();
         for damage_type in ALL_DAMAGE_TYPES {
             match kind.damage_multiplier(damage_type) {
-                0 => {
-                    if !immune.is_empty() { immune.push_str(", "); }
-                    immune.push_str(damage_type.label());
-                }
-                2 => {
-                    if !vulnerable.is_empty() { vulnerable.push_str(", "); }
-                    vulnerable.push_str(damage_type.label());
-                }
+                0 => immune.push(damage_type.label()),
+                2 => vulnerable.push(damage_type.label()),
                 _ => {}
             }
         }
-        if !immune.is_empty() {
-            lines.push(alloc::format!("Immune: {}.", immune));
+        if !immune.is_empty() && !vulnerable.is_empty() {
+            sentences.push(alloc::format!(
+                "It is immune to {} damage, but vulnerable to {} damage.",
+                join_prose_list(&immune),
+                join_prose_list(&vulnerable)
+            ));
+        } else if !immune.is_empty() {
+            sentences.push(alloc::format!(
+                "It is immune to {} damage.",
+                join_prose_list(&immune)
+            ));
+        } else if !vulnerable.is_empty() {
+            sentences.push(alloc::format!(
+                "It is vulnerable to {} damage.",
+                join_prose_list(&vulnerable)
+            ));
         }
-        if !vulnerable.is_empty() {
-            lines.push(alloc::format!("Vulnerable: {}.", vulnerable));
+
+        for sentence in sentences {
+            prose.push(' ');
+            prose.push_str(&sentence);
         }
-        lines
+        vec![prose]
     }
 
     fn pickup_item_label(item: &Item) -> alloc::string::String {
@@ -6543,6 +6611,40 @@ fn wrap_debug_text(text: &str, width: usize, out: &mut Vec<alloc::string::String
     }
 }
 
+fn lowercase_first(text: &str) -> alloc::string::String {
+    let mut out = alloc::string::String::from(text);
+    if let Some(first) = out.as_bytes().first().copied() {
+        if first.is_ascii_uppercase() {
+            unsafe {
+                out.as_bytes_mut()[0] = first.to_ascii_lowercase();
+            }
+        }
+    }
+    out
+}
+
+fn join_prose_list(items: &[&str]) -> alloc::string::String {
+    match items.len() {
+        0 => alloc::string::String::new(),
+        1 => alloc::string::String::from(items[0]),
+        2 => alloc::format!("{} and {}", items[0], items[1]),
+        _ => {
+            let mut out = alloc::string::String::new();
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    if index + 1 == items.len() {
+                        out.push_str(", and ");
+                    } else {
+                        out.push_str(", ");
+                    }
+                }
+                out.push_str(item);
+            }
+            out
+        }
+    }
+}
+
 fn capitalize(name: &str) -> alloc::string::String {
     let mut text = alloc::string::String::from(name);
     if let Some(first) = text.as_bytes().first().copied() {
@@ -9405,8 +9507,12 @@ mod tests {
         let info = state.monster_info(EncounteredMonster::Kind(MonsterKind::FireImp)).join(" ");
         assert!(info.contains("fire imp"), "{info}");
         assert!(info.contains("immune to flame"), "{info}");
-        assert!(info.contains("Immune: fire, unholy"), "{info}");
-        assert!(info.contains("Vulnerable: cold, holy"), "{info}");
+        assert!(info.contains("immune to fire and unholy damage"), "{info}");
+        assert!(info.contains("vulnerable to cold and holy damage"), "{info}");
+        assert!(!info.contains("HP "), "{info}");
+        assert!(!info.contains("AC "), "{info}");
+        assert!(!info.contains("XP "), "{info}");
+        assert!(!info.contains("Abilities:"), "{info}");
 
         for ch in b"#monster" {
             state.handle_command_key(GameKey::Char(*ch));
@@ -9536,7 +9642,10 @@ mod tests {
             .contains(&EncounteredMonster::Legend(id)));
         let info = state.monster_info(EncounteredMonster::Legend(id)).join(" ");
         assert!(info.contains(def.name), "{info}");
-        assert!(info.contains(def.description), "{info}");
+        assert!(
+            info.contains("legendary creature"),
+            "legend prose should include its description: {info}"
+        );
     }
 
     #[test]
@@ -10378,6 +10487,35 @@ mod tests {
         }
         assert!(saw_lit_room, "expected some generated lit rooms");
         assert!(saw_dark_room, "expected some generated dark rooms");
+    }
+
+    #[test]
+    fn monster_lore_describes_abilities_in_prose_without_stat_blocks() {
+        let state = DungeonState::new_with_seed(170);
+        let mirefang = state
+            .monster_info(EncounteredMonster::Named(1))
+            .join(" ");
+        assert_eq!(
+            mirefang,
+            "Mirefang is a diseased dire bat whose bite spreads fever. It moves quickly, and regenerates damage."
+        );
+        for forbidden in ["HP ", "AC ", "XP ", "attack ", "speed ", "Abilities:", "Immune:", "Vulnerable:"] {
+            assert!(!mirefang.contains(forbidden), "unexpected stat text in {mirefang}");
+        }
+
+        let skeleton = state
+            .monster_info(EncounteredMonster::Kind(MonsterKind::Skeleton))
+            .join(" ");
+        assert!(skeleton.contains("bones resist blades"), "{skeleton}");
+        assert!(skeleton.contains("immune to poison and necrotic damage"), "{skeleton}");
+        assert!(skeleton.contains("vulnerable to bludgeoning, holy, and radiant damage"), "{skeleton}");
+
+        let troll = state
+            .monster_info(EncounteredMonster::Kind(MonsterKind::Troll))
+            .join(" ");
+        assert!(!troll.contains("HP "), "{troll}");
+        assert!(!troll.contains("Abilities:"), "{troll}");
+        assert!(!troll.contains("regenerates damage."), "already described wounds knitting: {troll}");
     }
 
 }
