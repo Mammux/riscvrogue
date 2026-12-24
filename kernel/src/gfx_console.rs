@@ -43,8 +43,19 @@ const KEY_REPEAT: u32 = 2;
 const KEY_LEFTSHIFT: u16 = 42;
 const KEY_RIGHTSHIFT: u16 = 54;
 
-const DMA_POOL_SIZE: usize = 2 * 1024 * 1024;
+const DMA_POOL_SIZE: usize = 40 * 1024 * 1024;
 const DMA_BLOCKS: usize = DMA_POOL_SIZE / PAGE_SIZE;
+
+// The guest keeps the console in a fixed logical pixel canvas for each font
+// mode and scales that canvas uniformly into the physical display scanout.
+const MAX_LOGICAL_BYTES: usize =
+    (WIDTH_9X14 as usize) * (HEIGHT_9X14 as usize) * 4;
+
+#[repr(align(4096))]
+struct Align4096<T>(T);
+
+static mut LOGICAL_FB: Align4096<[u8; MAX_LOGICAL_BYTES]> =
+    Align4096([0; MAX_LOGICAL_BYTES]);
 
 #[repr(align(4096))]
 struct DmaPool([u8; DMA_POOL_SIZE]);
@@ -155,8 +166,11 @@ pub struct FramebufferConsole {
     input: Input,
     fb_ptr: NonNull<u8>,
     fb_len: usize,
+    display_width: u32,
+    display_height: u32,
     width: u32,
     height: u32,
+    logical_len: usize,
     ansi_state: AnsiState,
     cursor_x: usize,
     cursor_y: usize,
@@ -171,8 +185,6 @@ pub struct FramebufferConsole {
     shift_down: bool,
     dirty: bool,
     keymap: KeymapMode,
-    startup_resync_done: bool,
-    display_resync_pending: bool,
 }
 
 impl FramebufferConsole {
@@ -185,19 +197,47 @@ impl FramebufferConsole {
             .map_err(|_| GraphicsInitError::Driver)?;
 
         let (width, height) = Self::resolution_for(FontMode::Regular8x8);
-        let fb = gpu
-            .change_resolution(width, height)
-            .map_err(|_| GraphicsInitError::Driver)?;
+        let fallback = (WIDTH_8X8, HEIGHT_8X8);
+        let preferred = gpu
+            .edid_preferred_resolution()
+            .unwrap_or(fallback);
+        let mut display_width = preferred.0;
+        let mut display_height = preferred.1;
+        let max_display_pixels =
+            ((DMA_POOL_SIZE - 2 * 1024 * 1024) / 4) as u64;
+        if display_width < 320
+            || display_height < 200
+            || display_width > 8192
+            || display_height > 8192
+            || (display_width as u64) * (display_height as u64) > max_display_pixels
+        {
+            display_width = fallback.0;
+            display_height = fallback.1;
+        }
+        let (display_width, display_height, fb) = loop {
+            match gpu.change_resolution(display_width, display_height) {
+                Ok(fb) => break (display_width, display_height, fb),
+                Err(_) if (display_width, display_height) != fallback => {
+                    display_width = fallback.0;
+                    display_height = fallback.1;
+                }
+                Err(_) => return Err(GraphicsInitError::Driver),
+            }
+        };
         let fb_ptr = NonNull::new(fb.as_mut_ptr()).ok_or(GraphicsInitError::Driver)?;
         let fb_len = fb.len();
+        let logical_len = (width as usize) * (height as usize) * 4;
 
         let mut console = Self {
             gpu,
             input,
             fb_ptr,
             fb_len,
+            display_width,
+            display_height,
             width,
             height,
+            logical_len,
             ansi_state: AnsiState::Ground,
             cursor_x: 0,
             cursor_y: 0,
@@ -212,8 +252,6 @@ impl FramebufferConsole {
             shift_down: false,
             dirty: false,
             keymap: KeymapMode::No,
-            startup_resync_done: false,
-            display_resync_pending: false,
         };
 
         console.clear_screen();
@@ -223,17 +261,97 @@ impl FramebufferConsole {
     }
 
     fn flush(&mut self) {
+        self.present_logical_to_display();
         let _ = self.gpu.flush();
         self.dirty = false;
     }
 
-    fn framebuffer_mut(&mut self) -> &mut [u8] {
-        unsafe { core::slice::from_raw_parts_mut(self.fb_ptr.as_ptr(), self.fb_len) }
+    fn logical_framebuffer_mut(&mut self) -> &mut [u8] {
+        unsafe {
+            let ptr = core::ptr::addr_of_mut!(LOGICAL_FB) as *mut u8;
+            core::slice::from_raw_parts_mut(ptr, self.logical_len)
+        }
+    }
+
+    fn present_logical_to_display(&mut self) {
+        let lw = self.width as usize;
+        let lh = self.height as usize;
+        let dw = self.display_width as usize;
+        let dh = self.display_height as usize;
+        if lw == 0 || lh == 0 || dw == 0 || dh == 0 || self.logical_len == 0 {
+            return;
+        }
+        let logical_ptr = core::ptr::addr_of!(LOGICAL_FB) as *const u32;
+        let display_ptr = self.fb_ptr.as_ptr() as *mut u32;
+        let logical_len = self.logical_len / 4;
+        let display_len = self.fb_len / 4;
+        let bg = self.background;
+        let bg_pixel = u32::from_ne_bytes([bg.b(), bg.g(), bg.r(), 0xff]);
+        let logical = unsafe { core::slice::from_raw_parts(logical_ptr, logical_len) };
+        let display = unsafe { core::slice::from_raw_parts_mut(display_ptr, display_len) };
+
+        // Letterbox/pillarbox any unused area with the current background.
+        display.fill(bg_pixel);
+
+        // Uniform scaling preserves the logical canvas aspect ratio inside
+        // the emulated screen resolution (which in turn matches the host
+        // physical display), so the host never has to stretch the guest.
+        let scale_fp = core::cmp::min(
+            ((dw as u64) << 16) / (lw as u64),
+            ((dh as u64) << 16) / (lh as u64),
+        )
+        .max(1);
+        let active_w = (((lw as u64) * scale_fp) >> 16) as usize;
+        let active_h = (((lh as u64) * scale_fp) >> 16) as usize;
+        if active_w == 0 || active_h == 0 {
+            return;
+        }
+        let offset_x = (dw - active_w) / 2;
+        let offset_y = (dh - active_h) / 2;
+
+        let mut src_y = 0usize;
+        let mut y_acc = 0u64;
+        let mut last_src_y = usize::MAX;
+        for dy in 0..active_h {
+            let dst_row_start = (offset_y + dy) * dw;
+            let dst_row = dst_row_start + offset_x;
+            if src_y == last_src_y && dy > 0 {
+                // Consecutive destination rows often come from the same
+                // source row when upscaling; copy the finished row instead
+                // of resampling it.
+                let previous_row_start = (offset_y + dy - 1) * dw;
+                display.copy_within(previous_row_start..previous_row_start + dw, dst_row_start);
+            } else {
+                let src_row = src_y * lw;
+                let mut src_x = 0usize;
+                let mut x_acc = 0u64;
+                for dx in 0..active_w {
+                    display[dst_row + dx] = logical[src_row + src_x];
+                    x_acc += lw as u64;
+                    while x_acc >= active_w as u64 {
+                        x_acc -= active_w as u64;
+                        src_x += 1;
+                    }
+                    if src_x >= lw {
+                        src_x = lw - 1;
+                    }
+                }
+                last_src_y = src_y;
+            }
+            y_acc += lh as u64;
+            while y_acc >= active_h as u64 {
+                y_acc -= active_h as u64;
+                src_y += 1;
+            }
+            if src_y >= lh {
+                src_y = lh - 1;
+            }
+        }
     }
 
     fn clear_screen(&mut self) {
         let bg = self.background;
-        let fb = self.framebuffer_mut();
+        let fb = self.logical_framebuffer_mut();
         for pixel in fb.chunks_exact_mut(4) {
             pixel[0] = bg.b();
             pixel[1] = bg.g();
@@ -251,7 +369,7 @@ impl FramebufferConsole {
         let row_bytes = stride * (cell_h as usize);
         let visible_bytes = stride * (self.height as usize);
         let bg = self.background;
-        let fb = self.framebuffer_mut();
+        let fb = self.logical_framebuffer_mut();
 
         fb.copy_within(row_bytes..visible_bytes, 0);
 
@@ -292,7 +410,7 @@ impl FramebufferConsole {
         let mut surface = FramebufferSurface {
             width: self.width,
             height: self.height,
-            fb: self.framebuffer_mut(),
+            fb: self.logical_framebuffer_mut(),
         };
 
         let mut text = [0u8; 4];
@@ -312,16 +430,6 @@ impl FramebufferConsole {
             self.shift_down = event.value != KEY_RELEASE;
             return;
         }
-        // Cmd-Tab leaves Cocoa fullscreen in a stretched-redraw state. QEMU's
-        // Cocoa backend forwards the left Command key as Meta, so use its
-        // release as a cue to reapply the display mode on the next frame.
-        if event.code == 125 || event.code == 126 {
-            if event.value == KEY_RELEASE {
-                self.display_resync_pending = true;
-            }
-            return;
-        }
-
         if event.value != KEY_PRESS && event.value != KEY_REPEAT {
             return;
         }
@@ -396,60 +504,14 @@ impl FramebufferConsole {
         }
     }
 
-    /// QEMU's Cocoa backend may process the initial full-screen transition
-    /// after the guest's first scanout, leaving the first frame stretched
-    /// until a later display-mode change. Once the transition has had time
-    /// to settle, briefly switch modes and restore the current one so the
-    /// host re-applies aspect-preserving scaling. The caller redraws the
-    /// frame immediately afterward.
-    fn maybe_startup_resync(&mut self) {
-        let startup_due = !self.startup_resync_done && crate::timer::now_ms() >= 1200;
-        if startup_due {
-            self.startup_resync_done = true;
-        }
-        if !startup_due && !self.display_resync_pending {
-            return;
-        }
-        self.display_resync_pending = false;
-        let target_width = self.width;
-        let target_height = self.height;
-        if self.gpu.change_resolution(320, 200).is_err() {
-            return;
-        }
-        let Ok(fb) = self.gpu.change_resolution(target_width, target_height) else {
-            return;
-        };
-        let Some(ptr) = NonNull::new(fb.as_mut_ptr()) else {
-            return;
-        };
-        self.fb_ptr = ptr;
-        self.fb_len = fb.len();
-        self.width = target_width;
-        self.height = target_height;
-        self.cursor_x = 0;
-        self.cursor_y = 0;
-        self.ansi_state = AnsiState::Ground;
-        self.dirty = true;
-    }
-
     fn set_font_mode(&mut self, mode: FontMode) {
         if self.font_mode == mode {
             return;
         }
         let (width, height) = Self::resolution_for(mode);
-        if width != self.width || height != self.height {
-            let new_fb = match self.gpu.change_resolution(width, height) {
-                Ok(fb) => (fb.as_mut_ptr(), fb.len()),
-                Err(_) => return,
-            };
-            let Some(ptr) = NonNull::new(new_fb.0) else {
-                return;
-            };
-            self.fb_ptr = ptr;
-            self.fb_len = new_fb.1;
-            self.width = width;
-            self.height = height;
-        }
+        self.width = width;
+        self.height = height;
+        self.logical_len = (width as usize) * (height as usize) * 4;
         self.font_mode = mode;
         self.cursor_x = 0;
         self.cursor_y = 0;
@@ -508,7 +570,6 @@ impl FramebufferConsole {
 
 impl game::io::Console for FramebufferConsole {
     fn write_byte(&mut self, byte: u8) {
-        self.maybe_startup_resync();
         self.feed_ansi(byte);
     }
 

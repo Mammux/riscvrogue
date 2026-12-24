@@ -20,9 +20,11 @@ the device tree and isolates board-specific addresses behind drivers.
   PLIC/UART addresses, and UART interrupt routing.
 - **Console and input:** NS16550 UART output plus interrupt-driven receive via
   the PLIC. VirtIO GPU framebuffer and VirtIO keyboard remain available; the
-  UART is the fallback console. Selecting the 9x14 font switches the VirtIO
-  framebuffer to 720x560 so the full 80x40 layout still fits. Input bytes and key events feed the same
-  console interface.
+  UART is the fallback console. The kernel renders a fixed logical canvas
+  (640x400 for 8x8 fonts, 720x560 for the 80x40 9x14 layout) and uniformly
+  scales it inside the guest into a scanout sized to the host physical
+  display, preserving aspect ratio with letterboxing. Input bytes and key
+  events feed the same console interface.
 - **Memory:** physical frame allocation from discovered RAM, a higher-half
   kernel (`0xffffffff80200000`, loaded at `0x80200000`), Sv39 page tables with
   W^X kernel mappings, non-executable data/heap, and guard pages around the
@@ -94,11 +96,14 @@ cargo build -p kernel
 cargo run -p kernel
 ```
 
-The default QEMU runner opens the graphical window full-screen with aspect
-preserving zoom-to-fit, VirtIO GPU, and VirtIO keyboard. The kernel detects
-the Command-key release from macOS Cmd-Tab and reapplies the display mode so
-the fullscreen view does not remain stretched after switching Spaces. Without
-those devices the kernel falls back to the UART console on the serial port.
+The default QEMU runner opens a normal graphical window with VirtIO GPU and
+VirtIO keyboard. It detects the host physical display resolution (macOS
+`system_profiler`, overridable with `RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
+passes it to the VirtIO GPU as its preferred EDID mode. The guest queries that
+mode, uses it as the emulated screen resolution, and scales its logical text
+canvas internally with aspect-preserving letterboxing instead of relying on
+QEMU full-screen stretching. Without those devices the kernel falls back to
+the UART console on the serial port.
 
 ### Persistent saves
 

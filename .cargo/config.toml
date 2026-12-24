@@ -17,9 +17,11 @@ rustflags = [
     "-C", "force-frame-pointers=yes",
 ]
 #
-# The runner script creates a persistent disk image on first use, starts the
-# Cocoa display full-screen with zoom-to-fit, and attaches VirtIO GPU,
-# keyboard, and block devices. Serial output + monitor stay on stdio.
+# The runner script creates a persistent disk image on first use, launches
+# QEMU in a normal Cocoa window with the physical display resolution exposed
+# through VirtIO GPU EDID, and attaches VirtIO GPU, keyboard, and block
+# devices. The kernel scales its logical console canvas inside the guest.
+# Serial output + monitor stay on stdio.
 #
 runner = ["scripts/run-qemu.sh"]
 
