@@ -230,6 +230,19 @@ impl MonsterKind {
         self.regeneration() > 0
     }
 
+    pub(crate) fn is_undead(self) -> bool {
+        matches!(
+            self,
+            MonsterKind::Skeleton
+                | MonsterKind::Wraith
+                | MonsterKind::Lich
+                | MonsterKind::Jiangshi
+                | MonsterKind::Dullahan
+                | MonsterKind::Banshee
+                | MonsterKind::Draugr
+        )
+    }
+
     pub(crate) fn damage_type(self) -> DamageType {
         match self {
             MonsterKind::Rat | MonsterKind::Bat | MonsterKind::Snake | MonsterKind::Wolf | MonsterKind::GiantSpider | MonsterKind::Minotaur => DamageType::Piercing,
@@ -1954,13 +1967,14 @@ pub(crate) struct DamageParts {
     pub(crate) ability: i32,
     pub(crate) ability_name: &'static str,
     pub(crate) paladin: i32,
+    pub(crate) bless: i32,
     pub(crate) level: i32,
     pub(crate) penalized: bool,
 }
 
 impl DamageParts {
     pub(crate) fn modifier_total(&self) -> i32 {
-        self.magic + self.ability + self.paladin + self.level
+        self.magic + self.ability + self.paladin + self.bless + self.level
     }
 
     fn apply_penalty(&self, raw: i32) -> i32 {
@@ -2072,6 +2086,7 @@ pub struct Monster {
     pub(crate) energy: u16,
     pub(crate) name_id: u8,
     pub(crate) legend_id: u16,
+    pub(crate) sleep_turns: u8,
     pub(crate) kind: MonsterKind,
 }
 
@@ -2089,6 +2104,7 @@ impl Monster {
             energy: 0,
             name_id: 0,
             legend_id: 0,
+            sleep_turns: 0,
             kind,
         }
     }
@@ -2189,6 +2205,22 @@ const HEAL_SPELL_COST: i32 = 4;
 const CURE_DISEASE_COST: i32 = 3;
 const CURE_POISON_COST: i32 = 3;
 const SMITE_SPELL_COST: i32 = 4;
+const FIREBOLT_COST: i32 = 2;
+const SHIELD_COST: i32 = 4;
+const SLEEP_COST: i32 = 5;
+const BLINK_COST: i32 = 5;
+const DRAIN_LIFE_COST: i32 = 6;
+const SACRED_FLAME_COST: i32 = 3;
+const LIGHT_SPELL_COST: i32 = 2;
+const TURN_UNDEAD_COST: i32 = 5;
+const BLESS_COST: i32 = 5;
+const DIVINE_WARD_COST: i32 = 4;
+const SHIELD_DURATION: u8 = 4;
+const BLESS_DURATION: u8 = 5;
+const DIVINE_WARD_DURATION: u8 = 5;
+const LIGHT_SPELL_DURATION: u8 = 30;
+const BLINK_DISTANCE: i32 = 6;
+const TURN_UNDEAD_RADIUS: i32 = 3;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
@@ -2331,6 +2363,11 @@ pub(crate) enum ItemPrompt {
     CastSpell,
     MagicMissileTarget,
     SmiteTarget,
+    FireboltTarget,
+    SleepTarget,
+    BlinkTarget,
+    DrainLifeTarget,
+    SacredFlameTarget,
     Eat,
     Examine,
     Pickup,
@@ -2377,6 +2414,10 @@ pub struct DungeonState {
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
+    pub(crate) shield_turns: u8,
+    pub(crate) divine_ward_turns: u8,
+    pub(crate) bless_turns: u8,
+    pub(crate) light_spell_turns: u8,
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
@@ -2461,6 +2502,10 @@ impl DungeonState {
             satiety: MAX_SATIETY,
             poisoned_turns: 0,
             diseased: false,
+            shield_turns: 0,
+            divine_ward_turns: 0,
+            bless_turns: 0,
+            light_spell_turns: 0,
             equipment,
             money: 0,
             item_prompt: None,
@@ -3554,66 +3599,99 @@ impl DungeonState {
                     self.item_prompt = Some(ItemPrompt::IdentifyTarget);
                 }
             }
-            ItemPrompt::CastSpell => match letter {
-                b'm' => {
-                    if self.class != CharacterClass::Wizard {
-                        self.set_message("You do not know that spell.");
-                    } else if self.mana < MAGIC_MISSILE_COST {
-                        self.set_message("Not enough mana.");
-                    } else {
+            ItemPrompt::CastSpell => {
+                let Some(required_level) = self.required_spell_level(letter) else {
+                    self.set_message("You do not know that spell.");
+                    return;
+                };
+                if self.level < required_level {
+                    let spell = self.spell_name_for_key(letter);
+                    self.set_message(&alloc::format!(
+                        "You have not learned {} yet (level {}).",
+                        spell, required_level
+                    ));
+                    return;
+                }
+                let cost = self.spell_cost(letter).unwrap_or(0);
+                if self.mana < cost {
+                    self.set_message("Not enough mana.");
+                    return;
+                }
+                match (self.class, letter) {
+                    (CharacterClass::Wizard, b'm') => {
                         self.item_prompt = Some(ItemPrompt::MagicMissileTarget);
                         self.replace_message("Magic Missile at which direction? [move key, Esc cancels]");
                     }
-                }
-                b'i' => {
-                    if self.class != CharacterClass::Wizard {
-                        self.set_message("You do not know that spell.");
-                    } else {
+                    (CharacterClass::Wizard, b'i') => {
                         let _ = self.cast_identify_spell();
                     }
-                }
-                b'h' => {
-                    if matches!(self.class, CharacterClass::Paladin | CharacterClass::Cleric) {
+                    (CharacterClass::Wizard, b'f') => {
+                        self.item_prompt = Some(ItemPrompt::FireboltTarget);
+                        self.replace_message("Firebolt at which direction? [move key, Esc cancels]");
+                    }
+                    (CharacterClass::Wizard, b's') => {
+                        if self.cast_shield_spell() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Wizard, b'z') => {
+                        self.item_prompt = Some(ItemPrompt::SleepTarget);
+                        self.replace_message("Sleep at which direction? [move key, Esc cancels]");
+                    }
+                    (CharacterClass::Wizard, b'b') => {
+                        self.item_prompt = Some(ItemPrompt::BlinkTarget);
+                        self.replace_message("Blink in which direction? [move key, Esc cancels]");
+                    }
+                    (CharacterClass::Wizard, b'd') => {
+                        self.item_prompt = Some(ItemPrompt::DrainLifeTarget);
+                        self.replace_message("Drain Life at which direction? [move key, Esc cancels]");
+                    }
+                    (CharacterClass::Paladin | CharacterClass::Cleric, b'h') => {
                         if self.cast_heal_spell() {
                             self.end_turn();
                         }
-                    } else {
-                        self.set_message("You do not know that spell.");
                     }
-                }
-                b'd' => {
-                    if self.class != CharacterClass::Cleric {
-                        self.set_message("You do not know that spell.");
-                    } else if self.cast_cure_disease_spell() {
-                        self.end_turn();
+                    (CharacterClass::Cleric, b'd') => {
+                        if self.cast_cure_disease_spell() {
+                            self.end_turn();
+                        }
                     }
-                }
-                b'p' => {
-                    if self.class != CharacterClass::Cleric {
-                        self.set_message("You do not know that spell.");
-                    } else if self.cast_cure_poison_spell() {
-                        self.end_turn();
+                    (CharacterClass::Cleric, b'p') => {
+                        if self.cast_cure_poison_spell() {
+                            self.end_turn();
+                        }
                     }
-                }
-                b's' => match self.class {
-                    CharacterClass::Cleric | CharacterClass::Paladin => {
-                        if !self.has_smite() {
-                            let required = self.smite_level_requirement().unwrap_or(0);
-                            self.set_message(&alloc::format!(
-                                "You have not learned Smite yet (level {}).",
-                                required
-                            ));
-                        } else if self.mana < SMITE_SPELL_COST {
-                            self.set_message("Not enough mana.");
-                        } else {
-                            self.item_prompt = Some(ItemPrompt::SmiteTarget);
-                            self.replace_message("Smite which direction? [move key, Esc cancels]");
+                    (CharacterClass::Cleric, b'f') => {
+                        self.item_prompt = Some(ItemPrompt::SacredFlameTarget);
+                        self.replace_message("Sacred Flame at which direction? [move key, Esc cancels]");
+                    }
+                    (CharacterClass::Cleric, b'l') => {
+                        if self.cast_light_spell() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Cleric | CharacterClass::Paladin, b's') => {
+                        self.item_prompt = Some(ItemPrompt::SmiteTarget);
+                        self.replace_message("Smite which direction? [move key, Esc cancels]");
+                    }
+                    (CharacterClass::Cleric, b't') => {
+                        if self.cast_turn_undead() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Cleric | CharacterClass::Paladin, b'b') => {
+                        if self.cast_bless_spell() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Paladin, b'w') => {
+                        if self.cast_divine_ward() {
+                            self.end_turn();
                         }
                     }
                     _ => self.set_message("You do not know that spell."),
-                },
-                _ => self.replace_message("Cancelled."),
-            },
+                }
+            }
             ItemPrompt::MagicMissileTarget => {
                 let Some((dx, dy)) = Self::command_direction(letter) else {
                     self.replace_message("Cancelled.");
@@ -3629,6 +3707,51 @@ impl DungeonState {
                     return;
                 };
                 if self.cast_smite(dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::FireboltTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_firebolt(dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::SleepTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_sleep(dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::BlinkTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_blink(dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::DrainLifeTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_drain_life(dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::SacredFlameTarget => {
+                let Some((dx, dy)) = Self::command_direction(letter) else {
+                    self.replace_message("Cancelled.");
+                    return;
+                };
+                if self.cast_sacred_flame(dx, dy) {
                     self.end_turn();
                 }
             }
@@ -4255,6 +4378,9 @@ impl DungeonState {
         let damage = roll + level;
         self.mana -= MAGIC_MISSILE_COST;
         self.monsters[monster_index].hp -= damage;
+        if damage > 0 {
+            self.monsters[monster_index].sleep_turns = 0;
+        }
         let dead = self.monsters[monster_index].hp <= 0;
         let text = if dead {
             alloc::format!("Your magic missile slays {}.", monster_ref)
@@ -4423,6 +4549,9 @@ impl DungeonState {
         let damage = if multiplier == 0 { 0 } else { raw * multiplier };
         self.mana -= SMITE_SPELL_COST;
         self.monsters[monster_index].hp -= damage;
+        if damage > 0 {
+            self.monsters[monster_index].sleep_turns = 0;
+        }
         let dead = self.monsters[monster_index].hp <= 0;
         let text = if multiplier == 0 {
             alloc::format!(
@@ -4466,6 +4595,617 @@ impl DungeonState {
             let mx = self.monsters[monster_index].x;
             let my = self.monsters[monster_index].y;
             self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn spell_name_for_key(&self, letter: u8) -> &'static str {
+        match (self.class, letter) {
+            (CharacterClass::Wizard, b'm') => "Magic Missile",
+            (CharacterClass::Wizard, b'i') => "Identify",
+            (CharacterClass::Wizard, b'f') => "Firebolt",
+            (CharacterClass::Wizard, b's') => "Shield",
+            (CharacterClass::Wizard, b'z') => "Sleep",
+            (CharacterClass::Wizard, b'b') => "Blink",
+            (CharacterClass::Wizard, b'd') => "Drain Life",
+            (CharacterClass::Cleric, b'h') => "Heal",
+            (CharacterClass::Cleric, b'd') => "Cure Disease",
+            (CharacterClass::Cleric, b'p') => "Cure Poison",
+            (CharacterClass::Cleric, b'f') => "Sacred Flame",
+            (CharacterClass::Cleric, b'l') => "Light",
+            (CharacterClass::Cleric, b's') => "Smite",
+            (CharacterClass::Cleric, b't') => "Turn Undead",
+            (CharacterClass::Cleric, b'b') => "Bless",
+            (CharacterClass::Paladin, b'h') => "Heal",
+            (CharacterClass::Paladin, b'w') => "Divine Ward",
+            (CharacterClass::Paladin, b'b') => "Bless",
+            (CharacterClass::Paladin, b's') => "Smite",
+            _ => "that spell",
+        }
+    }
+
+    fn required_spell_level(&self, letter: u8) -> Option<u32> {
+        match (self.class, letter) {
+            (CharacterClass::Wizard, b'm' | b'i' | b'f') => Some(1),
+            (CharacterClass::Wizard, b's') => Some(2),
+            (CharacterClass::Wizard, b'z') => Some(3),
+            (CharacterClass::Wizard, b'b') => Some(4),
+            (CharacterClass::Wizard, b'd') => Some(5),
+            (CharacterClass::Cleric, b'h' | b'd' | b'p' | b'f') => Some(1),
+            (CharacterClass::Cleric, b'l') => Some(2),
+            (CharacterClass::Cleric, b's' | b't') => Some(3),
+            (CharacterClass::Cleric, b'b') => Some(4),
+            (CharacterClass::Paladin, b'h') => Some(1),
+            (CharacterClass::Paladin, b'w') => Some(2),
+            (CharacterClass::Paladin, b'b') => Some(3),
+            (CharacterClass::Paladin, b's') => Some(5),
+            _ => None,
+        }
+    }
+
+    fn spell_cost(&self, letter: u8) -> Option<i32> {
+        match (self.class, letter) {
+            (CharacterClass::Wizard, b'm') => Some(MAGIC_MISSILE_COST),
+            (CharacterClass::Wizard, b'i') => Some(IDENTIFY_SPELL_COST),
+            (CharacterClass::Wizard, b'f') => Some(FIREBOLT_COST),
+            (CharacterClass::Wizard, b's') => Some(SHIELD_COST),
+            (CharacterClass::Wizard, b'z') => Some(SLEEP_COST),
+            (CharacterClass::Wizard, b'b') => Some(BLINK_COST),
+            (CharacterClass::Wizard, b'd') => Some(DRAIN_LIFE_COST),
+            (CharacterClass::Cleric, b'h') => Some(HEAL_SPELL_COST),
+            (CharacterClass::Cleric, b'd') => Some(CURE_DISEASE_COST),
+            (CharacterClass::Cleric, b'p') => Some(CURE_POISON_COST),
+            (CharacterClass::Cleric, b'f') => Some(SACRED_FLAME_COST),
+            (CharacterClass::Cleric, b'l') => Some(LIGHT_SPELL_COST),
+            (CharacterClass::Cleric, b's') => Some(SMITE_SPELL_COST),
+            (CharacterClass::Cleric, b't') => Some(TURN_UNDEAD_COST),
+            (CharacterClass::Cleric, b'b') => Some(BLESS_COST),
+            (CharacterClass::Paladin, b'h') => Some(HEAL_SPELL_COST),
+            (CharacterClass::Paladin, b'w') => Some(DIVINE_WARD_COST),
+            (CharacterClass::Paladin, b'b') => Some(BLESS_COST),
+            (CharacterClass::Paladin, b's') => Some(SMITE_SPELL_COST),
+            _ => None,
+        }
+    }
+
+    fn cast_prompt_text(&self) -> alloc::string::String {
+        let letters: &[u8] = match self.class {
+            CharacterClass::Wizard => &[b'm', b'i', b'f', b's', b'z', b'b', b'd'],
+            CharacterClass::Cleric => &[b'h', b'd', b'p', b'f', b'l', b's', b't', b'b'],
+            CharacterClass::Paladin => &[b'h', b'w', b'b', b's'],
+            _ => &[],
+        };
+        let mut entries: Vec<alloc::string::String> = Vec::new();
+        for &letter in letters {
+            if let Some(required) = self.required_spell_level(letter) {
+                if self.level >= required {
+                    entries.push(alloc::format!(
+                        "{} {} {}",
+                        letter as char,
+                        self.spell_name_for_key(letter),
+                        self.spell_cost(letter).unwrap_or(0)
+                    ));
+                }
+            }
+        }
+        let mut text = alloc::string::String::from("Cast which spell? [");
+        text.push_str(&entries.join(", "));
+        text.push_str(", Esc cancels]");
+        text
+    }
+
+    fn visible_monster_in_direction(&self, dx: i32, dy: i32, visibility: &[bool]) -> Option<usize> {
+        let max_steps = W.max(H) as i32;
+        for step in 1..=max_steps {
+            let tx = self.px as i32 + dx * step;
+            let ty = self.py as i32 + dy * step;
+            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+                break;
+            }
+            let ux = tx as usize;
+            let uy = ty as usize;
+            if is_opaque(self.tiles[uy * W + ux]) {
+                break;
+            }
+            if let Some(index) = self.find_monster_at(ux, uy) {
+                return if visibility[uy * W + ux] {
+                    Some(index)
+                } else {
+                    None
+                };
+            }
+        }
+        None
+    }
+
+    fn apply_typed_spell_damage(
+        &mut self,
+        monster_index: usize,
+        damage_type: DamageType,
+        raw: i32,
+    ) -> (i32, i32, bool) {
+        let multiplier = self.monsters[monster_index].kind.damage_multiplier(damage_type);
+        let damage = if multiplier == 0 { 0 } else { raw * multiplier };
+        if damage > 0 {
+            self.monsters[monster_index].hp -= damage;
+            self.monsters[monster_index].sleep_turns = 0;
+        }
+        let dead = self.monsters[monster_index].hp <= 0;
+        (damage, multiplier, dead)
+    }
+
+    fn typed_spell_message(
+        spell: &str,
+        monster_ref: &str,
+        damage_type: DamageType,
+        damage: i32,
+        multiplier: i32,
+        dead: bool,
+    ) -> alloc::string::String {
+        let label = damage_type.label();
+        if multiplier == 0 {
+            alloc::format!(
+                "Your {} strikes {} but it is immune to {} damage!",
+                spell, monster_ref, label
+            )
+        } else if dead {
+            alloc::format!(
+                "Your {} slays {} with {} {} damage.",
+                spell, monster_ref, damage, label
+            )
+        } else {
+            let mut text = alloc::format!(
+                "Your {} hits {} for {} {} damage.",
+                spell, monster_ref, damage, label
+            );
+            if multiplier == 2 {
+                text.push_str(&alloc::format!(
+                    " It is vulnerable to {} damage!",
+                    label
+                ));
+            }
+            text
+        }
+    }
+
+    fn cast_firebolt(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < FIREBOLT_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let Some(monster_index) = self.visible_monster_in_direction(dx, dy, &visibility) else {
+            self.set_message("Firebolt finds no visible target in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let roll = Dice::new(1, 6).roll(&mut self.rng);
+        let raw = roll + level / 2;
+        let (damage, multiplier, dead) =
+            self.apply_typed_spell_damage(monster_index, DamageType::Fire, raw);
+        self.mana -= FIREBOLT_COST;
+        let text = Self::typed_spell_message(
+            "firebolt",
+            &monster_ref,
+            DamageType::Fire,
+            damage,
+            multiplier,
+            dead,
+        );
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Wizard cast Firebolt for {} mana ({} remaining): 1d6 rolled {} + {} = {} raw x{} = {} fire damage to {} (hp {}).",
+            FIREBOLT_COST,
+            self.mana,
+            roll,
+            level / 2,
+            raw,
+            multiplier,
+            damage,
+            monster_name,
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn cast_sacred_flame(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Cleric {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < SACRED_FLAME_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let Some(monster_index) = self.visible_monster_in_direction(dx, dy, &visibility) else {
+            self.set_message("Sacred Flame finds no visible target in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let roll = Dice::new(1, 8).roll(&mut self.rng);
+        let raw = roll + self.wisdom.max(0) / 2;
+        let (damage, multiplier, dead) =
+            self.apply_typed_spell_damage(monster_index, DamageType::Radiant, raw);
+        self.mana -= SACRED_FLAME_COST;
+        let text = Self::typed_spell_message(
+            "sacred flame",
+            &monster_ref,
+            DamageType::Radiant,
+            damage,
+            multiplier,
+            dead,
+        );
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Cleric cast Sacred Flame for {} mana ({} remaining): 1d8 rolled {} + WIS/2 {} = {} raw x{} = {} radiant damage to {} (hp {}).",
+            SACRED_FLAME_COST,
+            self.mana,
+            roll,
+            self.wisdom.max(0) / 2,
+            raw,
+            multiplier,
+            damage,
+            monster_name,
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn cast_sleep(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < SLEEP_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let Some(monster_index) = self.visible_monster_in_direction(dx, dy, &visibility) else {
+            self.set_message("Sleep finds no visible target in that direction.");
+            return false;
+        };
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let subject = Self::monster_subject(monster_name, monster_proper);
+        let duration = (3 + self.level / 2).min(255) as u8;
+        self.mana -= SLEEP_COST;
+        self.monsters[monster_index].sleep_turns =
+            self.monsters[monster_index].sleep_turns.max(duration);
+        self.set_message(&alloc::format!("{} falls asleep.", subject));
+        self.record_debug(alloc::format!(
+            "Wizard cast Sleep for {} mana ({} remaining) on {} for {} turn(s).",
+            SLEEP_COST,
+            self.mana,
+            monster_name,
+            duration
+        ));
+        true
+    }
+
+    fn cast_blink(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < BLINK_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let origin_x = self.px;
+        let origin_y = self.py;
+        let mut dest = (origin_x, origin_y);
+        for step in 1..=BLINK_DISTANCE {
+            let tx = origin_x as i32 + dx * step;
+            let ty = origin_y as i32 + dy * step;
+            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+                break;
+            }
+            let ux = tx as usize;
+            let uy = ty as usize;
+            if self.find_monster_at(ux, uy).is_some() || !self.is_walkable(tx, ty) {
+                break;
+            }
+            dest = (ux, uy);
+        }
+        if dest == (origin_x, origin_y) {
+            self.set_message("The blink fizzles; there is nowhere to go.");
+            return false;
+        }
+        self.mana -= BLINK_COST;
+        self.px = dest.0;
+        self.py = dest.1;
+        let _ = self.auto_pickup_at_player();
+        self.set_message("You blink through space.");
+        self.record_debug(alloc::format!(
+            "Wizard cast Blink for {} mana ({} remaining): ({}, {}) -> ({}, {}).",
+            BLINK_COST,
+            self.mana,
+            origin_x,
+            origin_y,
+            dest.0,
+            dest.1
+        ));
+        true
+    }
+
+    fn cast_drain_life(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < DRAIN_LIFE_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let tx = self.px as i32 + dx;
+        let ty = self.py as i32 + dy;
+        if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+            self.set_message("There is no adjacent enemy in that direction.");
+            return false;
+        }
+        let Some(monster_index) = self.find_monster_at(tx as usize, ty as usize) else {
+            self.set_message("There is no adjacent enemy in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let hp_before = self.monsters[monster_index].hp.max(0);
+        let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let roll = Dice::new(2, 6).roll(&mut self.rng);
+        let raw = roll + level;
+        let (damage, multiplier, dead) =
+            self.apply_typed_spell_damage(monster_index, DamageType::Necrotic, raw);
+        self.mana -= DRAIN_LIFE_COST;
+        let actual_dealt = (hp_before - self.monsters[monster_index].hp.max(0)).max(0);
+        let heal = if actual_dealt > 0 {
+            (actual_dealt / 2).max(1)
+        } else {
+            0
+        };
+        let player_hp_before = self.hit_points;
+        self.hit_points = (self.hit_points + heal).min(self.max_hp());
+        let restored = self.hit_points - player_hp_before;
+        let text = if multiplier == 0 {
+            alloc::format!(
+                "Your drain life strikes {} but it is immune to necrotic damage!",
+                monster_ref
+            )
+        } else if dead {
+            alloc::format!(
+                "Your drain life slays {} with {} necrotic damage, restoring {} hit points.",
+                monster_ref,
+                damage,
+                restored
+            )
+        } else {
+            let mut text = alloc::format!(
+                "Your drain life hits {} for {} necrotic damage, restoring {} hit points.",
+                monster_ref,
+                damage,
+                restored
+            );
+            if multiplier == 2 {
+                text.push_str(" It is vulnerable to necrotic damage!");
+            }
+            text
+        };
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Wizard cast Drain Life for {} mana ({} remaining): 2d6 rolled {} + level {} = {} raw x{} = {} necrotic damage ({} actual) to {} (hp {}), healing {} ({}/{}).",
+            DRAIN_LIFE_COST,
+            self.mana,
+            roll,
+            level,
+            raw,
+            multiplier,
+            damage,
+            actual_dealt,
+            monster_name,
+            self.monsters[monster_index].hp.max(0),
+            restored,
+            self.hit_points,
+            self.max_hp()
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn cast_shield_spell(&mut self) -> bool {
+        if self.class != CharacterClass::Wizard {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < SHIELD_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= SHIELD_COST;
+        self.shield_turns = SHIELD_DURATION;
+        self.set_message("A magical shield surrounds you.");
+        self.record_debug(alloc::format!(
+            "Wizard cast Shield for {} mana ({} remaining): +4 AC for {} turns.",
+            SHIELD_COST,
+            self.mana,
+            SHIELD_DURATION
+        ));
+        true
+    }
+
+    fn cast_light_spell(&mut self) -> bool {
+        if self.class != CharacterClass::Cleric {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < LIGHT_SPELL_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= LIGHT_SPELL_COST;
+        self.light_spell_turns = LIGHT_SPELL_DURATION;
+        self.set_message("A bright light surrounds you.");
+        self.record_debug(alloc::format!(
+            "Cleric cast Light for {} mana ({} remaining): +5 light radius for {} turns.",
+            LIGHT_SPELL_COST,
+            self.mana,
+            LIGHT_SPELL_DURATION
+        ));
+        true
+    }
+
+    fn cast_bless_spell(&mut self) -> bool {
+        if !matches!(self.class, CharacterClass::Cleric | CharacterClass::Paladin) {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < BLESS_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= BLESS_COST;
+        self.bless_turns = BLESS_DURATION;
+        self.set_message("You feel blessed.");
+        self.record_debug(alloc::format!(
+            "{} cast Bless for {} mana ({} remaining): +2 attack and damage for {} turns.",
+            self.class.label(),
+            BLESS_COST,
+            self.mana,
+            BLESS_DURATION
+        ));
+        true
+    }
+
+    fn cast_divine_ward(&mut self) -> bool {
+        if self.class != CharacterClass::Paladin {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < DIVINE_WARD_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= DIVINE_WARD_COST;
+        self.divine_ward_turns = DIVINE_WARD_DURATION;
+        self.set_message("A divine ward protects you.");
+        self.record_debug(alloc::format!(
+            "Paladin cast Divine Ward for {} mana ({} remaining): +3 AC for {} turns.",
+            DIVINE_WARD_COST,
+            self.mana,
+            DIVINE_WARD_DURATION
+        ));
+        true
+    }
+
+    fn cast_turn_undead(&mut self) -> bool {
+        if self.class != CharacterClass::Cleric {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < TURN_UNDEAD_COST {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let targets: Vec<usize> = self
+            .monsters
+            .iter()
+            .enumerate()
+            .filter(|(_, monster)| {
+                monster.is_alive()
+                    && monster.kind.is_undead()
+                    && (monster.x as i32 - px).abs().max((monster.y as i32 - py).abs())
+                        <= TURN_UNDEAD_RADIUS
+                    && self.has_line_of_sight(px, py, monster.x as i32, monster.y as i32)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if targets.is_empty() {
+            self.set_message("There are no undead within 3 squares.");
+            return false;
+        }
+        self.mana -= TURN_UNDEAD_COST;
+        let roll = Dice::new(2, 6).roll(&mut self.rng);
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut affected = 0usize;
+        let mut first_damage = 0i32;
+        let mut first_multiplier = 1i32;
+        for monster_index in targets {
+            let monster_kind = self.monsters[monster_index].kind;
+            let monster_name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let (damage, multiplier, dead) =
+                self.apply_typed_spell_damage(monster_index, DamageType::Holy, roll);
+            if affected == 0 {
+                first_damage = damage;
+                first_multiplier = multiplier;
+            }
+            affected += 1;
+            if !dead {
+                self.monsters[monster_index].sleep_turns =
+                    self.monsters[monster_index].sleep_turns.max(1);
+            }
+            self.record_debug(alloc::format!(
+                "Cleric Turn Undead: 2d6 rolled {} x{} = {} holy damage to {} (hp {}), loses next action.",
+                roll,
+                multiplier,
+                damage,
+                monster_name,
+                self.monsters[monster_index].hp.max(0)
+            ));
+            if dead {
+                deaths.push((mx, my, monster_kind, monster_name));
+            }
+        }
+        let text = if first_multiplier == 0 {
+            alloc::format!(
+                "Your turn undead washes over {} undead, but they are immune to holy damage!",
+                affected
+            )
+        } else {
+            alloc::format!(
+                "Your turn undead sears {} undead for {} holy damage!",
+                affected, first_damage
+            )
+        };
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Cleric cast Turn Undead for {} mana ({} remaining): affected {} undead.",
+            TURN_UNDEAD_COST,
+            self.mana,
+            affected
+        ));
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
         }
         true
     }
@@ -4934,6 +5674,7 @@ impl DungeonState {
             ability,
             ability_name,
             paladin,
+            bless: if self.bless_turns > 0 { 2 } else { 0 },
             level: (self.level.saturating_sub(1) / 2) as i32,
             penalized,
         }
@@ -5048,10 +5789,11 @@ impl DungeonState {
         }
     }
 
-    fn player_attack_roll(&mut self, weapon: Option<Gear>) -> (i32, i32) {
+    fn player_attack_roll(&mut self, weapon: Option<Gear>) -> (i32, i32, i32) {
         let raw = ((self.rng.next_u32() % 20) + 1) as i32;
-        let bonus = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
-        (raw, bonus)
+        let magic = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
+        let bless = if self.bless_turns > 0 { 2 } else { 0 };
+        (raw, magic, bless)
     }
 
     fn armor_weight_cap(&self) -> i32 {
@@ -5085,6 +5827,12 @@ impl DungeonState {
         ac += self.dexterity_armor_bonus();
         if self.class == CharacterClass::Paladin {
             ac += self.wisdom.max(0) / 10;
+        }
+        if self.shield_turns > 0 {
+            ac += 4;
+        }
+        if self.divine_ward_turns > 0 {
+            ac += 3;
         }
         ac.max(1)
     }
@@ -5603,6 +6351,11 @@ impl DungeonState {
                         ItemPrompt::CastSpell => "Cast which spell? [m/i]",
                         ItemPrompt::MagicMissileTarget => "Magic Missile direction?",
                         ItemPrompt::SmiteTarget => "Smite direction?",
+                        ItemPrompt::FireboltTarget => "Firebolt direction?",
+                        ItemPrompt::SleepTarget => "Sleep direction?",
+                        ItemPrompt::BlinkTarget => "Blink direction?",
+                        ItemPrompt::DrainLifeTarget => "Drain Life direction?",
+                        ItemPrompt::SacredFlameTarget => "Sacred Flame direction?",
                         ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
@@ -6193,6 +6946,34 @@ impl DungeonState {
             if self.diseased { "diseased" } else { "healthy" },
             if self.poisoned_turns > 0 { ", poisoned" } else { "" }
         );
+        if self.max_mana() > 0 {
+            crate::cprint!(
+                ctx.console_mut(),
+                " Mana {}/{}\n",
+                self.mana,
+                self.max_mana()
+            );
+        }
+        let mut active_buffs: Vec<alloc::string::String> = Vec::new();
+        if self.shield_turns > 0 {
+            active_buffs.push(alloc::format!("Shield {}", self.shield_turns));
+        }
+        if self.divine_ward_turns > 0 {
+            active_buffs.push(alloc::format!("Divine Ward {}", self.divine_ward_turns));
+        }
+        if self.bless_turns > 0 {
+            active_buffs.push(alloc::format!("Bless {}", self.bless_turns));
+        }
+        if self.light_spell_turns > 0 {
+            active_buffs.push(alloc::format!("Light {}", self.light_spell_turns));
+        }
+        if !active_buffs.is_empty() {
+            crate::cprint!(
+                ctx.console_mut(),
+                " Active: {}\n",
+                active_buffs.join(", ")
+            );
+        }
         let base_ac = self.armor_class();
         let mut defense = alloc::string::String::from(" Defense:");
         for damage_type in ALL_DAMAGE_TYPES {
@@ -6224,21 +7005,21 @@ impl DungeonState {
                 Some(gear) => gear.name(),
                 None => alloc::string::String::from("bare hands"),
             };
-            let to_hit = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
             let parts = self.weapon_damage_parts(*weapon, *penalized);
             crate::cprint!(
                 ctx.console_mut(),
-                " {} {}: to-hit d20 + {} magic; AC {} (body {} + bonus {})\n",
+                " {} {}: to-hit d20 + {} magic + {} bless; AC {} (body {} + bonus {})\n",
                 label,
                 weapon_desc,
-                to_hit,
+                weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0),
+                parts.bless,
                 weapon.map(|gear| gear.kind.gear_ac() + gear.ac_bonus()).unwrap_or(0),
                 weapon.map(|gear| gear.kind.gear_ac()).unwrap_or(0),
                 weapon.map(|gear| gear.ac_bonus()).unwrap_or(0)
             );
             crate::cprint!(
                 ctx.console_mut(),
-                "   {} damage {}d{} + {} ({} {} + {} magic + {} WIS + {} level) = {}-{}{}\n",
+                "   {} damage {}d{} + {} ({} {} + {} magic + {} bless + {} WIS + {} level) = {}-{}{}\n",
                 weapon
                     .map(|gear| gear.damage_type().label())
                     .unwrap_or("bludgeoning"),
@@ -6248,6 +7029,7 @@ impl DungeonState {
                 parts.ability,
                 parts.ability_name,
                 parts.magic,
+                parts.bless,
                 parts.paladin,
                 parts.level,
                 parts.min_total(),
@@ -6405,11 +7187,13 @@ impl DungeonState {
     }
 
     fn light_radius(&self) -> i32 {
-        self.equipment
+        let gear_light: i32 = self
+            .equipment
             .iter()
             .flatten()
             .map(|gear| gear.light_radius())
-            .sum()
+            .sum();
+        gear_light + if self.light_spell_turns > 0 { 5 } else { 0 }
     }
 
     fn monster_in_sight(&self) -> bool {
@@ -6549,7 +7333,8 @@ impl DungeonState {
             if self.monsters[monster_index].hp <= 0 {
                 break;
             }
-            let (raw_roll, to_hit_bonus) = self.player_attack_roll(weapon);
+            let (raw_roll, magic_bonus, bless_bonus) = self.player_attack_roll(weapon);
+            let to_hit_bonus = magic_bonus + bless_bonus;
             let total_roll = raw_roll + to_hit_bonus;
             let weapon_text = match weapon {
                 Some(gear) => {
@@ -6576,11 +7361,12 @@ impl DungeonState {
                 self.set_message(&text);
                 let hp = self.monsters[monster_index].hp.max(0);
                 self.record_debug(alloc::format!(
-                    "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, missed AC {} ({} had AC {}). {} still has {} hit points.",
+                    "Player attacked a {} with {}, rolled {} to hit plus {} magic + {} bless = {}, missed AC {} ({} had AC {}). {} still has {} hit points.",
                     monster_name,
                     weapon_text,
                     raw_roll,
-                    to_hit_bonus,
+                    magic_bonus,
+                    bless_bonus,
                     total_roll,
                     monster_ac,
                     monster_name,
@@ -6617,6 +7403,9 @@ impl DungeonState {
                 (typed_damage - soak).max(1)
             };
             self.monsters[monster_index].hp -= damage;
+            if damage > 0 {
+                self.monsters[monster_index].sleep_turns = 0;
+            }
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
             let mut text =
@@ -6658,11 +7447,12 @@ impl DungeonState {
                 _ => alloc::string::String::new(),
             };
             self.record_debug(alloc::format!(
-                "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {}d{} (rolled {}) + {} {} + {} magic + {} WIS + {} level = {}{}{} damage. {} {} {} hit points.",
+                "Player attacked a {} with {}, rolled {} to hit plus {} magic + {} bless = {}, hit AC {} ({} had AC {}). Player did {}d{} (rolled {}) + {} {} + {} magic + {} bless + {} WIS + {} level = {}{}{} damage. {} {} {} hit points.",
                 monster_name,
                 weapon_text,
                 raw_roll,
-                to_hit_bonus,
+                magic_bonus,
+                bless_bonus,
                 total_roll,
                 monster_ac,
                 monster_name,
@@ -6673,6 +7463,7 @@ impl DungeonState {
                 parts.ability,
                 parts.ability_name,
                 parts.magic,
+                parts.bless,
                 parts.paladin,
                 parts.level,
                 normal_damage,
@@ -6798,6 +7589,9 @@ impl DungeonState {
             ((ranged_damage * type_multiplier) - soak).max(1)
         };
         self.monsters[monster_index].hp -= damage;
+        if damage > 0 {
+            self.monsters[monster_index].sleep_turns = 0;
+        }
         let dead = self.monsters[monster_index].hp <= 0;
         let mut text = if dead {
             alloc::format!("You slay {} with your {}.", monster_ref, weapon.name())
@@ -7027,6 +7821,10 @@ impl DungeonState {
 
     fn monster_turn(&mut self, index: usize) {
         if index >= self.monsters.len() || !self.monsters[index].is_alive() {
+            return;
+        }
+        if self.monsters[index].sleep_turns > 0 {
+            self.monsters[index].sleep_turns -= 1;
             return;
         }
         let (mx, my, kind, attack, name, proper) = {
@@ -7440,6 +8238,36 @@ impl DungeonState {
                 ));
             }
         }
+        if !self.is_dead() {
+            self.tick_timed_buffs();
+        }
+    }
+
+    fn tick_timed_buffs(&mut self) {
+        if self.shield_turns > 0 {
+            self.shield_turns -= 1;
+            if self.shield_turns == 0 {
+                self.record_debug(alloc::string::String::from("Shield expired."));
+            }
+        }
+        if self.divine_ward_turns > 0 {
+            self.divine_ward_turns -= 1;
+            if self.divine_ward_turns == 0 {
+                self.record_debug(alloc::string::String::from("Divine Ward expired."));
+            }
+        }
+        if self.bless_turns > 0 {
+            self.bless_turns -= 1;
+            if self.bless_turns == 0 {
+                self.record_debug(alloc::string::String::from("Bless expired."));
+            }
+        }
+        if self.light_spell_turns > 0 {
+            self.light_spell_turns -= 1;
+            if self.light_spell_turns == 0 {
+                self.record_debug(alloc::string::String::from("Light spell expired."));
+            }
+        }
     }
 
     fn find_monster_at(&self, x: usize, y: usize) -> Option<usize> {
@@ -7691,53 +8519,20 @@ impl GameState for DungeonState {
                         self.item_prompt = Some(ItemPrompt::ReadScroll);
                         self.replace_message("Read which scroll? [a-z]");
                     }
-                    GameKey::Char(b'c') => match self.class {
-                        CharacterClass::Wizard => {
+                    GameKey::Char(b'c') => {
+                        if matches!(
+                            self.class,
+                            CharacterClass::Wizard
+                                | CharacterClass::Paladin
+                                | CharacterClass::Cleric
+                        ) {
                             self.item_prompt = Some(ItemPrompt::CastSpell);
-                            self.replace_message(&alloc::format!(
-                                "Cast which spell? [m Magic Missile {}, i Identify {}, Esc cancels]",
-                                MAGIC_MISSILE_COST,
-                                IDENTIFY_SPELL_COST
-                            ));
+                            let prompt = self.cast_prompt_text();
+                            self.replace_message(&prompt);
+                        } else {
+                            self.set_message("You have no magical training.");
                         }
-                        CharacterClass::Paladin => {
-                            self.item_prompt = Some(ItemPrompt::CastSpell);
-                            let spell_text = if self.has_smite() {
-                                alloc::format!(
-                                    "Cast which spell? [h Heal {}, s Smite {}, Esc cancels]",
-                                    HEAL_SPELL_COST,
-                                    SMITE_SPELL_COST
-                                )
-                            } else {
-                                alloc::format!(
-                                    "Cast which spell? [h Heal {}, Esc cancels]",
-                                    HEAL_SPELL_COST
-                                )
-                            };
-                            self.replace_message(&spell_text);
-                        }
-                        CharacterClass::Cleric => {
-                            self.item_prompt = Some(ItemPrompt::CastSpell);
-                            let spell_text = if self.has_smite() {
-                                alloc::format!(
-                                    "Cast which spell? [h Heal {}, d Cure Disease {}, p Cure Poison {}, s Smite {}, Esc]",
-                                    HEAL_SPELL_COST,
-                                    CURE_DISEASE_COST,
-                                    CURE_POISON_COST,
-                                    SMITE_SPELL_COST
-                                )
-                            } else {
-                                alloc::format!(
-                                    "Cast which spell? [h Heal {}, d Cure Disease {}, p Cure Poison {}, Esc]",
-                                    HEAL_SPELL_COST,
-                                    CURE_DISEASE_COST,
-                                    CURE_POISON_COST
-                                )
-                            };
-                            self.replace_message(&spell_text);
-                        }
-                        _ => self.set_message("You have no magical training."),
-                    },
+                    }
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
@@ -10080,7 +10875,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
@@ -10750,7 +11545,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 0,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Skeleton,
@@ -10844,7 +11639,7 @@ mod tests {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Skeleton,
@@ -10927,7 +11722,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 0,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Skeleton,
@@ -11072,7 +11867,7 @@ mod tests {
                 hp: 100,
                 max_hp: 100,
                 attack: 0,
-                energy: 0,
+                energy: 0, sleep_turns: 0,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::Ogre,
@@ -11163,6 +11958,360 @@ mod tests {
             paladin_damage <= 8 && cleric_damage >= 5 && paladin_damage < 15,
             "paladin smite should be weaker than cleric smite ({paladin_damage} vs {cleric_damage})"
         );
+    }
+
+    fn spell_combat_state(seed: u64, class: CharacterClass, level: u32) -> DungeonState {
+        let mut state = DungeonState::new_with_seed(seed);
+        state.select_class(class);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.px = 10;
+        state.py = 10;
+        state.level = level;
+        state.mana = state.max_mana();
+        state
+    }
+
+    fn push_test_monster(state: &mut DungeonState, x: usize, y: usize, kind: MonsterKind, hp: i32) {
+        state.monsters.push(Monster {
+            x,
+            y,
+            hp,
+            max_hp: hp,
+            attack: 4,
+            energy: 0,
+            sleep_turns: 0,
+            name_id: 0,
+            legend_id: 0,
+            kind,
+        });
+    }
+
+    #[test]
+    fn wizard_firebolt_respects_fire_immunity_and_targeting() {
+        let mut state = spell_combat_state(300, CharacterClass::Wizard, 1);
+        push_test_monster(&mut state, 14, 10, MonsterKind::Ogre, 100);
+        let mana_before = state.mana;
+        assert!(state.cast_firebolt(1, 0));
+        assert_eq!(state.mana, mana_before - FIREBOLT_COST);
+        let damage = 100 - state.monsters[0].hp;
+        assert!((1..=6).contains(&damage), "level 1 firebolt dealt {damage}");
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("firebolt hits the ogre"), "{msg}");
+        assert!(msg.contains("fire damage"), "{msg}");
+
+        let mana_before = state.mana;
+        let hp_before = state.monsters[0].hp;
+        assert!(!state.cast_firebolt(-1, 0));
+        assert_eq!(state.mana, mana_before);
+        assert_eq!(state.monsters[0].hp, hp_before);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no visible target"), "{msg}");
+
+        state.monsters[0].kind = MonsterKind::FireImp;
+        state.monsters[0].hp = 100;
+        state.mana = state.max_mana();
+        let mana_before = state.mana;
+        assert!(state.cast_firebolt(1, 0));
+        assert_eq!(state.monsters[0].hp, 100);
+        assert_eq!(state.mana, mana_before - FIREBOLT_COST);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("immune to fire damage"), "{msg}");
+
+        state.monsters[0].kind = MonsterKind::FrostTroll;
+        state.mana = state.max_mana();
+        assert!(state.cast_firebolt(1, 0));
+        let damage = 100 - state.monsters[0].hp;
+        assert!(
+            (2..=12).contains(&damage) && damage % 2 == 0,
+            "fire-vulnerable firebolt dealt {damage}"
+        );
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("vulnerable to fire damage"), "{msg}");
+    }
+
+    #[test]
+    fn wizard_shield_sleep_blink_and_drain_life_work() {
+        // Shield: +4 AC for 4 turns.
+        let mut state = spell_combat_state(301, CharacterClass::Wizard, 2);
+        let base_ac = state.armor_class();
+        let mana_before = state.mana;
+        assert!(state.cast_shield_spell());
+        assert_eq!(state.mana, mana_before - SHIELD_COST);
+        assert_eq!(state.shield_turns, SHIELD_DURATION);
+        assert_eq!(state.armor_class(), base_ac + 4);
+        for _ in 0..SHIELD_DURATION {
+            state.end_turn();
+        }
+        assert_eq!(state.shield_turns, 0);
+        assert_eq!(state.armor_class(), base_ac);
+
+        // Sleep: target falls asleep, skips turns, and wakes when damaged.
+        let mut sleep = spell_combat_state(302, CharacterClass::Wizard, 3);
+        push_test_monster(&mut sleep, 14, 10, MonsterKind::Ogre, 100);
+        let mana_before = sleep.mana;
+        assert!(sleep.cast_sleep(1, 0));
+        assert_eq!(sleep.mana, mana_before - SLEEP_COST);
+        assert_eq!(sleep.monsters[0].sleep_turns, 3 + 3 / 2);
+        let msg = core::str::from_utf8(sleep.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("falls asleep"), "{msg}");
+        sleep.hit_points = 100;
+        sleep.monsters[0].x = 11;
+        sleep.monster_turn(0);
+        assert_eq!(sleep.hit_points, 100, "sleeping monster must skip its action");
+        assert_eq!(sleep.monsters[0].sleep_turns, 3 + 3 / 2 - 1);
+        sleep.monsters[0].x = 14;
+        sleep.mana = sleep.max_mana();
+        sleep.rng = rng_with_first_d20(20);
+        assert!(sleep.cast_firebolt(1, 0));
+        assert_eq!(sleep.monsters[0].sleep_turns, 0, "damage should wake the monster");
+
+        // Blink: moves up to 6 spaces, stops before walls/monsters, and
+        // fizzles for free when blocked.
+        let mut blink = spell_combat_state(303, CharacterClass::Wizard, 4);
+        let mana_before = blink.mana;
+        assert!(blink.cast_blink(1, 0));
+        assert_eq!((blink.px, blink.py), (16, 10));
+        assert_eq!(blink.mana, mana_before - BLINK_COST);
+        blink.px = 10;
+        blink.py = 10;
+        blink.mana = blink.max_mana();
+        push_test_monster(&mut blink, 13, 10, MonsterKind::Ogre, 100);
+        assert!(blink.cast_blink(1, 0));
+        assert_eq!((blink.px, blink.py), (12, 10));
+        blink.monsters.clear();
+        blink.px = 10;
+        blink.py = 10;
+        blink.tiles[10 * W + 11] = TILE_WALL;
+        let mana_before = blink.mana;
+        assert!(!blink.cast_blink(1, 0));
+        assert_eq!((blink.px, blink.py), (10, 10));
+        assert_eq!(blink.mana, mana_before);
+        let msg = core::str::from_utf8(blink.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("fizzles"), "{msg}");
+
+        // Drain Life: necrotic damage heals half the actual damage dealt.
+        let mut drain = spell_combat_state(304, CharacterClass::Wizard, 5);
+        push_test_monster(&mut drain, 11, 10, MonsterKind::Ogre, 100);
+        drain.hit_points = 1;
+        let max_hp = drain.max_hp();
+        let mana_before = drain.mana;
+        assert!(drain.cast_drain_life(1, 0));
+        assert_eq!(drain.mana, mana_before - DRAIN_LIFE_COST);
+        let damage = 100 - drain.monsters[0].hp;
+        assert!((7..=17).contains(&damage), "level 5 drain life dealt {damage}");
+        let expected_heal = (damage / 2).max(1).min(max_hp - 1);
+        assert_eq!(drain.hit_points, 1 + expected_heal);
+        let msg = core::str::from_utf8(drain.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("drain life hits the ogre"), "{msg}");
+        assert!(msg.contains("restoring"), "{msg}");
+
+        drain.monsters[0].kind = MonsterKind::Wraith;
+        drain.monsters[0].hp = 100;
+        drain.hit_points = 1;
+        drain.mana = drain.max_mana();
+        assert!(drain.cast_drain_life(1, 0));
+        assert_eq!(drain.monsters[0].hp, 100);
+        assert_eq!(drain.hit_points, 1);
+        let msg = core::str::from_utf8(drain.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("immune to necrotic damage"), "{msg}");
+
+        drain.monsters.clear();
+        drain.mana = drain.max_mana();
+        let mana_before = drain.mana;
+        assert!(!drain.cast_drain_life(1, 0));
+        assert_eq!(drain.mana, mana_before);
+        let msg = core::str::from_utf8(drain.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no adjacent enemy"), "{msg}");
+    }
+
+    #[test]
+    fn cleric_sacred_flame_light_and_turn_undead_work() {
+        let mut flame = spell_combat_state(305, CharacterClass::Cleric, 1);
+        push_test_monster(&mut flame, 14, 10, MonsterKind::Ogre, 100);
+        let mana_before = flame.mana;
+        assert!(flame.cast_sacred_flame(1, 0));
+        assert_eq!(flame.mana, mana_before - SACRED_FLAME_COST);
+        let damage = 100 - flame.monsters[0].hp;
+        assert!((7..=15).contains(&damage), "sacred flame dealt {damage}");
+        let msg = core::str::from_utf8(flame.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("sacred flame hits the ogre"), "{msg}");
+        assert!(msg.contains("radiant damage"), "{msg}");
+
+        flame.monsters[0].kind = MonsterKind::Skeleton;
+        flame.monsters[0].hp = 100;
+        flame.mana = flame.max_mana();
+        assert!(flame.cast_sacred_flame(1, 0));
+        let damage = 100 - flame.monsters[0].hp;
+        assert!(
+            (14..=30).contains(&damage) && damage % 2 == 0,
+            "skeleton sacred flame damage {damage}"
+        );
+        let msg = core::str::from_utf8(flame.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("vulnerable to radiant damage"), "{msg}");
+
+        // Light: temporary +5 light radius reveals dark squares.
+        let mut light = spell_combat_state(306, CharacterClass::Cleric, 2);
+        light.lit = vec![false; W * H];
+        let base_radius = light.light_radius();
+        let mana_before = light.mana;
+        assert!(light.cast_light_spell());
+        assert_eq!(light.mana, mana_before - LIGHT_SPELL_COST);
+        assert_eq!(light.light_spell_turns, LIGHT_SPELL_DURATION);
+        assert_eq!(light.light_radius(), base_radius + 5);
+        let visibility = light.compute_visibility();
+        assert!(visibility[10 * W + 14], "light spell should reveal nearby dark squares");
+        for _ in 0..LIGHT_SPELL_DURATION {
+            light.end_turn();
+        }
+        assert_eq!(light.light_spell_turns, 0);
+        assert_eq!(light.light_radius(), base_radius);
+
+        // Turn Undead: nearby undead take doubled holy damage and lose their
+        // next action; non-undead and distant monsters are unaffected.
+        let mut turn = spell_combat_state(307, CharacterClass::Cleric, 3);
+        push_test_monster(&mut turn, 12, 10, MonsterKind::Skeleton, 100);
+        push_test_monster(&mut turn, 13, 10, MonsterKind::Wraith, 100);
+        push_test_monster(&mut turn, 11, 10, MonsterKind::Ogre, 100);
+        push_test_monster(&mut turn, 20, 10, MonsterKind::Skeleton, 100);
+        let mana_before = turn.mana;
+        assert!(turn.cast_turn_undead());
+        assert_eq!(turn.mana, mana_before - TURN_UNDEAD_COST);
+        let skeleton_damage = 100 - turn.monsters[0].hp;
+        assert_eq!(100 - turn.monsters[1].hp, skeleton_damage);
+        assert!(
+            (4..=24).contains(&skeleton_damage) && skeleton_damage % 2 == 0,
+            "turn undead damage {skeleton_damage}"
+        );
+        assert_eq!(turn.monsters[2].hp, 100);
+        assert_eq!(turn.monsters[3].hp, 100);
+        assert_eq!(turn.monsters[0].sleep_turns, 1);
+        assert_eq!(turn.monsters[1].sleep_turns, 1);
+        assert_eq!(turn.monsters[2].sleep_turns, 0);
+        let msg = core::str::from_utf8(turn.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("turn undead sears 2 undead"), "{msg}");
+        assert!(msg.contains("holy damage"), "{msg}");
+
+        turn.monsters[0].x = 11;
+        turn.monsters[0].y = 10;
+        turn.monsters[1].x = 30;
+        turn.monsters[2].x = 30;
+        turn.monsters[2].y = 30;
+        turn.monsters[3].x = 30;
+        turn.monsters[3].y = 30;
+        turn.hit_points = 100;
+        turn.monster_turn(0);
+        assert_eq!(turn.hit_points, 100, "turned undead should lose its next action");
+        assert_eq!(turn.monsters[0].sleep_turns, 0);
+        turn.rng = rng_with_first_d20(20);
+        turn.monster_turn(0);
+        assert!(turn.hit_points < 100, "undead should act again after losing one action");
+
+        turn.monsters.clear();
+        turn.mana = turn.max_mana();
+        let mana_before = turn.mana;
+        assert!(!turn.cast_turn_undead());
+        assert_eq!(turn.mana, mana_before);
+        let msg = core::str::from_utf8(turn.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no undead within 3 squares"), "{msg}");
+    }
+
+    #[test]
+    fn bless_and_divine_ward_buff_attacks_and_ac() {
+        let mut paladin = spell_combat_state(308, CharacterClass::Paladin, 3);
+        let mana_before = paladin.mana;
+        assert!(paladin.cast_bless_spell());
+        assert_eq!(paladin.mana, mana_before - BLESS_COST);
+        assert_eq!(paladin.bless_turns, BLESS_DURATION);
+        let weapon = Gear::new(ItemKind::IronLongsword);
+        let parts = paladin.weapon_damage_parts(Some(weapon), false);
+        assert_eq!(parts.bless, 2);
+        paladin.rng = rng_with_first_d20(10);
+        let (raw, magic, bless) = paladin.player_attack_roll(Some(weapon));
+        assert_eq!(raw, 10);
+        assert_eq!(magic, 0);
+        assert_eq!(bless, 2);
+        for _ in 0..BLESS_DURATION {
+            paladin.end_turn();
+        }
+        assert_eq!(paladin.bless_turns, 0);
+
+        let mut ward = spell_combat_state(309, CharacterClass::Paladin, 2);
+        let base_ac = ward.armor_class();
+        let mana_before = ward.mana;
+        assert!(ward.cast_divine_ward());
+        assert_eq!(ward.mana, mana_before - DIVINE_WARD_COST);
+        assert_eq!(ward.divine_ward_turns, DIVINE_WARD_DURATION);
+        assert_eq!(ward.armor_class(), base_ac + 3);
+        for _ in 0..DIVINE_WARD_DURATION {
+            ward.end_turn();
+        }
+        assert_eq!(ward.divine_ward_turns, 0);
+        assert_eq!(ward.armor_class(), base_ac);
+    }
+
+    #[test]
+    fn new_spells_unlock_at_the_appropriate_class_levels() {
+        let mut wizard = DungeonState::new_with_seed(310);
+        wizard.select_class(CharacterClass::Wizard);
+        let prompt = wizard.cast_prompt_text();
+        assert!(prompt.contains("Firebolt"), "{prompt}");
+        for spell in ["Shield", "Sleep", "Blink", "Drain Life"] {
+            assert!(!prompt.contains(spell), "level 1 wizard prompt: {prompt}");
+        }
+        wizard.level = 2;
+        assert!(wizard.cast_prompt_text().contains("Shield"));
+        wizard.level = 3;
+        assert!(wizard.cast_prompt_text().contains("Sleep"));
+        wizard.level = 4;
+        assert!(wizard.cast_prompt_text().contains("Blink"));
+        wizard.level = 5;
+        assert!(wizard.cast_prompt_text().contains("Drain Life"));
+
+        let mut cleric = DungeonState::new_with_seed(311);
+        cleric.select_class(CharacterClass::Cleric);
+        let prompt = cleric.cast_prompt_text();
+        assert!(prompt.contains("Sacred Flame"), "{prompt}");
+        for spell in ["Light", "Smite", "Turn Undead", "Bless"] {
+            assert!(!prompt.contains(spell), "level 1 cleric prompt: {prompt}");
+        }
+        cleric.level = 2;
+        assert!(cleric.cast_prompt_text().contains("Light"));
+        cleric.level = 3;
+        let prompt = cleric.cast_prompt_text();
+        assert!(prompt.contains("Smite"), "{prompt}");
+        assert!(prompt.contains("Turn Undead"), "{prompt}");
+        cleric.level = 4;
+        assert!(cleric.cast_prompt_text().contains("Bless"));
+
+        let mut paladin = DungeonState::new_with_seed(312);
+        paladin.select_class(CharacterClass::Paladin);
+        let prompt = paladin.cast_prompt_text();
+        for spell in ["Divine Ward", "Bless", "Smite"] {
+            assert!(!prompt.contains(spell), "level 1 paladin prompt: {prompt}");
+        }
+        paladin.level = 2;
+        assert!(paladin.cast_prompt_text().contains("Divine Ward"));
+        paladin.level = 3;
+        assert!(paladin.cast_prompt_text().contains("Bless"));
+        paladin.level = 5;
+        assert!(paladin.cast_prompt_text().contains("Smite"));
+
+        // Using an unlearned spell through the prompt costs nothing.
+        let mut low = DungeonState::new_with_seed(313);
+        low.select_class(CharacterClass::Wizard);
+        low.monsters.clear();
+        low.mana = low.max_mana();
+        let mana_before = low.mana;
+        tick_keys(&mut low, b"c");
+        tick_keys(&mut low, b"s");
+        assert_eq!(low.mana, mana_before);
+        assert!(low.item_prompt.is_none());
+        let msg = core::str::from_utf8(low.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("not learned Shield"), "{msg}");
     }
 
     #[test]
@@ -11292,7 +12441,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 100, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -11445,7 +12594,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 1,
-            max_hp: 1, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 1, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -11598,7 +12747,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 40, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -11663,7 +12812,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 40, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -11838,7 +12987,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 40, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -11911,7 +13060,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 100, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat, // AC 9
         });
@@ -11937,7 +13086,7 @@ mod tests {
             x: 0,
             y: 0,
             hp: 5,
-            max_hp: 20, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 20, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Troll,
         });
@@ -11984,7 +13133,7 @@ mod tests {
             x: 14,
             y: 10,
             hp: 6,
-            max_hp: 6, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 6, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::GoblinArcher,
         });
@@ -12076,7 +13225,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 8,
-            max_hp: 8, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 8, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Snake,
         });
@@ -12108,7 +13257,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 5,
-            max_hp: 5, energy: 0, name_id: 0, legend_id: 0,
+            max_hp: 5, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             attack: 1,
             kind: MonsterKind::Bat,
         });
@@ -12151,7 +13300,7 @@ mod tests {
             hp: 1000,
             max_hp: 1000,
             attack: 0,
-            energy: 0, name_id: 0, legend_id: 0,
+            energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             kind: MonsterKind::Rat, // speed 1.2
         });
         state.debug_log.clear();
@@ -12248,7 +13397,7 @@ mod tests {
                 hp: 100,
                 max_hp: 100,
                 attack: 0,
-                energy: 0, name_id: 0, legend_id: 0,
+                energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
                 kind: MonsterKind::FrostTroll,
             });
             state.messages.clear();
@@ -12358,7 +13507,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0, name_id: 0, legend_id: 0,
+            energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
             kind: MonsterKind::FireImp,
         });
         state.rng = rng_with_first_d20(20);
@@ -12383,7 +13532,7 @@ mod tests {
                 hp: 12,
                 max_hp: 12,
                 attack: 10,
-                energy: 0, name_id: 0, legend_id: 0,
+                energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0,
                 kind: MonsterKind::Zealot,
             });
             state.px = 10;
@@ -12502,7 +13651,7 @@ mod tests {
             hp: 6,
             max_hp: 6,
             attack: 2,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0, legend_id: 0,
             kind: MonsterKind::GoblinArcher,
         });
@@ -12626,8 +13775,8 @@ mod tests {
         state.py = 20;
         state.turn = 4;
         state.monsters.clear();
-        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
-        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
+        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
+        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, sleep_turns: 0, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
         state.end_turn(); // turn 5
         assert_eq!(state.monsters[0].hp, 6);
         assert_eq!(state.monsters[1].hp, 5);
@@ -12685,7 +13834,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0, legend_id: 0,
             kind: MonsterKind::FireImp,
         });
@@ -13477,7 +14626,7 @@ mod tests {
             hp: 8,
             max_hp: 8,
             attack: 3,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
@@ -13633,7 +14782,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::FireImp,
@@ -13876,7 +15025,7 @@ mod tests {
             hp: 200,
             max_hp: 200,
             attack: 3,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 4,
             legend_id: 0,
             kind: MonsterKind::Zealot,
@@ -14919,7 +16068,7 @@ mod tests {
                 hp: 1,
                 max_hp: 1,
                 attack: 0,
-                energy: 0,
+                energy: 0, sleep_turns: 0,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::Rat,
@@ -14956,7 +16105,7 @@ mod tests {
                 hp: 1,
                 max_hp: 1,
                 attack: 0,
-                energy: 0,
+                energy: 0, sleep_turns: 0,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::Goblin,
@@ -15103,7 +16252,7 @@ mod tests {
                 hp: 20,
                 max_hp: 20,
                 attack: 2,
-                energy: 0,
+                energy: 0, sleep_turns: 0,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::GoblinArcher,
@@ -15174,7 +16323,7 @@ mod tests {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0,
+            energy: 0, sleep_turns: 0,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Rat,

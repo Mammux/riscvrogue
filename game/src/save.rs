@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 28;
+const VERSION: u16 = 29;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -95,6 +95,10 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
+    payload.push(state.shield_turns);
+    payload.push(state.divine_ward_turns);
+    payload.push(state.bless_turns);
+    payload.push(state.light_spell_turns);
     push_u64(&mut payload, state.rng.state());
     push_u16(&mut payload, state.tiles.len() as u16);
     payload.extend_from_slice(&state.tiles);
@@ -111,6 +115,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_i32(&mut payload, monster.max_hp);
         push_i32(&mut payload, monster.attack);
         push_u16(&mut payload, monster.energy);
+        payload.push(monster.sleep_turns);
         payload.push(monster.name_id);
         push_u16(&mut payload, monster.legend_id);
     }
@@ -367,6 +372,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
+    let shield_turns = r.u8()?;
+    let divine_ward_turns = r.u8()?;
+    let bless_turns = r.u8()?;
+    let light_spell_turns = r.u8()?;
     let rng = GameRng::from_state(r.u64()?);
 
     let tile_len = r.u16()? as usize;
@@ -401,6 +410,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let max_hp = r.i32()?;
         let attack = r.i32()?;
         let energy = r.u16()?;
+        let sleep_turns = r.u8()?;
         let name_id = r.u8()?;
         if name_id as usize > NAMED_MONSTERS.len() {
             return None;
@@ -409,7 +419,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         if legend_id as usize > LEGENDS.len() {
             return None;
         }
-        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, kind });
+        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, sleep_turns, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -535,6 +545,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         satiety,
         poisoned_turns,
         diseased,
+        shield_turns,
+        divine_ward_turns,
+        bless_turns,
+        light_spell_turns,
         equipment,
         money,
         item_prompt: None,
@@ -763,6 +777,37 @@ mod tests {
         assert_eq!(loaded.class, CharacterClass::Wizard);
         assert_eq!(loaded.mana, before);
         assert_eq!(loaded.max_mana(), state.max_mana());
+        assert_eq!(encode(&loaded), bytes);
+    }
+
+    #[test]
+    fn round_trip_preserves_spell_buffs_and_monster_sleep() {
+        let mut state = DungeonState::new_with_seed(0x8899);
+        state.select_class(CharacterClass::Cleric);
+        state.shield_turns = 1;
+        state.divine_ward_turns = 2;
+        state.bless_turns = 3;
+        state.light_spell_turns = 4;
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 5,
+            y: 5,
+            hp: 10,
+            max_hp: 10,
+            attack: 1,
+            energy: 0,
+            sleep_turns: 7,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Goblin,
+        });
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.shield_turns, 1);
+        assert_eq!(loaded.divine_ward_turns, 2);
+        assert_eq!(loaded.bless_turns, 3);
+        assert_eq!(loaded.light_spell_turns, 4);
+        assert_eq!(loaded.monsters[0].sleep_turns, 7);
         assert_eq!(encode(&loaded), bytes);
     }
 

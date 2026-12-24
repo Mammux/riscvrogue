@@ -672,12 +672,13 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
   standard D&D Dexterity modifier for AC.
 - **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, all
   incoming holy damage is halved (after gear soak), and Wisdom fuels a small
-  mana pool for Heal and (at level 5) Smite.
+  mana pool for Heal, Divine Ward, Bless, and (at level 5) Smite.
 - **Cleric:** Wisdom fuels a full mana pool for Heal, Cure Disease, Cure
-  Poison, and (at level 3) Smite.
+  Poison, Sacred Flame, Light, Turn Undead, Bless, and (at level 3) Smite.
 - **Wizard:** Intelligence determines the size of their mana pool and mana
-  regeneration. Wizards can cast Magic Missile and Identify; other classes
-  cannot cast class spells (they can still use scrolls).
+  regeneration. Wizards can cast Magic Missile, Identify, Firebolt, Shield,
+  Sleep, Blink, and Drain Life; other classes cannot cast class spells (they
+  can still use scrolls).
 
 ### Mana and class spells
 
@@ -695,36 +696,80 @@ mana every `clamp(60 / INT, 2, 15)` turns, Clerics regain 1 mana every
 `clamp(90 / WIS, 3, 20)` turns. Higher Intelligence or Wisdom therefore makes
 regeneration faster. Non-casting classes have no mana pool.
 
-Press `c` to cast a class spell:
+Press `c` to cast a class spell. Spells with a listed level requirement are
+hidden from the cast prompt until that class level is reached.
 
-- **Magic Missile** (Wizard: `c`, `m`, then a direction) costs 3 mana. It
+### Wizard spells
+
+- **Magic Missile** (`c`, `m`, then a direction; level 1+) costs 3 mana. It
   automatically hits the first visible monster along that direction (walls
-  block it) for `1d4 + wizard level` damage, so damage starts at 2–5 at level
-  1 and grows every level. It bypasses armor soak and damage-type
-  resistances. A killing Magic Missile uses the normal XP, loot, and
-  monster-drop path.
-- **Identify** (Wizard: `c`, then `i`) costs 4 mana and uses the same target
+  block it) for `1d4 + wizard level` damage. It bypasses armor soak and
+  damage-type resistances. A killing Magic Missile uses the normal XP, loot,
+  and monster-drop path.
+- **Identify** (`c`, then `i`; level 1+) costs 4 mana and uses the same target
   prompt as an Identify scroll, revealing an unidentified scroll or one
-  unidentified gear item. Reading the prompt and cancelling still spends the
-  mana.
-- **Heal** (Paladin or Cleric: `c`, then `h`) costs 4 mana and restores
-  `8 + WIS / 2` hit points (capped at maximum HP). Casting at full health is
-  refused without spending mana or a turn.
-- **Cure Disease** (Cleric: `c`, then `d`) costs 3 mana and cures disease.
+  unidentified gear item. Cancelling the target prompt still spends the mana.
+- **Firebolt** (`c`, `f`, then a direction; level 1+) costs 2 mana and hits the
+  first visible monster along the direction for `1d6 + wizard level / 2` fire
+  damage. Fire immunity negates it and fire vulnerability doubles it.
+- **Shield** (`c`, then `s`; level 2+) costs 4 mana and grants `+4 AC` for 4
+  turns.
+- **Sleep** (`c`, `z`, then a direction; level 3+) costs 5 mana and puts the
+  first visible monster in that direction to sleep for `3 + wizard level / 2`
+  turns. A sleeping monster skips its actions and wakes immediately when
+  damaged.
+- **Blink** (`c`, `b`, then a direction; level 4+) costs 5 mana and teleports
+  up to 6 squares in that direction, stopping before walls or monsters. If
+  there is nowhere to move, the spell fizzles without spending mana or a turn.
+- **Drain Life** (`c`, `d`, then a direction; level 5+) costs 6 mana and hits
+  an adjacent enemy for `2d6 + wizard level` necrotic damage, healing the
+  Wizard for half the actual damage dealt (minimum 1 if any damage was dealt).
+  Necrotic immunity negates it and necrotic vulnerability doubles it.
+
+### Cleric spells
+
+- **Heal** (`c`, then `h`; level 1+) costs 4 mana and restores `8 + WIS / 2`
+  hit points (capped at maximum HP). Casting at full health is refused without
+  spending mana or a turn.
+- **Cure Disease** (`c`, then `d`; level 1+) costs 3 mana and cures disease.
   Casting while healthy is refused without spending mana or a turn.
-- **Cure Poison** (Cleric: `c`, then `p`) costs 3 mana and removes poison.
+- **Cure Poison** (`c`, then `p`; level 1+) costs 3 mana and removes poison.
   Casting while not poisoned is refused without spending mana or a turn.
-- **Smite** (Cleric at level 3+, Paladin at level 5+: `c`, then `s`, then a
-  direction) costs 4 mana and hits an adjacent enemy in that direction for
-  holy damage. Cleric Smite deals `2d6 + cleric level`; Paladin Smite deals
-  `1d6 + paladin level / 2`, so it is weaker than the Cleric's. Holy
-  vulnerability doubles the damage and holy immunity negates it. A killing
-  Smite uses the normal XP, loot, and monster-drop path.
+- **Sacred Flame** (`c`, `f`, then a direction; level 1+) costs 3 mana and hits
+  the first visible monster along the direction for `1d8 + WIS / 2` radiant
+  damage. Radiant immunity negates it and radiant vulnerability doubles it.
+- **Light** (`c`, then `l`; level 2+) costs 2 mana and grants `+5` light radius
+  for 30 turns, revealing dark squares temporarily.
+- **Smite** (`c`, `s`, then a direction; level 3+) costs 4 mana and hits an
+  adjacent enemy in that direction for `2d6 + cleric level` holy damage.
+- **Turn Undead** (`c`, then `t`; level 3+) costs 5 mana. All living undead
+  within 3 squares in line of sight take `2d6` holy damage (doubled by
+  undead vulnerability to holy) and lose their next action. It is refused
+  without spending mana or a turn if no undead are nearby.
+- **Bless** (`c`, then `b`; level 4+) costs 5 mana and grants `+2` to attack
+  rolls and damage for 5 turns.
+
+### Paladin spells
+
+- **Heal** (`c`, then `h`; level 1+) uses the same rules and cost as the
+  Cleric's Heal.
+- **Divine Ward** (`c`, then `w`; level 2+) costs 4 mana and grants `+3 AC` for
+  5 turns.
+- **Bless** (`c`, then `b`; level 3+) costs 5 mana and grants `+2` to attack
+  rolls and damage for 5 turns (shared with the Cleric's level 4 version).
+- **Smite** (`c`, then `s`, then a direction; level 5+) costs 4 mana and hits
+  an adjacent enemy in that direction for `1d6 + paladin level / 2` holy
+  damage, weaker than the Cleric's Smite.
+
+Timed buff durations count down at the end of each turn after monsters act,
+so a buff protects the caster during the turn it is cast. The debug overlay
+`D` lists current mana and active buff durations.
 
 Casting does not consume a turn if no valid target is found, no unidentified
 item exists, the caster is already at full health, the condition is already
-cured, Smite is not yet learned, the spell is unknown to that class, or mana
-is insufficient.
+cured, the spell is not yet learned, the spell is unknown to that class, a
+buff spell has no valid target (such as Turn Undead with no undead nearby or
+Blink with nowhere to go), or mana is insufficient.
 
 ## Testing
 
