@@ -1743,6 +1743,7 @@ const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
 const TILE_DOOR_OPEN: u8 = b'\'';
 const TILE_STAIRS: u8 = b'>';
+const TILE_STATUE: u8 = b'&';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PotionStack {
@@ -1855,10 +1856,10 @@ impl DungeonState {
         let (tiles, rooms, _stairs) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
-        let monsters = spawn_monsters(&rooms, 1, &mut rng, &mut named_mask);
+        let monsters = spawn_monsters(&tiles, &rooms, 1, &mut rng, &mut named_mask);
         let mut unique_mask = 0u16;
         let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
-        let items = spawn_items(&rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
+        let items = spawn_items(&tiles, &rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
 
         Self {
             tiles,
@@ -2899,16 +2900,16 @@ impl DungeonState {
         let (tiles, rooms, _stairs) = generate_level(self.seed, self.depth);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
-        self.tiles = tiles;
-        self.explored = vec![false; W * H];
         let mut named_mask = self.named_mask;
-        self.monsters = spawn_monsters(&rooms, self.depth, &mut rng, &mut named_mask);
+        self.monsters = spawn_monsters(&tiles, &rooms, self.depth, &mut rng, &mut named_mask);
         self.named_mask = named_mask;
         let mut unique_mask = self.unique_mask;
         let mut mythic_mask = self.mythic_mask.clone();
-        self.items = spawn_items(&rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
+        self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
         self.unique_mask = unique_mask;
         self.mythic_mask = mythic_mask;
+        self.tiles = tiles;
+        self.explored = vec![false; W * H];
         self.px = px as usize;
         self.py = py as usize;
         self.turn = 0;
@@ -3597,6 +3598,7 @@ impl DungeonState {
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
+                TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
                     self.draw_tile(ctx, glyph, 96)
@@ -3614,6 +3616,7 @@ impl DungeonState {
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
+                TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_CORRIDOR => {
                     self.draw_tile(ctx, b',', 96)
                 }
@@ -3637,9 +3640,14 @@ impl DungeonState {
                     continue;
                 }
                 let index = (y as usize) * W + x as usize;
-                // Open squares are lit directly. Walls are handled afterwards
-                // only when they border a visible open square.
-                if !is_opaque(self.tiles[index]) && self.has_line_of_sight(px, py, x, y) {
+                // Open squares are lit directly. Statues are opaque but should
+                // be visible themselves when they are the target of the ray.
+                // Walls are handled afterwards only when they border a visible
+                // open square.
+                let tile = self.tiles[index];
+                if (!is_opaque(tile) || tile == TILE_STATUE)
+                    && self.has_line_of_sight(px, py, x, y)
+                {
                     visible[index] = true;
                 }
             }
@@ -5308,12 +5316,20 @@ impl AutoPickup {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RoomTheme {
+    Ordinary,
+    MedusaGallery,
+    MinotaurMaze,
+}
+
 #[derive(Clone, Copy)]
 struct Room {
     x1: i32,
     y1: i32,
     x2: i32,
     y2: i32,
+    theme: RoomTheme,
 }
 
 #[derive(Clone, Copy)]
@@ -5331,6 +5347,7 @@ impl Room {
             y1: y,
             x2: x + w,
             y2: y + h,
+            theme: RoomTheme::Ordinary,
         }
     }
 
@@ -5392,7 +5409,7 @@ impl Room {
 fn generate_level(seed: u64, depth: u32) -> (Vec<u8>, Vec<Room>, (usize, usize)) {
     let mut tiles = vec![TILE_ROCK; W * H];
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
-    let rooms = generate_nethackish_rooms(&mut tiles, &mut rng);
+    let rooms = generate_nethackish_rooms(&mut tiles, depth, &mut rng);
     add_walls_around_open_tiles(&mut tiles);
     let (sx, sy) = rooms.last().map(Room::center).unwrap_or((2, 2));
     let sx = sx.clamp(1, W as i32 - 2) as usize;
@@ -5493,11 +5510,91 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
     }
 }
 
-fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mask: &mut u16) -> Vec<Monster> {
+fn room_open_cell(tiles: &[u8], x: i32, y: i32) -> bool {
+    x >= 0
+        && y >= 0
+        && x < W as i32
+        && y < H as i32
+        && tiles[(y as usize) * W + x as usize] == TILE_ROOM
+}
+
+fn find_monster_spot<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    rng: &mut R,
+    monsters: &[Monster],
+    avoid: Option<(i32, i32)>,
+) -> Option<(usize, usize)> {
+    for _ in 0..16 {
+        let x = rand_range_i32(rng, room.x1 + 1, room.x2);
+        let y = rand_range_i32(rng, room.y1 + 1, room.y2);
+        if !room_open_cell(tiles, x, y) {
+            continue;
+        }
+        let (ux, uy) = (x as usize, y as usize);
+        if avoid == Some((x, y)) || monsters.iter().any(|m| m.x == ux && m.y == uy) {
+            continue;
+        }
+        return Some((ux, uy));
+    }
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            if !room_open_cell(tiles, x, y)
+                || avoid == Some((x, y))
+                || monsters.iter().any(|m| m.x == x as usize && m.y == y as usize)
+            {
+                continue;
+            }
+            return Some((x as usize, y as usize));
+        }
+    }
+    None
+}
+
+fn place_monster_in_room<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    rng: &mut R,
+    monsters: &mut Vec<Monster>,
+    avoid: Option<(i32, i32)>,
+    mut monster: Monster,
+) -> bool {
+    if let Some((x, y)) = find_monster_spot(tiles, room, rng, monsters, avoid) {
+        monster.x = x;
+        monster.y = y;
+        monsters.push(monster);
+        true
+    } else {
+        false
+    }
+}
+
+fn themed_guardian(theme: RoomTheme, depth: u32) -> Option<Monster> {
+    match theme {
+        RoomTheme::MedusaGallery => legendary_id_by_name("Medusa")
+            .and_then(|id| Monster::new_legend(id, 0, 0, depth)),
+        RoomTheme::MinotaurMaze => Some(Monster::new(MonsterKind::Minotaur, 0, 0, depth)),
+        RoomTheme::Ordinary => None,
+    }
+}
+
+fn spawn_monsters<R: RngCore>(
+    tiles: &[u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    named_mask: &mut u16,
+) -> Vec<Monster> {
     let mut monsters: Vec<Monster> = Vec::new();
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
     for (room_index, room) in rooms.iter().enumerate() {
         if room_index == 0 {
+            continue;
+        }
+        if room.theme != RoomTheme::Ordinary {
+            if let Some(guardian) = themed_guardian(room.theme, depth) {
+                place_monster_in_room(tiles, room, rng, &mut monsters, Some(spawn), guardian);
+            }
             continue;
         }
         let room_monster_chance = (55 + depth * 3).min(85);
@@ -5518,20 +5615,14 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mas
         }
 
         for _ in 0..count {
-            for _ in 0..8 {
-                let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
-                let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-                if (x as i32, y as i32) == spawn
-                    || (x == spawn.0 as usize && y == spawn.1 as usize)
-                {
-                    continue;
-                }
-                if monsters.iter().any(|m| m.x == x && m.y == y) {
-                    continue;
-                }
-                monsters.push(Monster::new(kind, x, y, depth));
-                break;
-            }
+            place_monster_in_room(
+                tiles,
+                room,
+                rng,
+                &mut monsters,
+                Some(spawn),
+                Monster::new(kind, 0, 0, depth),
+            );
         }
     }
     if rooms.len() > 1 && depth >= 2 {
@@ -5554,18 +5645,19 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mas
                     let start = (rng.next_u32() as usize) % room_count;
                     'place: for offset in 0..room_count {
                         let room = &rooms[1 + (start + offset) % room_count];
-                        for _ in 0..10 {
-                            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
-                            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-                            if monsters.iter().any(|m| m.x == x && m.y == y) {
-                                continue;
-                            }
-                            let mut monster = Monster::new(def.kind, x, y, depth);
-                            monster.hp += def.hp_bonus;
-                            monster.max_hp += def.hp_bonus;
-                            monster.attack += def.attack_bonus;
-                            monster.name_id = def.id;
-                            monsters.push(monster);
+                        let mut monster = Monster::new(def.kind, 0, 0, depth);
+                        monster.hp += def.hp_bonus;
+                        monster.max_hp += def.hp_bonus;
+                        monster.attack += def.attack_bonus;
+                        monster.name_id = def.id;
+                        if place_monster_in_room(
+                            tiles,
+                            room,
+                            rng,
+                            &mut monsters,
+                            Some(spawn),
+                            monster,
+                        ) {
                             break 'place;
                         }
                     }
@@ -5592,16 +5684,14 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mas
                     let start = (rng.next_u32() as usize) % room_count;
                     'legend_place: for offset in 0..room_count {
                         let room = &rooms[1 + (start + offset) % room_count];
-                        for _ in 0..10 {
-                            let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
-                            let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
-                            if monsters.iter().any(|m| m.x == x && m.y == y) {
-                                continue;
-                            }
-                            let mut placed = monster;
-                            placed.x = x;
-                            placed.y = y;
-                            monsters.push(placed);
+                        if place_monster_in_room(
+                            tiles,
+                            room,
+                            rng,
+                            &mut monsters,
+                            Some(spawn),
+                            monster,
+                        ) {
                             break 'legend_place;
                         }
                     }
@@ -5613,6 +5703,7 @@ fn spawn_monsters<R: RngCore>(rooms: &[Room], depth: u32, rng: &mut R, named_mas
 }
 
 fn place_item<R: RngCore>(
+    tiles: &[u8],
     items: &mut Vec<Item>,
     room: &Room,
     rng: &mut R,
@@ -5622,12 +5713,34 @@ fn place_item<R: RngCore>(
     amount: u16,
     myth_id: u16,
 ) -> bool {
-    for _ in 0..8 {
+    for _ in 0..16 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
         let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
+        if tiles[y * W + x] != TILE_ROOM {
+            continue;
+        }
         if !items.iter().any(|i| i.x == x && i.y == y) {
             items.push(Item { x, y, kind, amount, bonus, unique, myth_id });
             return true;
+        }
+    }
+    // Fallback scan for a free floor tile (maze rooms can have many walls).
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            if tiles[(y as usize) * W + x as usize] == TILE_ROOM
+                && !items.iter().any(|i| i.x == x as usize && i.y == y as usize)
+            {
+                items.push(Item {
+                    x: x as usize,
+                    y: y as usize,
+                    kind,
+                    amount,
+                    bonus,
+                    unique,
+                    myth_id,
+                });
+                return true;
+            }
         }
     }
     false
@@ -5894,6 +6007,7 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
 }
 
 fn spawn_items<R: RngCore>(
+    tiles: &[u8],
     rooms: &[Room],
     depth: u32,
     rng: &mut R,
@@ -5907,22 +6021,22 @@ fn spawn_items<R: RngCore>(
         }
         if rng.next_u32() % 100 < 35 {
             let kind = random_potion_kind(depth, rng);
-            place_item(&mut items, room, rng, kind, 0, 0, 0, 0);
+            place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0);
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
-            place_item(&mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0);
+            place_item(tiles, &mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0);
         }
         if rng.next_u32() % 100 < 45 {
             let gear = random_magic_gear(depth, rng);
-            place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
+            place_item(tiles, &mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
         }
     }
     if rooms.len() > 1 {
         // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
         let gear = random_magic_gear(depth, rng);
-        place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
+        place_item(tiles, &mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
     }
     if rooms.len() > 1 {
         if let Some(unique) = roll_unique_for_level(depth, rng, unique_mask) {
@@ -5931,6 +6045,7 @@ fn spawn_items<R: RngCore>(
             for offset in 0..room_count {
                 let room = &rooms[1 + (start + offset) % room_count];
                 if place_item(
+                    tiles,
                     &mut items,
                     room,
                     rng,
@@ -5952,6 +6067,7 @@ fn spawn_items<R: RngCore>(
             for offset in 0..room_count {
                 let room = &rooms[1 + (start + offset) % room_count];
                 if place_item(
+                    tiles,
                     &mut items,
                     room,
                     rng,
@@ -5969,7 +6085,11 @@ fn spawn_items<R: RngCore>(
     items
 }
 
-fn generate_nethackish_rooms<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> {
+fn generate_nethackish_rooms<R: RngCore>(
+    tiles: &mut [u8],
+    depth: u32,
+    rng: &mut R,
+) -> Vec<Room> {
     let mut rooms: Vec<Room> = Vec::new();
     let mut grid_slots: [Option<usize>; GRID_W * GRID_H] = [None; GRID_W * GRID_H];
 
@@ -6030,7 +6150,262 @@ fn generate_nethackish_rooms<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<R
     }
 
     connect_room_grid(tiles, &rooms, &grid_slots, rng);
+    assign_special_rooms(tiles, &mut rooms, depth, rng);
     rooms
+}
+
+fn assign_special_rooms<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &mut [Room],
+    depth: u32,
+    rng: &mut R,
+) {
+    if depth < 4 || rooms.len() < 3 {
+        return;
+    }
+    let chance = (22 + depth * 3).min(55);
+    if rng.next_u32() % 100 >= chance {
+        return;
+    }
+
+    let mut themes = [RoomTheme::MedusaGallery, RoomTheme::MinotaurMaze];
+    if rng.next_u32() % 2 == 0 {
+        themes.swap(0, 1);
+    }
+    for theme in themes {
+        if theme == RoomTheme::MedusaGallery && legendary_id_by_name("Medusa").is_none() {
+            continue;
+        }
+        let min_width = match theme {
+            RoomTheme::MedusaGallery => 7,
+            RoomTheme::MinotaurMaze => 8,
+            RoomTheme::Ordinary => 0,
+        };
+        let min_height = match theme {
+            RoomTheme::MedusaGallery => 5,
+            RoomTheme::MinotaurMaze => 5,
+            RoomTheme::Ordinary => 0,
+        };
+        let mut candidates: Vec<usize> = Vec::new();
+        for index in 1..rooms.len().saturating_sub(1) {
+            let room = &rooms[index];
+            if room.x2 - room.x1 >= min_width
+                && room.y2 - room.y1 >= min_height
+                && room.theme == RoomTheme::Ordinary
+            {
+                candidates.push(index);
+            }
+        }
+        if candidates.is_empty() {
+            continue;
+        }
+        let index = candidates[(rng.next_u32() as usize) % candidates.len()];
+        rooms[index].theme = theme;
+        match theme {
+            RoomTheme::MedusaGallery => decorate_medusa_gallery(tiles, &rooms[index]),
+            RoomTheme::MinotaurMaze => decorate_minotaur_maze(tiles, &rooms[index], rng),
+            RoomTheme::Ordinary => {}
+        }
+        return;
+    }
+}
+
+fn legendary_id_by_name(name: &str) -> Option<u16> {
+    LEGENDS
+        .iter()
+        .position(|def| def.name.eq_ignore_ascii_case(name))
+        .map(|index| index as u16 + 1)
+}
+
+fn decorate_medusa_gallery(tiles: &mut [u8], room: &Room) {
+    // Keep the outer interior ring clear so every door remains reachable,
+    // then arrange statues in a spaced grid through the middle of the room.
+    let x_start = room.x1 + 2;
+    let x_end = room.x2 - 1;
+    let y_start = room.y1 + 2;
+    let y_end = room.y2 - 1;
+    for y in y_start..y_end {
+        for x in x_start..x_end {
+            if (x - x_start) % 2 == 0 && (y - y_start) % 2 == 0 {
+                let index = (y as usize) * W + x as usize;
+                if tiles[index] == TILE_ROOM {
+                    tiles[index] = TILE_STATUE;
+                }
+            }
+        }
+    }
+}
+
+fn decorate_minotaur_maze<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R) {
+    // Fill the interior with wall, then carve a randomized depth-first maze
+    // on an odd-spaced grid. The room boundary remains intact (and doors are
+    // preserved) so the maze reads as a distinct room.
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            tiles[(y as usize) * W + x as usize] = TILE_WALL;
+        }
+    }
+
+    let interior_w = (room.x2 - room.x1 - 1) as usize;
+    let interior_h = (room.y2 - room.y1 - 1) as usize;
+    let cols = (interior_w + 1) / 2;
+    let rows = (interior_h + 1) / 2;
+    let mut visited = vec![false; cols * rows];
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    let start = (
+        (rng.next_u32() as usize) % cols,
+        (rng.next_u32() as usize) % rows,
+    );
+    let cell_x = |cx: usize| room.x1 + 1 + 2 * cx as i32;
+    let cell_y = |cy: usize| room.y1 + 1 + 2 * cy as i32;
+    let carve = |tiles: &mut [u8], x: i32, y: i32| {
+        tiles[(y as usize) * W + x as usize] = TILE_ROOM;
+    };
+    visited[start.1 * cols + start.0] = true;
+    carve(tiles, cell_x(start.0), cell_y(start.1));
+    stack.push(start);
+
+    let mut dirs = [(0i32, 1i32), (1, 0), (0, -1), (-1, 0)];
+    while let Some(&(cx, cy)) = stack.last() {
+        for i in (1..dirs.len()).rev() {
+            let j = (rng.next_u32() as usize) % (i + 1);
+            dirs.swap(i, j);
+        }
+        let mut advanced = false;
+        for (dx, dy) in dirs {
+            let nx = cx as i32 + dx;
+            let ny = cy as i32 + dy;
+            if nx < 0 || ny < 0 || nx >= cols as i32 || ny >= rows as i32 {
+                continue;
+            }
+            let (nx, ny) = (nx as usize, ny as usize);
+            if visited[ny * cols + nx] {
+                continue;
+            }
+            let x = cell_x(cx);
+            let y = cell_y(cy);
+            carve(tiles, x + dx, y + dy);
+            carve(tiles, cell_x(nx), cell_y(ny));
+            visited[ny * cols + nx] = true;
+            stack.push((nx, ny));
+            advanced = true;
+            break;
+        }
+        if !advanced {
+            stack.pop();
+        }
+    }
+
+    // Make sure the room's boundary is solid wall except for its doors. This
+    // also covers boundary tiles that were not adjacent to a carved cell.
+    for x in room.x1..=room.x2 {
+        for y in [room.y1, room.y2] {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROCK {
+                tiles[index] = TILE_WALL;
+            }
+        }
+    }
+    for y in room.y1..=room.y2 {
+        for x in [room.x1, room.x2] {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROCK {
+                tiles[index] = TILE_WALL;
+            }
+        }
+    }
+
+    // Every door needs a route into the maze; carve the shortest path from the
+    // door's inner neighbour to the nearest existing maze corridor.
+    for y in room.y1..=room.y2 {
+        for x in room.x1..=room.x2 {
+            if x != room.x1 && x != room.x2 && y != room.y1 && y != room.y2 {
+                continue;
+            }
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] != TILE_DOOR && tiles[index] != TILE_DOOR_OPEN {
+                continue;
+            }
+            let (ix, iy) = if x == room.x1 {
+                (x + 1, y)
+            } else if x == room.x2 {
+                (x - 1, y)
+            } else if y == room.y1 {
+                (x, y + 1)
+            } else {
+                (x, y - 1)
+            };
+            connect_maze_entrance(tiles, room, ix, iy);
+        }
+    }
+}
+
+fn connect_maze_entrance(tiles: &mut [u8], room: &Room, ix: i32, iy: i32) {
+    let interior_x0 = room.x1 + 1;
+    let interior_y0 = room.y1 + 1;
+    let interior_w = (room.x2 - room.x1 - 1) as usize;
+    let interior_h = (room.y2 - room.y1 - 1) as usize;
+    if interior_w == 0 || interior_h == 0 {
+        return;
+    }
+    let local = |x: i32, y: i32| {
+        ((y - interior_y0) as usize) * interior_w + (x - interior_x0) as usize
+    };
+    if tiles[(iy as usize) * W + ix as usize] == TILE_ROOM {
+        return;
+    }
+    let mut previous: Vec<Option<(i32, i32)>> = vec![None; interior_w * interior_h];
+    let mut queue: Vec<(i32, i32)> = Vec::new();
+    queue.push((ix, iy));
+    previous[local(ix, iy)] = Some((ix, iy));
+    let mut head = 0usize;
+    let mut target: Option<(i32, i32)> = None;
+    while head < queue.len() {
+        let (cx, cy) = queue[head];
+        head += 1;
+        if (cx, cy) != (ix, iy)
+            && tiles[(cy as usize) * W + cx as usize] == TILE_ROOM
+        {
+            target = Some((cx, cy));
+            break;
+        }
+        for (dx, dy) in [(0i32, 1i32), (1, 0), (0, -1), (-1, 0)] {
+            let nx = cx + dx;
+            let ny = cy + dy;
+            if nx < interior_x0
+                || ny < interior_y0
+                || nx >= interior_x0 + interior_w as i32
+                || ny >= interior_y0 + interior_h as i32
+            {
+                continue;
+            }
+            let slot = &mut previous[local(nx, ny)];
+            if slot.is_none() {
+                *slot = Some((cx, cy));
+                queue.push((nx, ny));
+            }
+        }
+    }
+    if let Some((mut tx, mut ty)) = target {
+        loop {
+            tiles[(ty as usize) * W + tx as usize] = TILE_ROOM;
+            if (tx, ty) == (ix, iy) {
+                break;
+            }
+            match previous[local(tx, ty)] {
+                Some((px, py)) => {
+                    tx = px;
+                    ty = py;
+                }
+                None => break,
+            }
+        }
+    } else {
+        // Defensive fallback: at least connect the door to the room center.
+        let (cx, cy) = room.center();
+        tiles[(iy as usize) * W + ix as usize] = TILE_ROOM;
+        tiles[(cy as usize) * W + cx as usize] = TILE_ROOM;
+    }
 }
 
 fn connect_room_grid<R: RngCore>(
@@ -6301,7 +6676,7 @@ fn bresenham_line(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
 }
 
 fn is_opaque(tile: u8) -> bool {
-    matches!(tile, TILE_WALL | TILE_ROCK | TILE_DOOR)
+    matches!(tile, TILE_WALL | TILE_ROCK | TILE_DOOR | TILE_STATUE)
 }
 
 fn add_walls_around_open_tiles(tiles: &mut [u8]) {
@@ -7620,10 +7995,10 @@ mod tests {
 
         let mut saw_group = false;
         for seed in 0..100u64 {
-            let (_, rooms, _) = generate_level(seed, 4);
+            let (tiles, rooms, _) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0xabcd);
             let mut named_mask = 0u16;
-            let monsters = spawn_monsters(&rooms, 4, &mut rng, &mut named_mask);
+            let monsters = spawn_monsters(&tiles, &rooms, 4, &mut rng, &mut named_mask);
             for kind in [
                 MonsterKind::Goblin,
                 MonsterKind::GoblinArcher,
@@ -8059,9 +8434,9 @@ mod tests {
         let mut seen = [false; NAMED_MONSTERS.len()];
         let mut found = 0usize;
         for seed in 0..200u64 {
-            let (_, rooms, _) = generate_level(seed, 6);
+            let (tiles, rooms, _) = generate_level(seed, 6);
             let mut rng = GameRng::new(seed ^ 0x55aa);
-            let monsters = spawn_monsters(&rooms, 6, &mut rng, &mut mask);
+            let monsters = spawn_monsters(&tiles, &rooms, 6, &mut rng, &mut mask);
             for monster in monsters.iter().filter(|m| m.name_id > 0) {
                 let index = monster.name_id as usize - 1;
                 assert!(!seen[index], "{} spawned twice", monster.name());
@@ -8397,10 +8772,10 @@ mod tests {
         }
         let mut found = None;
         for seed in 0..100u64 {
-            let (_, rooms, _) = generate_level(seed, 6);
+            let (tiles, rooms, _) = generate_level(seed, 6);
             let mut rng = GameRng::new(seed ^ 0x1234);
             let mut named_mask = 0u16;
-            let monsters = spawn_monsters(&rooms, 6, &mut rng, &mut named_mask);
+            let monsters = spawn_monsters(&tiles, &rooms, 6, &mut rng, &mut named_mask);
             if let Some(monster) = monsters.into_iter().find(|m| m.legend_id > 0) {
                 found = Some(monster);
                 break;
@@ -8582,6 +8957,163 @@ mod tests {
         assert!(text.contains("restores"), "{text}");
         assert!(state.quaff_potion(letter));
         assert!(state.potion_stacks.is_empty());
+    }
+
+    #[test]
+    fn custom_rooms_for_medusa_and_minotaur_generate_with_guardians() {
+        let mut saw_statue_room = false;
+        let mut saw_maze_room = false;
+        for seed in 0..400u64 {
+            let (tiles, rooms, _) = generate_level(seed, 4);
+            for (room_index, room) in rooms.iter().enumerate() {
+                match room.theme {
+                    RoomTheme::MedusaGallery => {
+                        let mut statues = 0usize;
+                        let mut floor = 0usize;
+                        for y in (room.y1 + 1)..room.y2 {
+                            for x in (room.x1 + 1)..room.x2 {
+                                match tiles[(y as usize) * W + x as usize] {
+                                    TILE_STATUE => statues += 1,
+                                    TILE_ROOM => floor += 1,
+                                    _ => {}
+                                }
+                            }
+                        }
+                        assert!(statues >= 2, "Medusa room needs statues, found {statues}");
+                        assert!(floor > statues, "Medusa room needs walkable floor");
+                        let mut rng = GameRng::new(seed ^ 0x77);
+                        let mut mask = 0u16;
+                        let monsters = spawn_monsters(&tiles, &rooms, 4, &mut rng, &mut mask);
+                        let medusa = monsters
+                            .iter()
+                            .find(|m| m.name() == "Medusa")
+                            .expect("Medusa should guard her statue gallery");
+                        assert!(medusa.legend_id > 0);
+                        assert!(
+                            (medusa.x as i32) > room.x1
+                                && (medusa.x as i32) < room.x2
+                                && (medusa.y as i32) > room.y1
+                                && (medusa.y as i32) < room.y2,
+                            "Medusa spawned outside room {room_index}"
+                        );
+                        assert_eq!(tiles[medusa.y * W + medusa.x], TILE_ROOM);
+                        let mut state = DungeonState::new_with_seed(seed);
+                        state.tiles = tiles.clone();
+                        let ys = (room.y1 + 1)..room.y2;
+                        let xs = (room.x1 + 1)..room.x2;
+                        let mut checked = false;
+                        'statue_check: for y in ys {
+                            for x in xs.clone() {
+                                if state.tile(x as usize, y as usize) == TILE_STATUE {
+                                    assert!(!state.is_walkable(x, y));
+                                    checked = true;
+                                    break 'statue_check;
+                                }
+                            }
+                        }
+                        assert!(checked);
+                        saw_statue_room = true;
+                    }
+                    RoomTheme::MinotaurMaze => {
+                        let interior_w = (room.x2 - room.x1 - 1) as usize;
+                        let interior_h = (room.y2 - room.y1 - 1) as usize;
+                        let mut walls = 0usize;
+                        let mut floors = 0usize;
+                        let mut start = None;
+                        for y in (room.y1 + 1)..room.y2 {
+                            for x in (room.x1 + 1)..room.x2 {
+                                match tiles[(y as usize) * W + x as usize] {
+                                    TILE_WALL => walls += 1,
+                                    TILE_ROOM => {
+                                        floors += 1;
+                                        if start.is_none() {
+                                            start = Some((x, y));
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        assert!(walls > 0, "maze room needs interior walls");
+                        assert!(floors > 0, "maze room needs a path");
+                        // Every floor square must be connected to every other.
+                        let mut visited = vec![false; interior_w * interior_h];
+                        let mut queue = Vec::new();
+                        let start = start.unwrap();
+                        let local = |x: i32, y: i32| {
+                            ((y - (room.y1 + 1)) as usize) * interior_w
+                                + (x - (room.x1 + 1)) as usize
+                        };
+                        queue.push(start);
+                        visited[local(start.0, start.1)] = true;
+                        let mut head = 0usize;
+                        while head < queue.len() {
+                            let (cx, cy) = queue[head];
+                            head += 1;
+                            for (dx, dy) in [(0i32, 1i32), (1, 0), (0, -1), (-1, 0)] {
+                                let nx = cx + dx;
+                                let ny = cy + dy;
+                                if nx <= room.x1 || ny <= room.y1 || nx >= room.x2 || ny >= room.y2 {
+                                    continue;
+                                }
+                                let slot = local(nx, ny);
+                                if !visited[slot] && tiles[(ny as usize) * W + nx as usize] == TILE_ROOM {
+                                    visited[slot] = true;
+                                    queue.push((nx, ny));
+                                }
+                            }
+                        }
+                        assert_eq!(queue.len(), floors, "maze floor should be fully connected");
+                        // Ensure each door has a walkable inner neighbor.
+                        for y in room.y1..=room.y2 {
+                            for x in room.x1..=room.x2 {
+                                if x != room.x1 && x != room.x2 && y != room.y1 && y != room.y2 {
+                                    continue;
+                                }
+                                let tile = tiles[(y as usize) * W + x as usize];
+                                if tile != TILE_DOOR && tile != TILE_DOOR_OPEN {
+                                    continue;
+                                }
+                                let (ix, iy) = if x == room.x1 {
+                                    (x + 1, y)
+                                } else if x == room.x2 {
+                                    (x - 1, y)
+                                } else if y == room.y1 {
+                                    (x, y + 1)
+                                } else {
+                                    (x, y - 1)
+                                };
+                                assert_eq!(
+                                    tiles[(iy as usize) * W + ix as usize], TILE_ROOM,
+                                    "door at ({x},{y}) must open into the maze"
+                                );
+                            }
+                        }
+                        let mut rng = GameRng::new(seed ^ 0x99);
+                        let mut mask = 0u16;
+                        let monsters = spawn_monsters(&tiles, &rooms, 4, &mut rng, &mut mask);
+                        let minotaur = monsters
+                            .iter()
+                            .find(|m| {
+                                m.kind == MonsterKind::Minotaur
+                                    && (m.x as i32) > room.x1
+                                    && (m.x as i32) < room.x2
+                                    && (m.y as i32) > room.y1
+                                    && (m.y as i32) < room.y2
+                            })
+                            .expect("a minotaur should guard the maze");
+                        assert_eq!(tiles[minotaur.y * W + minotaur.x], TILE_ROOM);
+                        saw_maze_room = true;
+                    }
+                    RoomTheme::Ordinary => {}
+                }
+            }
+            if saw_statue_room && saw_maze_room {
+                break;
+            }
+        }
+        assert!(saw_statue_room, "no Medusa statue gallery generated");
+        assert!(saw_maze_room, "no Minotaur maze generated");
     }
 
 }

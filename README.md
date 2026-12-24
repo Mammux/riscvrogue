@@ -373,6 +373,21 @@ playthrough. Names that duplicate a handcrafted unique artifact (such as
 Excalibur, Gungnir, Mjolnir, and Nandaka) remain in the catalogue, while the
 handcrafted artifact takes precedence for spawning.
 
+## Custom monster rooms
+
+Starting at depth 4, a level may include a themed room guarded by a specific
+creature:
+
+- **Medusa's statue gallery** — a room laid out with rows of gray `&` statues.
+  The statues block movement and line of sight, and Medusa guards the room.
+- **Minotaur's maze** — a room containing a randomized depth-first maze. Every
+  door is carved through to the maze corridors, and a minotaur guards the
+  interior.
+
+Themed rooms replace the room's ordinary monster spawn with their guardian
+(Medusa is a legendary creature and still counts as encountered for
+`#monster`). They are generated deterministically from the level seed.
+
 ## Monsters
 
 Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
