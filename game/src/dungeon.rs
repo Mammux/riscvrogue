@@ -9279,7 +9279,13 @@ mod tests {
         killing_state.rng = rng_with_hit_rolls(&[14]);
         killing_state.attack_monster(0);
         assert!(!killing_state.monsters[0].is_alive());
-        let message = core::str::from_utf8(killing_state.messages.last().unwrap()).unwrap();
+        let message = killing_state
+            .messages
+            .iter()
+            .rev()
+            .filter_map(|m| core::str::from_utf8(m).ok())
+            .find(|m| m.contains("You slay"))
+            .expect("killing blow message should remain in history");
         assert!(message.contains("It was vulnerable to fire damage!"), "{message}");
         assert!(!message.contains("It is vulnerable"), "{message}");
 
