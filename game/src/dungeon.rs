@@ -3224,8 +3224,8 @@ impl DungeonState {
                     let color = if self.options.color && !visible { 32 } else { 92 };
                     self.draw_tile(ctx, 0xFA, color)
                 }
-                TILE_DOOR => self.draw_tile(ctx, 0xFE, 93),
-                TILE_DOOR_OPEN => self.draw_tile(ctx, b'\'', 93),
+                TILE_DOOR => self.draw_tile(ctx, b'+', 33),
+                TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
@@ -3241,8 +3241,8 @@ impl DungeonState {
                     let color = if self.options.color && !visible { 32 } else { 92 };
                     self.draw_tile(ctx, b'.', color)
                 }
-                TILE_DOOR => self.draw_tile(ctx, b'+', 93),
-                TILE_DOOR_OPEN => self.draw_tile(ctx, b'\'', 93),
+                TILE_DOOR => self.draw_tile(ctx, b'+', 33),
+                TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_CORRIDOR => {
                     self.draw_tile(ctx, b',', 96)
