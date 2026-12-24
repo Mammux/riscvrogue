@@ -194,9 +194,10 @@ impl MonsterKind {
         )
     }
 
-    pub(crate) fn regeneration(self) -> i32 {
+    /// Effective Constitution used for natural regeneration (10 = 1 HP / 5 turns).
+    pub(crate) fn regeneration_constitution(self) -> i32 {
         match self {
-            MonsterKind::Troll | MonsterKind::FrostTroll => 2,
+            MonsterKind::Troll | MonsterKind::FrostTroll => 18,
             MonsterKind::Skeleton
             | MonsterKind::Wraith
             | MonsterKind::Lich
@@ -205,8 +206,21 @@ impl MonsterKind {
             | MonsterKind::Banshee
             | MonsterKind::Draugr
             | MonsterKind::Rusalka => 0,
-            _ => 1,
+            _ => 10,
         }
+    }
+
+    pub(crate) fn regeneration_period(self) -> u8 {
+        let con = self.regeneration_constitution();
+        if con <= 0 {
+            0
+        } else {
+            (50 / con).clamp(1, 20) as u8
+        }
+    }
+
+    pub(crate) fn regeneration(self) -> i32 {
+        i32::from(self.regeneration_period() > 0)
     }
 
     #[allow(dead_code)]
@@ -2588,6 +2602,11 @@ impl DungeonState {
             .max(1)
     }
 
+    fn regeneration_period(&self) -> u8 {
+        let con = (self.constitution - if self.diseased { 2 } else { 0 }).max(1);
+        (50 / con).clamp(1, 20) as u8
+    }
+
     fn xp_for_next_level(level: u32) -> i32 {
         let l = level.min(1000) as i64;
         (20 * l * l).min(i32::MAX as i64) as i32
@@ -4357,24 +4376,26 @@ impl DungeonState {
                 self.monsters[index].energy -= threshold;
                 self.monster_turn(index);
             }
-            let (regen, alive, hp, max_hp, name) = {
+            let (period, alive, hp, max_hp, name) = {
                 let monster = &self.monsters[index];
                 (
-                    monster.kind.regeneration(),
+                    monster.kind.regeneration_period(),
                     monster.is_alive(),
                     monster.hp,
                     monster.max_hp,
                     monster.name(),
                 )
             };
-            if regen > 0 && alive && hp < max_hp {
-                let healed = (max_hp - hp).min(regen);
-                self.monsters[index].hp = hp + healed;
+            if period > 0
+                && alive
+                && hp < max_hp
+                && self.turn % period as u64 == 0
+            {
+                self.monsters[index].hp = hp + 1;
                 self.record_debug(alloc::format!(
-                    "{} regenerated {} hit points ({} / {}).",
+                    "{} regenerated 1 hit point ({} / {}).",
                     capitalize(name),
-                    healed,
-                    hp + healed,
+                    hp + 1,
                     max_hp
                 ));
             }
@@ -4405,18 +4426,19 @@ impl DungeonState {
                 self.set_message("You die in the dungeon.");
             }
         }
-        if !self.is_dead()
-            && !poison_ticked
-            && !self.diseased
-            && self.hit_points > 0
-            && self.hit_points < self.max_hp()
-        {
-            self.hit_points += 1;
-            self.record_debug(alloc::format!(
-                "Natural regeneration restored 1 hit point ({}/{}).",
-                self.hit_points,
-                self.max_hp()
-            ));
+        let _ = poison_ticked;
+        if !self.is_dead() && self.hit_points > 0 && self.hit_points < self.max_hp() {
+            let period = self.regeneration_period();
+            if self.turn % period as u64 == 0 {
+                self.hit_points += 1;
+                self.record_debug(alloc::format!(
+                    "Natural regeneration (CON {}, every {} turns) restored 1 hit point ({}/{}).",
+                    self.constitution - if self.diseased { 2 } else { 0 },
+                    period,
+                    self.hit_points,
+                    self.max_hp()
+                ));
+            }
         }
     }
 
@@ -5882,8 +5904,7 @@ mod tests {
         state.dexterity = 0;
         state.end_turn();
         assert_eq!(state.turn, 1);
-        // 20 damage, then 1 point of natural regeneration.
-        assert_eq!(state.hit_points, hp - 19);
+        assert_eq!(state.hit_points, hp - 20);
     }
 
     #[test]
@@ -7077,10 +7098,12 @@ mod tests {
             attack: 0,
             kind: MonsterKind::Troll,
         });
-        state.end_turn();
-        assert_eq!(state.monsters[0].hp, 7);
+        state.end_turn(); // turn 1: troll regeneration period is 2, so no heal yet
+        assert_eq!(state.monsters[0].hp, 5);
+        state.end_turn(); // turn 2: heals 1
+        assert_eq!(state.monsters[0].hp, 6);
         let log = alloc::string::String::from_utf8_lossy(state.debug_log.last().unwrap()).into_owned();
-        assert!(log.contains("regenerated 2"), "{log}");
+        assert!(log.contains("regenerated 1"), "{log}");
 
         let mut saw_group = false;
         for seed in 0..100u64 {
@@ -7127,8 +7150,7 @@ mod tests {
         let damage = (sim.next_u32() % 6 + 1) as i32;
         let hp = state.hit_points;
         state.end_turn();
-        // One point of damage is restored by natural regeneration.
-        assert_eq!(state.hit_points, hp - damage + 1);
+        assert_eq!(state.hit_points, hp - damage);
         assert_eq!((state.monsters[0].x, state.monsters[0].y), (14, 10));
         let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(message.contains("goblin archer shoots you"), "{message}");
@@ -7695,33 +7717,44 @@ mod tests {
     }
 
     #[test]
-    fn natural_regeneration_heals_player_and_most_monsters_by_one() {
+    fn natural_regeneration_is_based_on_constitution() {
         let mut state = DungeonState::new_with_seed(122);
         state.monsters.clear();
+        state.constitution = 10;
+        assert_eq!(state.regeneration_period(), 5);
         state.hit_points = state.max_hp() - 5;
         let before = state.hit_points;
+        for _ in 0..4 {
+            state.end_turn();
+        }
+        assert_eq!(state.hit_points, before, "CON 10 regenerates only every 5 turns");
         state.end_turn();
         assert_eq!(state.hit_points, before + 1);
 
-        // Poison suppresses natural healing for that turn.
-        state.poisoned_turns = 2;
-        let before = state.hit_points;
-        state.end_turn();
-        assert_eq!(state.hit_points, before - 1); // 1 poison damage, no regen
-        assert_eq!(state.poisoned_turns, 1);
+        state.constitution = 20;
+        assert_eq!(state.regeneration_period(), 2);
+        state.constitution = 5;
+        assert_eq!(state.regeneration_period(), 10);
+        state.constitution = 12;
+        state.diseased = true; // effective CON 10
+        assert_eq!(state.regeneration_period(), 5);
+        state.diseased = false;
 
-        // A wounded rat regenerates 1; an undead skeleton does not.
-        state.poisoned_turns = 0;
+        // Monsters use the same Constitution-based cadence.
+        assert_eq!(MonsterKind::Rat.regeneration_period(), 5);
+        assert_eq!(MonsterKind::Troll.regeneration_period(), 2);
+        assert_eq!(MonsterKind::Lich.regeneration_period(), 0);
+
+        let mut state = DungeonState::new_with_seed(123);
+        state.px = 20;
+        state.py = 20;
+        state.turn = 4;
         state.monsters.clear();
         state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, kind: MonsterKind::Rat });
         state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, name_id: 0, kind: MonsterKind::Skeleton });
-        state.px = 20;
-        state.py = 20;
-        state.end_turn();
+        state.end_turn(); // turn 5
         assert_eq!(state.monsters[0].hp, 6);
         assert_eq!(state.monsters[1].hp, 5);
-        assert_eq!(MonsterKind::Troll.regeneration(), 2);
-        assert_eq!(MonsterKind::Lich.regeneration(), 0);
     }
 
     #[test]

@@ -383,10 +383,12 @@ save). They use bright gold glyphs and their own names in combat messages:
 
 ## Natural regeneration
 
-The player and most monsters regain 1 HP at the end of each turn while below
-maximum HP. The player does not regenerate on a turn where poison deals damage
-or while diseased. Trolls and frost trolls regenerate 2 HP per turn instead;
-skeletons, wraiths, and liches do not regenerate naturally.
+Natural regeneration is based on Constitution: a creature regains 1 HP every
+`clamp(50 / CON, 1, 20)` turns while below maximum HP. CON 10 therefore heals
+1 HP every 5 turns, CON 20 every 2 turns, and CON 5 every 10 turns. Disease
+lowers the player's effective CON by 2, slowing recovery. Most monsters use
+CON 10; trolls and frost trolls have CON 18 and heal every 2 turns; skeletons,
+wraiths, liches, and other undead do not regenerate.
 
 ## Classes and character levels
 
