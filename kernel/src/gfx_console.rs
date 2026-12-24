@@ -183,6 +183,11 @@ impl FramebufferConsole {
             .map_err(|_| GraphicsInitError::Driver)?;
 
         let (width, height) = Self::resolution_for(FontMode::Regular8x8);
+        // QEMU's Cocoa backend can keep its initial scanout stretched to the
+        // full-screen window until it sees a display mode change. Prime it
+        // with a small temporary mode so the very first visible frame uses
+        // the final mode with aspect-preserving letterboxing.
+        let _ = gpu.change_resolution(320, 200);
         let fb = gpu
             .change_resolution(width, height)
             .map_err(|_| GraphicsInitError::Driver)?;
