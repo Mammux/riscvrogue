@@ -194,6 +194,11 @@ unarmed) and the ability that weapon uses:
 | Goblin sword | d8 | STR |
 | Flaming longsword | d8 | STR, fire damage |
 | Frost longsword | d8 | STR, cold damage |
+| Warhammer | d8 | STR, bludgeoning |
+| Radiant mace | d8 | STR, radiant |
+| Holy blade | d10 | STR, holy |
+| Unholy blade | d10 | STR, unholy |
+| Necrotic scythe | d10 | STR, necrotic, x3 critical |
 | Steel longsword | d10 | STR |
 | Silvered sword | d10 | STR |
 | Scythe | d10 | STR |
@@ -210,13 +215,19 @@ exceeds the target's AC by 10 or more, the hit is critical: weapon damage is
 doubled, or tripled for a scythe. Critical hits are announced in the combat
 messages and detailed in the debug log.
 
-Damage has a type: physical, fire, cold, or poison. Flaming and frost
-longswords deal fire and cold damage respectively; other weapons are
-physical. Monsters can be immune (0 damage) or vulnerable (double damage).
-The frost troll is immune to cold and vulnerable to fire; the fire imp is
-immune to fire and vulnerable to cold; skeletons and wraiths are immune to
-poison. Immunity and vulnerability are reported in combat messages and the
-debug log.
+Damage has one of ten types: slashing, piercing, bludgeoning, fire, cold,
+poison, holy, unholy, necrotic, or radiant. Daggers, rapiers, and short swords
+deal piercing damage; most swords and claws deal slashing; the warhammer deals
+bludgeoning; unarmed attacks deal bludgeoning. Elemental and aligned weapons
+use their own type (fire, cold, holy, unholy, radiant, necrotic).
+
+Monsters can be immune (0 damage) or vulnerable (double damage): frost trolls
+are immune to cold and vulnerable to fire; fire imps are immune to fire and
+unholy and vulnerable to cold and holy; skeletons are immune to poison and
+necrotic and vulnerable to bludgeoning, holy, and radiant (and still absorb
+2 from slashing/piercing); wraiths are immune to poison, necrotic, and unholy
+and vulnerable to holy and radiant. Immunities and vulnerabilities are
+reported in combat messages and the debug log.
 
 Wielding weapons in both hands gives two attacks per round. If both weapons
 are light (rusty dagger, rapier, goblin sword) both attacks are at full

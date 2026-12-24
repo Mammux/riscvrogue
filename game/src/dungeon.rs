@@ -118,21 +118,27 @@ impl MonsterKind {
 
     pub(crate) fn damage_type(self) -> DamageType {
         match self {
-            MonsterKind::FrostTroll => DamageType::Cold,
+            MonsterKind::Rat | MonsterKind::Bat | MonsterKind::Snake => DamageType::Piercing,
+            MonsterKind::Wraith => DamageType::Necrotic,
             MonsterKind::FireImp => DamageType::Fire,
-            _ => DamageType::Physical,
+            MonsterKind::FrostTroll => DamageType::Cold,
+            _ => DamageType::Slashing,
         }
     }
 
     /// Damage multiplier when this monster is hit by a damage type:
     /// 0 = immune, 2 = vulnerable, 1 = normal.
     pub(crate) fn damage_multiplier(self, damage_type: DamageType) -> i32 {
+        use DamageType::*;
         match (self, damage_type) {
-            (MonsterKind::FrostTroll, DamageType::Cold)
-            | (MonsterKind::FireImp, DamageType::Fire)
-            | (MonsterKind::Skeleton | MonsterKind::Wraith, DamageType::Poison) => 0,
-            (MonsterKind::FrostTroll, DamageType::Fire)
-            | (MonsterKind::FireImp, DamageType::Cold) => 2,
+            (MonsterKind::FrostTroll, Cold)
+            | (MonsterKind::FireImp, Fire | Unholy)
+            | (MonsterKind::Skeleton, Poison | Necrotic)
+            | (MonsterKind::Wraith, Poison | Necrotic | Unholy) => 0,
+            (MonsterKind::FrostTroll, Fire)
+            | (MonsterKind::FireImp, Cold | Holy)
+            | (MonsterKind::Skeleton, Bludgeoning | Holy | Radiant)
+            | (MonsterKind::Wraith, Holy | Radiant) => 2,
             _ => 1,
         }
     }
@@ -231,6 +237,11 @@ pub enum ItemKind {
     RingOfHaste = 47,
     FlamingLongsword = 48,
     FrostLongsword = 49,
+    Warhammer = 50,
+    HolyBlade = 51,
+    UnholyBlade = 52,
+    RadiantMace = 53,
+    NecroticScythe = 54,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -238,19 +249,31 @@ pub(crate) const MAX_CARRY: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DamageType {
-    Physical,
+    Slashing,
+    Piercing,
+    Bludgeoning,
     Fire,
     Cold,
     Poison,
+    Holy,
+    Unholy,
+    Necrotic,
+    Radiant,
 }
 
 impl DamageType {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            DamageType::Physical => "physical",
+            DamageType::Slashing => "slashing",
+            DamageType::Piercing => "piercing",
+            DamageType::Bludgeoning => "bludgeoning",
             DamageType::Fire => "fire",
             DamageType::Cold => "cold",
             DamageType::Poison => "poison",
+            DamageType::Holy => "holy",
+            DamageType::Unholy => "unholy",
+            DamageType::Necrotic => "necrotic",
+            DamageType::Radiant => "radiant",
         }
     }
 }
@@ -275,7 +298,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 50] = [
+const ITEM_KINDS: [ItemKind; 55] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -326,6 +349,11 @@ const ITEM_KINDS: [ItemKind; 50] = [
     ItemKind::RingOfHaste,
     ItemKind::FlamingLongsword,
     ItemKind::FrostLongsword,
+    ItemKind::Warhammer,
+    ItemKind::HolyBlade,
+    ItemKind::UnholyBlade,
+    ItemKind::RadiantMace,
+    ItemKind::NecroticScythe,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -427,6 +455,11 @@ impl ItemKind {
             | ItemKind::Scythe
             | ItemKind::FlamingLongsword
             | ItemKind::FrostLongsword
+            | ItemKind::Warhammer
+            | ItemKind::HolyBlade
+            | ItemKind::UnholyBlade
+            | ItemKind::RadiantMace
+            | ItemKind::NecroticScythe
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::CopperEarring
@@ -537,6 +570,11 @@ impl ItemKind {
             ItemKind::RingOfHaste => "ring of haste",
             ItemKind::FlamingLongsword => "flaming longsword",
             ItemKind::FrostLongsword => "frost longsword",
+            ItemKind::Warhammer => "warhammer",
+            ItemKind::HolyBlade => "holy blade",
+            ItemKind::UnholyBlade => "unholy blade",
+            ItemKind::RadiantMace => "radiant mace",
+            ItemKind::NecroticScythe => "necrotic scythe",
         }
     }
 
@@ -586,6 +624,10 @@ impl ItemKind {
                 | ItemKind::BootsOfSwiftness
                 | ItemKind::FlamingLongsword
                 | ItemKind::FrostLongsword
+                | ItemKind::HolyBlade
+                | ItemKind::UnholyBlade
+                | ItemKind::RadiantMace
+                | ItemKind::NecroticScythe
         )
     }
 
@@ -628,7 +670,8 @@ impl ItemKind {
             | ItemKind::GoblinSword
             | ItemKind::GoblinArmor
             | ItemKind::SilverEarring
-            | ItemKind::SilverRing => 2,
+            | ItemKind::SilverRing
+            | ItemKind::Warhammer => 2,
             ItemKind::SteelShield
             | ItemKind::IronHelmet
             | ItemKind::StuddedTrousers
@@ -641,7 +684,8 @@ impl ItemKind {
             | ItemKind::ChainMail
             | ItemKind::IronBoots
             | ItemKind::Scythe
-            | ItemKind::RingOfLight => 4,
+            | ItemKind::RingOfLight
+            | ItemKind::RadiantMace => 4,
             ItemKind::SilveredSword
             | ItemKind::PlateArmor
             | ItemKind::GauntletsOfStrength
@@ -652,7 +696,8 @@ impl ItemKind {
             ItemKind::BootsOfSwiftness
             | ItemKind::FlamingLongsword
             | ItemKind::FrostLongsword => 6,
-            ItemKind::RunedSword | ItemKind::RunicArmor => 8,
+            ItemKind::HolyBlade | ItemKind::UnholyBlade => 7,
+            ItemKind::RunedSword | ItemKind::RunicArmor | ItemKind::NecroticScythe => 8,
             ItemKind::Potion | ItemKind::Gold => 1,
             ItemKind::CurePoisonPotion => 2,
             ItemKind::CureDiseasePotion => 3,
@@ -671,7 +716,12 @@ impl ItemKind {
             | ItemKind::ShortSword
             | ItemKind::Scythe
             | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword => &WEAPON_SLOTS,
+            | ItemKind::FrostLongsword
+            | ItemKind::Warhammer
+            | ItemKind::HolyBlade
+            | ItemKind::UnholyBlade
+            | ItemKind::RadiantMace
+            | ItemKind::NecroticScythe => &WEAPON_SLOTS,
             ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
             ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
             ItemKind::CopperEarring
@@ -758,6 +808,11 @@ impl ItemKind {
                 | ItemKind::Scythe
                 | ItemKind::FlamingLongsword
                 | ItemKind::FrostLongsword
+                | ItemKind::Warhammer
+                | ItemKind::HolyBlade
+                | ItemKind::UnholyBlade
+                | ItemKind::RadiantMace
+                | ItemKind::NecroticScythe
         )
     }
 
@@ -768,10 +823,15 @@ impl ItemKind {
             ItemKind::IronLongsword
             | ItemKind::GoblinSword
             | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword => Dice::new(1, 8),
+            | ItemKind::FrostLongsword
+            | ItemKind::Warhammer
+            | ItemKind::RadiantMace => Dice::new(1, 8),
             ItemKind::SteelLongsword
             | ItemKind::SilveredSword
-            | ItemKind::Scythe => Dice::new(1, 10),
+            | ItemKind::Scythe
+            | ItemKind::HolyBlade
+            | ItemKind::UnholyBlade
+            | ItemKind::NecroticScythe => Dice::new(1, 10),
             ItemKind::RunedSword => Dice::new(1, 12),
             _ => Dice::new(1, 2),
         }
@@ -779,16 +839,22 @@ impl ItemKind {
 
     pub(crate) fn critical_multiplier(self) -> i32 {
         match self {
-            ItemKind::Scythe => 3,
+            ItemKind::Scythe | ItemKind::NecroticScythe => 3,
             _ => 2,
         }
     }
 
     pub(crate) fn damage_type(self) -> DamageType {
         match self {
+            ItemKind::RustyDagger | ItemKind::Rapier | ItemKind::ShortSword => DamageType::Piercing,
+            ItemKind::Warhammer => DamageType::Bludgeoning,
             ItemKind::FlamingLongsword => DamageType::Fire,
             ItemKind::FrostLongsword => DamageType::Cold,
-            _ => DamageType::Physical,
+            ItemKind::HolyBlade => DamageType::Holy,
+            ItemKind::UnholyBlade => DamageType::Unholy,
+            ItemKind::RadiantMace => DamageType::Radiant,
+            ItemKind::NecroticScythe => DamageType::Necrotic,
+            _ => DamageType::Slashing,
         }
     }
 
@@ -808,6 +874,9 @@ impl ItemKind {
             ItemKind::RustyDagger => "stabs",
             ItemKind::Rapier => "pierces",
             ItemKind::GoblinSword => "hacks",
+            ItemKind::Warhammer => "crushes",
+            ItemKind::RadiantMace => "smashes",
+            ItemKind::Scythe | ItemKind::NecroticScythe => "reaps",
             _ => "slashes",
         }
     }
@@ -2583,7 +2652,7 @@ impl DungeonState {
                 "   {} damage {}d{} + {} ({} {} + {} magic + {} WIS + {} level) = {}-{}{}\n",
                 weapon
                     .map(|gear| gear.kind.damage_type().label())
-                    .unwrap_or("physical"),
+                    .unwrap_or("bludgeoning"),
                 parts.dice.count,
                 parts.dice.sides,
                 parts.modifier_total(),
@@ -2863,10 +2932,10 @@ impl DungeonState {
             let crit_damage = normal_damage * crit_multiplier;
             let damage_type = weapon
                 .map(|gear| gear.kind.damage_type())
-                .unwrap_or(DamageType::Physical);
+                .unwrap_or(DamageType::Bludgeoning);
             let type_multiplier = kind.damage_multiplier(damage_type);
             let typed_damage = crit_damage * type_multiplier;
-            let soak = if damage_type == DamageType::Physical {
+            let soak = if matches!(damage_type, DamageType::Slashing | DamageType::Piercing) {
                 kind.damage_soak()
             } else {
                 0
@@ -3963,7 +4032,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 42] = [
+const GEAR_LOOT: [ItemKind; 47] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -3973,6 +4042,11 @@ const GEAR_LOOT: [ItemKind; 42] = [
     ItemKind::RunedSword,
     ItemKind::FlamingLongsword,
     ItemKind::FrostLongsword,
+    ItemKind::Warhammer,
+    ItemKind::RadiantMace,
+    ItemKind::HolyBlade,
+    ItemKind::UnholyBlade,
+    ItemKind::NecroticScythe,
     ItemKind::Scythe,
     ItemKind::WoodenShield,
     ItemKind::SteelShield,
@@ -4679,7 +4753,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 42);
+        assert_eq!(GEAR_LOOT.len(), 47);
     }
 
     #[test]
@@ -6019,7 +6093,19 @@ mod tests {
     fn elemental_weapons_trigger_immunities_and_vulnerabilities() {
         assert_eq!(ItemKind::FlamingLongsword.damage_type(), DamageType::Fire);
         assert_eq!(ItemKind::FrostLongsword.damage_type(), DamageType::Cold);
-        assert_eq!(ItemKind::IronLongsword.damage_type(), DamageType::Physical);
+        assert_eq!(ItemKind::IronLongsword.damage_type(), DamageType::Slashing);
+        assert_eq!(ItemKind::Rapier.damage_type(), DamageType::Piercing);
+        assert_eq!(ItemKind::Warhammer.damage_type(), DamageType::Bludgeoning);
+        assert_eq!(ItemKind::FlamingLongsword.damage_type(), DamageType::Fire);
+        assert_eq!(ItemKind::FrostLongsword.damage_type(), DamageType::Cold);
+        assert_eq!(ItemKind::HolyBlade.damage_type(), DamageType::Holy);
+        assert_eq!(ItemKind::UnholyBlade.damage_type(), DamageType::Unholy);
+        assert_eq!(ItemKind::RadiantMace.damage_type(), DamageType::Radiant);
+        assert_eq!(ItemKind::NecroticScythe.damage_type(), DamageType::Necrotic);
+        assert_eq!(MonsterKind::Skeleton.damage_multiplier(DamageType::Bludgeoning), 2);
+        assert_eq!(MonsterKind::Skeleton.damage_multiplier(DamageType::Radiant), 2);
+        assert_eq!(MonsterKind::Wraith.damage_multiplier(DamageType::Necrotic), 0);
+        assert_eq!(MonsterKind::Wraith.damage_multiplier(DamageType::Radiant), 2);
         assert_eq!(MonsterKind::FrostTroll.damage_multiplier(DamageType::Cold), 0);
         assert_eq!(MonsterKind::FrostTroll.damage_multiplier(DamageType::Fire), 2);
         assert_eq!(MonsterKind::FireImp.damage_multiplier(DamageType::Fire), 0);
