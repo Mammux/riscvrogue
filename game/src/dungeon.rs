@@ -2719,9 +2719,14 @@ impl DungeonState {
             ));
         }
 
-        for sentence in sentences {
+        if matches!(entry, EncounteredMonster::Legend(_)) && !sentences.is_empty() {
             prose.push(' ');
-            prose.push_str(&sentence);
+            prose.push_str(&join_prose_clauses(&sentences));
+        } else {
+            for sentence in sentences {
+                prose.push(' ');
+                prose.push_str(&sentence);
+            }
         }
         vec![prose]
     }
@@ -8254,6 +8259,52 @@ fn wrap_debug_text(text: &str, width: usize, out: &mut Vec<alloc::string::String
     }
 }
 
+fn join_prose_clauses(sentences: &[alloc::string::String]) -> alloc::string::String {
+    let mut clauses: Vec<alloc::string::String> = Vec::new();
+    for (index, sentence) in sentences.iter().enumerate() {
+        let trimmed = sentence.trim_end_matches('.');
+        if index == 0 {
+            clauses.push(alloc::string::String::from(trimmed));
+        } else {
+            let lower = lowercase_first(trimmed);
+            if let Some(rest) = lower.strip_prefix("it ") {
+                clauses.push(alloc::string::String::from(rest));
+            } else {
+                clauses.push(lower);
+            }
+        }
+    }
+    let mut out = alloc::string::String::new();
+    match clauses.len() {
+        0 => {}
+        1 => {
+            out.push_str(&clauses[0]);
+            out.push('.');
+        }
+        2 => {
+            out.push_str(&clauses[0]);
+            out.push_str(", and ");
+            out.push_str(&clauses[1]);
+            out.push('.');
+        }
+        _ => {
+            for (index, clause) in clauses.iter().enumerate() {
+                if index == 0 {
+                    out.push_str(clause);
+                } else if index + 1 == clauses.len() {
+                    out.push_str(", and ");
+                    out.push_str(clause);
+                } else {
+                    out.push_str(", ");
+                    out.push_str(clause);
+                }
+            }
+            out.push('.');
+        }
+    }
+    out
+}
+
 fn lowercase_first(text: &str) -> alloc::string::String {
     let mut out = alloc::string::String::from(text);
     if let Some(first) = out.as_bytes().first().copied() {
@@ -11417,6 +11468,9 @@ mod tests {
             assert!(def.name.is_ascii());
             assert!(!def.description.is_empty());
             assert!(def.description.ends_with('.'));
+            assert!(def.description.starts_with("A legendary "));
+            assert!(!def.description.contains("catalogued"));
+            assert!(!def.description.contains("lore"));
             assert!(def.min_depth >= 3 && def.min_depth <= 6);
         }
         let mut found = None;
@@ -11454,8 +11508,21 @@ mod tests {
         let info = state.monster_info(EncounteredMonster::Legend(id)).join(" ");
         assert!(info.contains(def.name), "{info}");
         assert!(
-            info.contains("legendary creature"),
+            info.contains("legendary"),
             "legend prose should include its description: {info}"
+        );
+        assert!(!info.contains("catalogued"), "{info}");
+        let anansi_id = LEGENDS
+            .iter()
+            .position(|legend| legend.name == "Anansi")
+            .unwrap() as u16
+            + 1;
+        let anansi = state
+            .monster_info(EncounteredMonster::Legend(anansi_id))
+            .join(" ");
+        assert_eq!(
+            anansi,
+            "Anansi is a legendary spider. It regenerates damage, and its attacks carry venom."
         );
     }
 
