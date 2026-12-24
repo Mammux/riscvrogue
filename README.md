@@ -193,12 +193,19 @@ unarmed) and the ability that weapon uses:
 | Goblin sword | d8 | STR |
 | Steel longsword | d10 | STR |
 | Silvered sword | d10 | STR |
+| Scythe | d10 | STR |
 | Runed longsword | d12 | STR |
 
 Each hit rolls the weapon's damage die and adds the weapon's magical bonus and
 the weapon's ability contribution (`ability / 3`). Warriors use `STR / 2`,
 Rogues use `DEX / 2` with finesse weapons, and Paladins add `WIS / 10` to any
 weapon. Character level adds `(level - 1) / 2` damage.
+
+A natural 1 on a d20 attack roll is always a miss, and a natural 20 is always
+a hit (for both the player and monsters). If the player's total attack roll
+exceeds the target's AC by 10 or more, the hit is critical: weapon damage is
+doubled, or tripled for a scythe. Critical hits are announced in the combat
+messages and detailed in the debug log.
 
 Wielding weapons in both hands gives two attacks per round. If both weapons
 are light (rusty dagger, rapier, goblin sword) both attacks are at full
@@ -216,8 +223,9 @@ caps it at +5, medium armor at +2, and heavy armor at +0. Paladins add another
 `WIS / 10` to AC. Monsters hit when `d20 + attack >= AC`, so higher AC makes
 attacks miss more often. There is no separate flat damage reduction.
 
-Any weapon or armor can spawn magical, with an enhancement from `+1` to `+5`
-(shown in inventory and messages, e.g. `rapier +2`). Weapons add their bonus
+Any weapon or non-jewelry armor can spawn magical, with an enhancement from
+`+1` to `+5` (shown in inventory and messages, e.g. `rapier +2`). Jewelry
+never receives a random enhancement; its one listed effect is its identity. Weapons add their bonus
 to the attack roll and damage; armor adds it to AC. Deeper dungeon levels make
 magical gear more likely and allow larger bonuses. Player attacks also roll
 `d20 + weapon bonus` against the monster's AC, and a miss is reported with the
@@ -228,10 +236,23 @@ weapon name.
 A new game starts with a class choice: `W` Warrior, `R` Rogue, or `P` Paladin.
 Starting ability scores are rolled slightly randomly: the class's primary stat
 (STR for Warriors, DEX for Rogues, WIS for Paladins) is 12–15, and the other
-five stats are 8–11. Some equipment grants attribute bonuses while worn:
-Silver Ring +1 DEX, Gold Ring +1 CON, Ruby Ring +1 WIS/CHA, Ring of Power
-+2 STR and +1 CON/WIS/CHA, Helm of Insight +1 INT/WIS, Ruby Earring +1 CHA,
-Gauntlets of Strength +2 STR, and Elven Boots +1 DEX.
+five stats are 8–11. Some equipment grants bonuses while worn: Helm of Insight
++1 INT/WIS, Gauntlets of Strength +2 STR, and Elven Boots +1 DEX.
+
+Jewelry is never generated as plain or `+N` magical gear. Every ring and
+earring has exactly one fixed effect:
+
+| Jewelry | Effect |
+| --- | --- |
+| Earring/Ring of Protection | +1 AC |
+| Earring/Ring of Dexterity | +1 DEX |
+| Earring of Charisma | +1 CHA |
+| Ring of Fortitude | +1 CON |
+| Ring of Strength | +2 STR, −1 DEX |
+| Ring of Insight | +2 INT, −1 CON |
+| Ring of Wisdom | +1 WIS |
+| Ring of Presence | +2 CHA, −1 INT |
+| Earring/Ring of Light | +3 sight radius |
 
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level

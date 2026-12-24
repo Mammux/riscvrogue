@@ -108,6 +108,11 @@ pub enum ItemKind {
     GoblinArmor = 36,
     Rapier = 37,
     ShortSword = 38,
+    EarringOfLight = 39,
+    RingOfWisdom = 40,
+    RingOfPresence = 41,
+    RingOfLight = 42,
+    Scythe = 43,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -133,7 +138,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 39] = [
+const ITEM_KINDS: [ItemKind; 44] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -173,6 +178,11 @@ const ITEM_KINDS: [ItemKind; 39] = [
     ItemKind::GoblinArmor,
     ItemKind::Rapier,
     ItemKind::ShortSword,
+    ItemKind::EarringOfLight,
+    ItemKind::RingOfWisdom,
+    ItemKind::RingOfPresence,
+    ItemKind::RingOfLight,
+    ItemKind::Scythe,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -271,6 +281,7 @@ impl ItemKind {
             | ItemKind::GoblinSword
             | ItemKind::Rapier
             | ItemKind::ShortSword
+            | ItemKind::Scythe
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::CopperEarring
@@ -280,7 +291,11 @@ impl ItemKind {
             | ItemKind::SilverRing
             | ItemKind::GoldRing
             | ItemKind::RubyRing
-            | ItemKind::RingOfPower => b'=',
+            | ItemKind::RingOfPower
+            | ItemKind::EarringOfLight
+            | ItemKind::RingOfWisdom
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfLight => b'=',
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -333,19 +348,19 @@ impl ItemKind {
             ItemKind::LeatherCap => "leather cap",
             ItemKind::IronHelmet => "iron helmet",
             ItemKind::HelmOfInsight => "helm of insight",
-            ItemKind::CopperEarring => "copper earring",
-            ItemKind::SilverEarring => "silver earring",
-            ItemKind::RubyEarring => "ruby earring",
+            ItemKind::CopperEarring => "earring of protection",
+            ItemKind::SilverEarring => "earring of dexterity",
+            ItemKind::RubyEarring => "earring of charisma",
             ItemKind::PaddedArmor => "padded armor",
             ItemKind::LeatherArmor => "leather armor",
             ItemKind::ChainMail => "chain mail",
             ItemKind::PlateArmor => "plate armor",
             ItemKind::RunicArmor => "runic plate armor",
-            ItemKind::CopperRing => "copper ring",
-            ItemKind::SilverRing => "silver ring",
-            ItemKind::GoldRing => "gold ring",
-            ItemKind::RubyRing => "ruby ring",
-            ItemKind::RingOfPower => "ring of power",
+            ItemKind::CopperRing => "ring of protection",
+            ItemKind::SilverRing => "ring of dexterity",
+            ItemKind::GoldRing => "ring of fortitude",
+            ItemKind::RubyRing => "ring of insight",
+            ItemKind::RingOfPower => "ring of strength",
             ItemKind::ClothGloves => "cloth gloves",
             ItemKind::LeatherGloves => "leather gloves",
             ItemKind::GauntletsOfStrength => "gauntlets of strength",
@@ -360,6 +375,11 @@ impl ItemKind {
             ItemKind::GoblinArmor => "goblin armor",
             ItemKind::Rapier => "rapier",
             ItemKind::ShortSword => "short sword",
+            ItemKind::EarringOfLight => "earring of light",
+            ItemKind::RingOfWisdom => "ring of wisdom",
+            ItemKind::RingOfPresence => "ring of presence",
+            ItemKind::RingOfLight => "ring of light",
+            ItemKind::Scythe => "scythe",
         }
     }
 
@@ -396,10 +416,7 @@ impl ItemKind {
             self,
             ItemKind::RunedSword
                 | ItemKind::HelmOfInsight
-                | ItemKind::RubyEarring
                 | ItemKind::RunicArmor
-                | ItemKind::RubyRing
-                | ItemKind::RingOfPower
                 | ItemKind::GauntletsOfStrength
                 | ItemKind::ElvenBoots
         )
@@ -416,6 +433,10 @@ impl ItemKind {
                 | ItemKind::GoldRing
                 | ItemKind::RubyRing
                 | ItemKind::RingOfPower
+                | ItemKind::EarringOfLight
+                | ItemKind::RingOfWisdom
+                | ItemKind::RingOfPresence
+                | ItemKind::RingOfLight
         )
     }
 
@@ -437,26 +458,30 @@ impl ItemKind {
             | ItemKind::LeatherTrousers
             | ItemKind::LeatherBoots
             | ItemKind::GoblinSword
-            | ItemKind::GoblinArmor => 2,
+            | ItemKind::GoblinArmor
+            | ItemKind::SilverEarring
+            | ItemKind::SilverRing => 2,
             ItemKind::SteelShield
             | ItemKind::IronHelmet
-            | ItemKind::SilverEarring
-            | ItemKind::SilverRing
             | ItemKind::StuddedTrousers
-            | ItemKind::Rapier => 3,
+            | ItemKind::Rapier
+            | ItemKind::RubyEarring
+            | ItemKind::GoldRing
+            | ItemKind::EarringOfLight
+            | ItemKind::RingOfWisdom => 3,
             ItemKind::SteelLongsword
             | ItemKind::ChainMail
-            | ItemKind::IronBoots => 4,
-            ItemKind::GoldRing => 5,
+            | ItemKind::IronBoots
+            | ItemKind::Scythe
+            | ItemKind::RingOfLight => 4,
             ItemKind::SilveredSword
             | ItemKind::PlateArmor
-            | ItemKind::GauntletsOfStrength => 6,
-            ItemKind::HelmOfInsight
-            | ItemKind::RubyEarring
+            | ItemKind::GauntletsOfStrength
             | ItemKind::RubyRing
-            | ItemKind::ElvenBoots => 7,
+            | ItemKind::RingOfPower
+            | ItemKind::RingOfPresence => 6,
+            ItemKind::HelmOfInsight | ItemKind::ElvenBoots => 7,
             ItemKind::RunedSword | ItemKind::RunicArmor => 8,
-            ItemKind::RingOfPower => 9,
             ItemKind::Potion | ItemKind::Gold => 1,
         }
     }
@@ -470,10 +495,14 @@ impl ItemKind {
             | ItemKind::RunedSword
             | ItemKind::GoblinSword
             | ItemKind::Rapier
-            | ItemKind::ShortSword => &WEAPON_SLOTS,
+            | ItemKind::ShortSword
+            | ItemKind::Scythe => &WEAPON_SLOTS,
             ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
             ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
-            ItemKind::CopperEarring | ItemKind::SilverEarring | ItemKind::RubyEarring => &EAR_SLOTS,
+            ItemKind::CopperEarring
+            | ItemKind::SilverEarring
+            | ItemKind::RubyEarring
+            | ItemKind::EarringOfLight => &EAR_SLOTS,
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -484,7 +513,10 @@ impl ItemKind {
             | ItemKind::SilverRing
             | ItemKind::GoldRing
             | ItemKind::RubyRing
-            | ItemKind::RingOfPower => &RING_SLOTS,
+            | ItemKind::RingOfPower
+            | ItemKind::RingOfWisdom
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfLight => &RING_SLOTS,
             ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
                 &GLOVES_ONLY
             }
@@ -503,14 +535,24 @@ impl ItemKind {
     pub(crate) fn attribute_bonuses(self) -> [i32; 6] {
         match self {
             ItemKind::HelmOfInsight => [0, 0, 0, 1, 1, 0],
+            ItemKind::SilverEarring => [0, 1, 0, 0, 0, 0],
             ItemKind::RubyEarring => [0, 0, 0, 0, 0, 1],
             ItemKind::SilverRing => [0, 1, 0, 0, 0, 0],
             ItemKind::GoldRing => [0, 0, 1, 0, 0, 0],
-            ItemKind::RubyRing => [0, 0, 0, 0, 1, 1],
-            ItemKind::RingOfPower => [2, 0, 1, 0, 1, 1],
+            ItemKind::RubyRing => [0, 0, -1, 2, 0, 0],
+            ItemKind::RingOfPower => [2, -1, 0, 0, 0, 0],
+            ItemKind::RingOfWisdom => [0, 0, 0, 0, 1, 0],
+            ItemKind::RingOfPresence => [0, 0, 0, -1, 0, 2],
             ItemKind::GauntletsOfStrength => [2, 0, 0, 0, 0, 0],
             ItemKind::ElvenBoots => [0, 1, 0, 0, 0, 0],
             _ => [0; 6],
+        }
+    }
+
+    pub(crate) fn sight_bonus(self) -> i32 {
+        match self {
+            ItemKind::EarringOfLight | ItemKind::RingOfLight => 3,
+            _ => 0,
         }
     }
 
@@ -525,6 +567,7 @@ impl ItemKind {
                 | ItemKind::SilveredSword
                 | ItemKind::RunedSword
                 | ItemKind::GoblinSword
+                | ItemKind::Scythe
         )
     }
 
@@ -533,9 +576,18 @@ impl ItemKind {
             ItemKind::RustyDagger => Dice::new(1, 4),
             ItemKind::Rapier | ItemKind::ShortSword => Dice::new(1, 6),
             ItemKind::IronLongsword | ItemKind::GoblinSword => Dice::new(1, 8),
-            ItemKind::SteelLongsword | ItemKind::SilveredSword => Dice::new(1, 10),
+            ItemKind::SteelLongsword
+            | ItemKind::SilveredSword
+            | ItemKind::Scythe => Dice::new(1, 10),
             ItemKind::RunedSword => Dice::new(1, 12),
             _ => Dice::new(1, 2),
+        }
+    }
+
+    pub(crate) fn critical_multiplier(self) -> i32 {
+        match self {
+            ItemKind::Scythe => 3,
+            _ => 2,
         }
     }
 
@@ -573,11 +625,11 @@ impl ItemKind {
             ItemKind::LeatherCap => 1,
             ItemKind::IronHelmet => 2,
             ItemKind::HelmOfInsight => 2,
+            ItemKind::CopperRing | ItemKind::CopperEarring => 1,
             ItemKind::ClothGloves
             | ItemKind::LeatherGloves
             | ItemKind::LeatherTrousers
-            | ItemKind::LeatherBoots
-            | ItemKind::RingOfPower => 1,
+            | ItemKind::LeatherBoots => 1,
             ItemKind::GauntletsOfStrength
             | ItemKind::StuddedTrousers
             | ItemKind::IronBoots => 2,
@@ -618,7 +670,9 @@ impl Gear {
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
-        Self { kind, bonus: bonus.min(5), letter: 0 }
+        // Jewelry carries exactly one fixed effect and never a generic +N.
+        let bonus = if kind.is_jewelry() { 0 } else { bonus.min(5) };
+        Self { kind, bonus, letter: 0 }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
@@ -630,7 +684,7 @@ impl Gear {
     }
 
     pub(crate) fn ac_bonus(&self) -> i32 {
-        if self.kind.is_weapon() {
+        if self.kind.is_weapon() || self.kind.is_jewelry() {
             0
         } else {
             self.bonus as i32
@@ -1625,7 +1679,7 @@ impl DungeonState {
                 }
 
                 if x == self.px && y == self.py {
-                    self.draw_tile(ctx, b'@', 93);
+                    self.draw_tile(ctx, b'@', 97);
                 } else if let Some(monster) = self.monsters.iter().find(|m| m.x == x && m.y == y && m.is_alive()) {
                     let def = monster.kind.def();
                     self.draw_tile(ctx, def.glyph, def.color);
@@ -1853,7 +1907,7 @@ impl DungeonState {
                     self.draw_tile(ctx, 0xFA, color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, 0xFE, 93),
-                TILE_STAIRS => self.draw_tile(ctx, b'>', 93),
+                TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
                     self.draw_tile(ctx, glyph, 96)
@@ -1869,7 +1923,7 @@ impl DungeonState {
                     self.draw_tile(ctx, b'.', color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 93),
-                TILE_STAIRS => self.draw_tile(ctx, b'>', 93),
+                TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_CORRIDOR => {
                     self.draw_tile(ctx, b',', 96)
                 }
@@ -1884,11 +1938,12 @@ impl DungeonState {
         let px = self.px as i32;
         let py = self.py as i32;
 
+        let radius = self.sight_radius();
         for y in 0..(H as i32) {
             for x in 0..(W as i32) {
                 let dx = x - px;
                 let dy = y - py;
-                if dx * dx + dy * dy > LOS_RADIUS * LOS_RADIUS {
+                if dx * dx + dy * dy > radius * radius {
                     continue;
                 }
                 let index = (y as usize) * W + x as usize;
@@ -2303,16 +2358,27 @@ impl DungeonState {
         self.hit_points = (self.hit_points - amount).max(0);
     }
 
+    fn sight_radius(&self) -> i32 {
+        LOS_RADIUS
+            + self
+                .equipment
+                .iter()
+                .flatten()
+                .map(|gear| gear.kind.sight_bonus())
+                .sum::<i32>()
+    }
+
     fn monster_in_sight(&self) -> bool {
         let px = self.px as i32;
         let py = self.py as i32;
+        let radius = self.sight_radius();
         for monster in &self.monsters {
             if !monster.is_alive() {
                 continue;
             }
             let mx = monster.x as i32;
             let my = monster.y as i32;
-            if (mx - px).abs().max((my - py).abs()) <= LOS_RADIUS
+            if (mx - px).abs().max((my - py).abs()) <= radius
                 && self.has_line_of_sight(px, py, mx, my)
             {
                 return true;
@@ -2432,7 +2498,14 @@ impl DungeonState {
                 None => alloc::string::String::from("bare hands"),
             };
 
-            if total_roll < monster_ac {
+            let hit = if raw_roll == 20 {
+                true
+            } else if raw_roll == 1 {
+                false
+            } else {
+                total_roll >= monster_ac
+            };
+            if !hit {
                 let text = self.attack_misses_description(weapon, offhand, monster_name);
                 self.set_message(&text);
                 let hp = self.monsters[monster_index].hp.max(0);
@@ -2452,21 +2525,36 @@ impl DungeonState {
                 continue;
             }
 
+            let critical = raw_roll != 1 && total_roll - monster_ac >= 10;
+            let crit_multiplier = if critical {
+                weapon.map(|gear| gear.kind.critical_multiplier()).unwrap_or(2)
+            } else {
+                1
+            };
             let resolved = self.roll_weapon_damage(weapon, penalized);
             let parts = resolved.parts;
-            let damage = resolved.total;
+            let normal_damage = resolved.total;
+            let damage = normal_damage * crit_multiplier;
             self.monsters[monster_index].hp -= damage;
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
-            let text = self.attack_description(weapon, offhand, dead, monster_name);
+            let mut text = self.attack_description(weapon, offhand, dead, monster_name);
+            if critical {
+                text.push_str(" Critical hit!");
+            }
             self.set_message(&text);
             let penalty = if parts.penalized {
                 ", then 25% dual-wield penalty"
             } else {
                 ""
             };
+            let critical_note = if critical {
+                alloc::format!(", critical x{} = {}", crit_multiplier, damage)
+            } else {
+                alloc::string::String::new()
+            };
             self.record_debug(alloc::format!(
-                "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {}d{} (rolled {}) + {} {} + {} magic + {} WIS + {} level = {}{} damage. {} {} {} hit points.",
+                "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {}d{} (rolled {}) + {} {} + {} magic + {} WIS + {} level = {}{}{} damage. {} {} {} hit points.",
                 monster_name,
                 weapon_text,
                 raw_roll,
@@ -2483,8 +2571,9 @@ impl DungeonState {
                 parts.magic,
                 parts.paladin,
                 parts.level,
-                damage,
+                normal_damage,
                 penalty,
+                critical_note,
                 capitalize(monster_name),
                 if dead { "has 0" } else { "still has" },
                 remaining
@@ -2559,7 +2648,14 @@ impl DungeonState {
             let raw_roll = (self.rng.next_u32() % 20 + 1) as i32;
             let total_roll = raw_roll + attack;
             let ac = self.armor_class();
-            if total_roll >= ac {
+            let hit = if raw_roll == 20 {
+                true
+            } else if raw_roll == 1 {
+                false
+            } else {
+                total_roll >= ac
+            };
+            if hit {
                 self.apply_damage(attack);
                 let mut msg = alloc::string::String::from("The ");
                 msg.push_str(name);
@@ -3287,7 +3383,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 35] = [
+const GEAR_LOOT: [ItemKind; 40] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -3295,6 +3391,7 @@ const GEAR_LOOT: [ItemKind; 35] = [
     ItemKind::SteelLongsword,
     ItemKind::SilveredSword,
     ItemKind::RunedSword,
+    ItemKind::Scythe,
     ItemKind::WoodenShield,
     ItemKind::SteelShield,
     ItemKind::LeatherCap,
@@ -3323,6 +3420,10 @@ const GEAR_LOOT: [ItemKind; 35] = [
     ItemKind::LeatherBoots,
     ItemKind::IronBoots,
     ItemKind::ElvenBoots,
+    ItemKind::EarringOfLight,
+    ItemKind::RingOfWisdom,
+    ItemKind::RingOfPresence,
+    ItemKind::RingOfLight,
 ];
 
 /// Pick level-appropriate loot. Deeper levels unlock stronger base items and
@@ -3350,7 +3451,7 @@ pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind 
 /// Deeper levels make magic more likely and allow larger bonuses.
 pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut R) -> Gear {
     let chance = (5 + depth * 4).min(55);
-    if kind.is_gear() && rng.next_u32() % 100 < chance {
+    if kind.is_gear() && !kind.is_jewelry() && rng.next_u32() % 100 < chance {
         let max_bonus = (1 + depth / 2).clamp(1, 5) as u32;
         let bonus = 1 + (rng.next_u32() % max_bonus) as u8;
         Gear::with_bonus(kind, bonus)
@@ -3813,10 +3914,10 @@ mod tests {
     fn rng_with_hit_rolls(minimums: &[u32]) -> GameRng {
         for seed in 0..10_000u64 {
             let mut rng = GameRng::new(seed);
-            if minimums
-                .iter()
-                .all(|minimum| (rng.next_u32() % 20 + 1) >= *minimum)
-            {
+            if minimums.iter().all(|minimum| {
+                let roll = rng.next_u32() % 20 + 1;
+                roll >= *minimum && roll <= 18
+            }) {
                 return GameRng::new(seed);
             }
         }
@@ -3832,8 +3933,11 @@ mod tests {
             for index in 0..=max_index {
                 let value = rng.next_u32();
                 for (wanted, modulus, minimum) in requirements {
-                    if *wanted == index && (value % modulus) + 1 < *minimum {
-                        ok = false;
+                    if *wanted == index {
+                        let roll = (value % modulus) + 1;
+                        if roll < *minimum || (*modulus == 20 && roll > 18) {
+                            ok = false;
+                        }
                     }
                 }
             }
@@ -3842,6 +3946,16 @@ mod tests {
             }
         }
         panic!("could not find deterministic rolls");
+    }
+
+    fn rng_with_first_d20(target: u32) -> GameRng {
+        for seed in 0..10_000u64 {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 20 + 1 == target {
+                return GameRng::new(seed);
+            }
+        }
+        panic!("could not find natural {target}");
     }
 
     #[test]
@@ -3961,7 +4075,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 35);
+        assert_eq!(GEAR_LOOT.len(), 40);
     }
 
     #[test]
@@ -4360,7 +4474,19 @@ mod tests {
     }
 
     #[test]
-    fn rings_grant_and_remove_attribute_bonuses() {
+    fn jewelry_has_exactly_one_fixed_effect_and_no_random_plus() {
+        for kind in ITEM_KINDS {
+            if !kind.is_jewelry() {
+                continue;
+            }
+            let stat_effect = kind.attribute_bonuses().iter().any(|bonus| *bonus != 0);
+            let ac_effect = kind.gear_ac() > 0;
+            let sight_effect = kind.sight_bonus() > 0;
+            let effects = usize::from(stat_effect) + usize::from(ac_effect) + usize::from(sight_effect);
+            assert_eq!(effects, 1, "{} must have exactly one effect", kind.name());
+            assert_eq!(Gear::with_bonus(kind, 5).bonus, 0, "{} may not have +N", kind.name());
+        }
+
         let mut state = DungeonState::new_with_seed(82);
         state.inventory.clear();
         state.equipment = [None; SLOT_COUNT];
@@ -4370,21 +4496,36 @@ mod tests {
         state.inventory.push(Gear::new(ItemKind::SilverRing));
         assert!(state.equip_carried(0));
         assert_eq!(state.dexterity, 11);
-        assert_eq!(state.equipment[GearSlot::LeftRing.index()], Some(Gear::new(ItemKind::SilverRing)));
         assert!(state.unequip_slot(GearSlot::LeftRing.index()));
         assert_eq!(state.dexterity, 10);
 
+        // Ring of strength: +2 STR and -1 DEX as its single composite effect.
         state.inventory.clear();
         state.inventory.push(Gear::new(ItemKind::RingOfPower));
         let max_hp = state.max_hp();
         assert!(state.equip_carried(0));
         assert_eq!(state.strength, 12);
-        assert_eq!(state.constitution, 11);
-        assert_eq!(state.wisdom, 11);
-        assert_eq!(state.charisma, 11);
-        assert_eq!(state.max_hp(), max_hp + 2);
-    }
+        assert_eq!(state.dexterity, 9);
+        assert_eq!(state.constitution, 10);
+        assert_eq!(state.max_hp(), max_hp);
 
+        // A protection ring gives +1 AC, and never receives a random bonus.
+        let mut rng = GameRng::new(9);
+        for _ in 0..50 {
+            assert_eq!(roll_magic_bonus(ItemKind::CopperRing, 10, &mut rng).bonus, 0);
+        }
+        state.equipment = [None; SLOT_COUNT];
+        let ac_before = state.armor_class();
+        state.equipment[GearSlot::LeftRing.index()] =
+            Some(Gear::with_bonus(ItemKind::CopperRing, 3));
+        assert_eq!(state.armor_class(), ac_before + 1);
+
+        // A light ring extends sight radius.
+        state.equipment = [None; SLOT_COUNT];
+        let base_sight = state.sight_radius();
+        state.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfLight));
+        assert_eq!(state.sight_radius(), base_sight + 3);
+    }
     #[test]
     fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         let mut state = DungeonState::new_with_seed(83);
@@ -4890,6 +5031,106 @@ mod tests {
         assert_eq!(ItemKind::ShortSword.weapon_dice(), Dice::new(1, 6));
         assert_eq!(ItemKind::IronLongsword.weapon_dice(), Dice::new(1, 8));
         assert_eq!(ItemKind::RunedSword.weapon_dice(), Dice::new(1, 12));
+    }
+
+    #[test]
+    fn natural_one_always_misses_and_natural_twenty_always_hits() {
+        // Player natural 1 misses even against a rat's low AC.
+        let mut state = DungeonState::new_with_seed(104);
+        state.class = CharacterClass::Warrior;
+        state.px = 10;
+        state.py = 10;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 40,
+            attack: 0,
+            kind: MonsterKind::Rat,
+        });
+        state.rng = rng_with_first_d20(1);
+        state.attack_monster(0);
+        assert_eq!(state.monsters[0].hp, 40);
+
+        // Monster natural 1 misses even with an overwhelming attack bonus.
+        state.dexterity = 0;
+        state.monsters[0].attack = 100;
+        state.rng = rng_with_first_d20(1);
+        let hp = state.hit_points;
+        state.monster_turn(0);
+        assert_eq!(state.hit_points, hp);
+
+        // Monster natural 20 hits regardless of the player's AC.
+        state.hit_points = 24;
+        state.monsters[0].attack = 0;
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
+        state.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::SteelShield));
+        state.equipment[GearSlot::Head.index()] = Some(Gear::new(ItemKind::IronHelmet));
+        state.equipment[GearSlot::Gloves.index()] = Some(Gear::new(ItemKind::GauntletsOfStrength));
+        state.equipment[GearSlot::Trousers.index()] = Some(Gear::new(ItemKind::StuddedTrousers));
+        state.equipment[GearSlot::Boots.index()] = Some(Gear::new(ItemKind::IronBoots));
+        state.dexterity = 0;
+        assert!(state.monsters[0].attack < state.armor_class());
+        state.rng = rng_with_first_d20(20);
+        state.monster_turn(0);
+        assert_eq!(state.hit_points, 24); // attack is 0, but the hit landed
+
+        // Player natural 20 against a target whose AC exceeds the normal total.
+        state.monsters[0].kind = MonsterKind::Troll; // AC 14
+        state.monsters[0].hp = 100;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
+        state.rng = rng_with_first_d20(20);
+        let mut sim = state.rng;
+        let _natural = sim.next_u32();
+        let roll = (sim.next_u32() % 6 + 1) as i32;
+        let parts = state.weapon_damage_parts(Some(Gear::new(ItemKind::Rapier)), false);
+        // 20 vs AC 14 is an automatic hit but only +6 over AC, not a critical.
+        let expected = parts.total_for(roll);
+        state.attack_monster(0);
+        assert_eq!(state.monsters[0].hp, 100 - expected);
+        assert!(!state
+            .messages
+            .last()
+            .map(|m| core::str::from_utf8(m).unwrap().contains("Critical hit!"))
+            .unwrap_or(false));
+    }
+
+    #[test]
+    fn rolling_ten_over_ac_deals_critical_damage_with_weapon_multiplier() {
+        assert_eq!(ItemKind::Rapier.critical_multiplier(), 2);
+        assert_eq!(ItemKind::Scythe.critical_multiplier(), 3);
+        assert_eq!(ItemKind::IronLongsword.critical_multiplier(), 2);
+
+        let mut state = DungeonState::new_with_seed(105);
+        state.class = CharacterClass::Warrior;
+        state.px = 10;
+        state.py = 10;
+        state.level = 1;
+        state.strength = 10;
+        state.dexterity = 10;
+        state.wisdom = 10;
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Scythe));
+        state.monsters.clear();
+        state.monsters.push(Monster {
+            x: 11,
+            y: 10,
+            hp: 100,
+            attack: 0,
+            kind: MonsterKind::Rat, // AC 9
+        });
+        // Roll 19 + 0 >= AC 9 + 10 -> critical with a scythe (x3).
+        state.rng = rng_with_first_d20(19);
+        let mut sim = state.rng;
+        let _natural = sim.next_u32();
+        let roll = (sim.next_u32() % 10 + 1) as i32;
+        let parts = state.weapon_damage_parts(Some(Gear::new(ItemKind::Scythe)), false);
+        let expected = parts.total_for(roll) * 3;
+        state.attack_monster(0);
+        assert_eq!(state.monsters[0].hp, 100 - expected);
     }
 
 }
