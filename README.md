@@ -176,7 +176,8 @@ features implemented by the game:
   stat blocks (HP, AC, attack, damage, and XP) are omitted. Examining or
   looking up lore takes no turn. Ctrl-C also asks for confirmation.
 - The bottom status area shows an extra red line whenever the player is
-  affected: `Status: Poisoned (N turns)` and/or `Status: Diseased`.
+  affected: `Status: Overweight`, `Status: Poisoned (N turns)`, and/or
+  `Status: Diseased`.
 - Toggling the inventory, options, or help overlays does not clear or reset
   the current message display. Starting an extended command with `#` closes
   any open inventory, options, or help overlay first.
@@ -220,6 +221,19 @@ the ground illuminate the squares around them. Fire creatures such as fire imps
 and ifrits and campfires also light their surroundings. Campfires have a 3-square radius; burning
 items and creatures have a 2-square radius. These lights still respect walls.
 
+## Encumbrance
+
+Every item has a weight. Carried inventory, equipped/worn gear, potions (each
+potion in a stack counts), and gold (100 coins per unit, rounding partial
+hundreds up) all contribute to the player's total carried weight. Maximum
+weight without penalty is `STR × 2`.
+
+Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
+overweight, with an additional 0.1 for each full additional multiple of the
+maximum weight (capped at 0.5). The bottom status line shows `Overweight`
+alongside poison and disease, and the inventory overlay lists current weight
+and capacity.
+
 ## Attributes and their effects
 
 The HUD tracks all six classic D&D ability scores, and the HP portion turns
@@ -227,7 +241,7 @@ yellow at 50% or below and red at 25% or below:
 
 | Attribute | Game effect |
 | --- | --- |
-| Strength (STR) | Scales damage for melee weapons such as longswords; magic items and gloves can add to STR. |
+| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`STR × 2`); magic items and gloves can add to STR. |
 | Dexterity (DEX) | Adds to AC (`DEX/4`, or `DEX/2` for Rogues). Armor caps this bonus. |
 | Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
 | Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |

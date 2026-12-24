@@ -889,6 +889,71 @@ impl ItemKind {
         )
     }
 
+    /// Weight in abstract encumbrance units. Every item kind has a positive
+    /// weight; a pile of gold is counted per 100 coins when carried.
+    pub(crate) fn weight(self) -> i32 {
+        match self {
+            ItemKind::Potion | ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion => 1,
+            ItemKind::Gold => 1,
+            ItemKind::RustyDagger => 1,
+            ItemKind::Rapier | ItemKind::ShortSword | ItemKind::GoblinSword => 2,
+            ItemKind::IronLongsword
+            | ItemKind::SteelLongsword
+            | ItemKind::SilveredSword
+            | ItemKind::RunedSword
+            | ItemKind::FlamingLongsword
+            | ItemKind::FrostLongsword
+            | ItemKind::Spear
+            | ItemKind::Trident => 3,
+            ItemKind::Scythe
+            | ItemKind::Warhammer
+            | ItemKind::HolyBlade
+            | ItemKind::UnholyBlade
+            | ItemKind::RadiantMace
+            | ItemKind::NecroticScythe
+            | ItemKind::Battleaxe
+            | ItemKind::Flail => 4,
+            ItemKind::Claymore => 5,
+            ItemKind::WoodenShield => 2,
+            ItemKind::SteelShield => 3,
+            ItemKind::TowerShield => 5,
+            ItemKind::PaddedArmor => 3,
+            ItemKind::LeatherArmor | ItemKind::GoblinArmor => 4,
+            ItemKind::ChainMail | ItemKind::ScaleMail => 6,
+            ItemKind::PlateArmor | ItemKind::RunicArmor => 9,
+            ItemKind::LeatherCap
+            | ItemKind::ClothGloves
+            | ItemKind::LeatherGloves
+            | ItemKind::ClothTrousers
+            | ItemKind::LeatherTrousers
+            | ItemKind::SoftBoots
+            | ItemKind::LeatherBoots
+            | ItemKind::ElvenBoots
+            | ItemKind::BootsOfSwiftness
+            | ItemKind::Robes
+            | ItemKind::CopperEarring
+            | ItemKind::SilverEarring
+            | ItemKind::RubyEarring
+            | ItemKind::CopperRing
+            | ItemKind::SilverRing
+            | ItemKind::GoldRing
+            | ItemKind::RubyRing
+            | ItemKind::RingOfPower
+            | ItemKind::EarringOfLight
+            | ItemKind::RingOfWisdom
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfLight
+            | ItemKind::RingOfHaste => 1,
+            ItemKind::IronHelmet
+            | ItemKind::HelmOfInsight
+            | ItemKind::GreatHelm
+            | ItemKind::StuddedTrousers
+            | ItemKind::IronBoots
+            | ItemKind::GauntletsOfStrength => 2,
+            ItemKind::Lantern => 2,
+        }
+    }
+
     pub(crate) fn min_depth(self) -> u32 {
         match self {
             ItemKind::RustyDagger
@@ -3593,11 +3658,20 @@ impl DungeonState {
     }
 
     fn condition_status(&self) -> Option<alloc::string::String> {
-        if self.poisoned_turns == 0 && !self.diseased {
+        let overweight = self.is_overweight();
+        if self.poisoned_turns == 0 && !self.diseased && !overweight {
             return None;
         }
         let mut text = alloc::string::String::from(" Status:");
+        let mut any = false;
+        if overweight {
+            text.push_str(" Overweight");
+            any = true;
+        }
         if self.poisoned_turns > 0 {
+            if any {
+                text.push(',');
+            }
             if self.poisoned_turns == 1 {
                 text.push_str(" Poisoned (1 turn)");
             } else {
@@ -3606,9 +3680,10 @@ impl DungeonState {
                     self.poisoned_turns
                 ));
             }
+            any = true;
         }
         if self.diseased {
-            if self.poisoned_turns > 0 {
+            if any {
                 text.push(',');
             }
             text.push_str(" Diseased");
@@ -3774,6 +3849,14 @@ impl DungeonState {
             row += 1;
             ctx.goto(row, COL);
             crate::cprint!(ctx.console_mut(), "Gold: {}", self.money);
+            row += 1;
+            ctx.goto(row, COL);
+            crate::cprint!(
+                ctx.console_mut(),
+                "Weight: {}/{}",
+                self.carried_weight(),
+                self.max_carry_weight()
+            );
             row += 1;
             line(ctx, row, 93, "Carried:");
             row += 1;
@@ -4574,6 +4657,39 @@ impl DungeonState {
         self.hit_points = (self.hit_points - amount).max(0);
     }
 
+    pub(crate) fn max_carry_weight(&self) -> i32 {
+        (self.strength.max(0) * 2).max(1)
+    }
+
+    pub(crate) fn carried_weight(&self) -> i32 {
+        let mut weight = 0i32;
+        for gear in self.inventory.iter() {
+            weight += gear.kind.weight();
+        }
+        for gear in self.equipment.iter().flatten() {
+            weight += gear.kind.weight();
+        }
+        for stack in &self.potion_stacks {
+            weight += stack.kind.weight() * stack.count as i32;
+        }
+        let gold_weight = (self.money / 100) + u32::from(self.money % 100 != 0);
+        weight + gold_weight as i32
+    }
+
+    pub(crate) fn is_overweight(&self) -> bool {
+        self.carried_weight() > self.max_carry_weight()
+    }
+
+    pub(crate) fn encumbrance_speed_penalty(&self) -> i32 {
+        let max = self.max_carry_weight();
+        let total = self.carried_weight();
+        if total <= max {
+            0
+        } else {
+            (1 + (total - max) / max).clamp(1, 5)
+        }
+    }
+
     fn effective_speed(&self) -> u8 {
         let bonus: i32 = self
             .equipment
@@ -4581,7 +4697,8 @@ impl DungeonState {
             .flatten()
             .map(|gear| gear.speed_bonus())
             .sum();
-        (self.speed as i32 + bonus).clamp(1, 99) as u8
+        let penalty = self.encumbrance_speed_penalty();
+        (self.speed as i32 + bonus - penalty).clamp(1, 99) as u8
     }
 
     fn light_radius(&self) -> i32 {
@@ -10921,6 +11038,86 @@ mod tests {
         state.tiles[4 * W + 5] = TILE_WALL;
         state.tiles[5 * W + 6] = TILE_DOOR_OPEN;
         assert_eq!(state.wall_glyph(5, 5), 0xC0, "north/east corner connects");
+    }
+
+    #[test]
+    fn every_item_has_weight_and_strength_sets_carrying_capacity() {
+        for kind in ITEM_KINDS {
+            assert!(kind.weight() > 0, "{} has no weight", kind.name());
+        }
+        assert!(ItemKind::PlateArmor.weight() > ItemKind::Potion.weight());
+        let mut state = DungeonState::new_with_seed(213);
+        state.strength = 10;
+        assert_eq!(state.max_carry_weight(), 20);
+        state.strength = 15;
+        assert_eq!(state.max_carry_weight(), 30);
+
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.potion_stacks.clear();
+        state.money = 0;
+        let mut lantern = Gear::new(ItemKind::Lantern);
+        lantern.letter = b'a';
+        state.equipment[GearSlot::LeftHand.index()] = Some(lantern);
+        let mut sword = Gear::new(ItemKind::SteelLongsword);
+        sword.letter = b'b';
+        state.inventory.push(sword);
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 3,
+            letter: b'c',
+            myth_id: 0,
+        });
+        state.money = 250;
+        // lantern 2 + sword 3 + 3 potions + 3 weight units of gold
+        assert_eq!(state.carried_weight(), 11);
+    }
+
+    #[test]
+    fn overweight_penalizes_speed_and_shows_in_status_line() {
+        let mut state = DungeonState::new_with_seed(214);
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.potion_stacks.clear();
+        state.money = 0;
+        state.strength = 10;
+        state.speed = 10;
+        assert!(!state.is_overweight());
+        assert_eq!(state.effective_speed(), 10);
+        assert_eq!(state.condition_status(), None);
+
+        // Carry 21 weight units against a capacity of 20.
+        let mut armor = Gear::new(ItemKind::PlateArmor);
+        armor.letter = b'a';
+        state.equipment[GearSlot::Armor.index()] = Some(armor);
+        let mut shield = Gear::new(ItemKind::TowerShield);
+        shield.letter = b'b';
+        state.equipment[GearSlot::LeftHand.index()] = Some(shield);
+        let mut sword = Gear::new(ItemKind::SteelLongsword);
+        sword.letter = b'c';
+        state.equipment[GearSlot::RightHand.index()] = Some(sword);
+        let mut lantern = Gear::new(ItemKind::Lantern);
+        lantern.letter = b'd';
+        state.equipment[GearSlot::Head.index()] = Some(lantern);
+        // plate 9 + tower shield 5 + sword 3 + lantern 2 = 19; add two potions.
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 2,
+            letter: b'e',
+            myth_id: 0,
+        });
+        assert_eq!(state.carried_weight(), 21);
+        assert!(state.is_overweight());
+        assert_eq!(state.encumbrance_speed_penalty(), 1);
+        assert_eq!(state.effective_speed(), 9);
+        assert_eq!(state.condition_status().unwrap(), " Status: Overweight");
+
+        state.poisoned_turns = 2;
+        state.diseased = true;
+        assert_eq!(
+            state.condition_status().unwrap(),
+            " Status: Overweight, Poisoned (2 turns), Diseased"
+        );
     }
 
 }
