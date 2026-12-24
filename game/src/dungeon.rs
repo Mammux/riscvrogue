@@ -35,6 +35,22 @@ pub enum MonsterKind {
     Minotaur = 18,
     Lich = 19,
     DragonWhelp = 20,
+    Sphinx = 21,
+    Griffin = 22,
+    Kitsune = 23,
+    Jiangshi = 24,
+    Rakshasa = 25,
+    Oni = 26,
+    Dullahan = 27,
+    Banshee = 28,
+    Wendigo = 29,
+    Draugr = 30,
+    Ifrit = 31,
+    Manticore = 32,
+    FeatheredSerpent = 33,
+    Taniwha = 34,
+    Bunyip = 35,
+    Rusalka = 36,
 }
 
 pub(crate) struct MonsterDef {
@@ -48,7 +64,7 @@ pub(crate) struct MonsterDef {
     pub(crate) description: &'static str,
 }
 
-pub(crate) const MONSTERS: [MonsterDef; 21] = [
+pub(crate) const MONSTERS: [MonsterDef; 37] = [
     MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat", description: "A mangy dungeon rat that bites when cornered." },
     MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin", description: "A small goblinoid raider that fights in packs." },
     MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc", description: "A brutish orc warrior that prefers slashing weapons." },
@@ -70,6 +86,22 @@ pub(crate) const MONSTERS: [MonsterDef; 21] = [
     MonsterDef { glyph: b'M', color: 93, hp: 26, attack: 6, ac: 14, xp: 60, name: "minotaur", description: "A maze-dwelling minotaur that gores intruders with its horns." },
     MonsterDef { glyph: b'L', color: 95, hp: 24, attack: 6, ac: 15, xp: 80, name: "lich", description: "An undead lich that wields necrotic magic and hates holy light." },
     MonsterDef { glyph: b'D', color: 91, hp: 30, attack: 7, ac: 15, xp: 90, name: "dragon whelp", description: "A young dragon whose fiery breath is deadly but vulnerable to cold." },
+    MonsterDef { glyph: b'X', color: 93, hp: 22, attack: 4, ac: 14, xp: 45, name: "sphinx", description: "An Egyptian riddle-guardian with a lion's body and a taste for riddling trespassers." },
+    MonsterDef { glyph: b'G', color: 93, hp: 18, attack: 4, ac: 13, xp: 40, name: "griffin", description: "A Persian-Greek eagle-lion that tears at prey with hooked talons." },
+    MonsterDef { glyph: b'K', color: 95, hp: 14, attack: 3, ac: 13, xp: 35, name: "kitsune", description: "A Japanese fox spirit wreathed in fox-fire and weak to cold." },
+    MonsterDef { glyph: b'J', color: 95, hp: 22, attack: 4, ac: 13, xp: 50, name: "jiangshi", description: "A Chinese hopping vampire that drains life and dreads holy radiance." },
+    MonsterDef { glyph: b'R', color: 91, hp: 20, attack: 5, ac: 14, xp: 50, name: "rakshasa", description: "An Indian shapeshifting demon that rends foes with tiger claws." },
+    MonsterDef { glyph: b'Y', color: 91, hp: 26, attack: 6, ac: 14, xp: 55, name: "oni", description: "A Japanese horned ogre that smashes heroes with an iron club." },
+    MonsterDef { glyph: b'U', color: 95, hp: 24, attack: 5, ac: 14, xp: 55, name: "dullahan", description: "An Irish headless rider whose chill touch drains the living." },
+    MonsterDef { glyph: b'Q', color: 96, hp: 16, attack: 4, ac: 12, xp: 40, name: "banshee", description: "A Gaelic wailing spirit whose cry steals warmth and breath." },
+    MonsterDef { glyph: b'V', color: 96, hp: 24, attack: 6, ac: 14, xp: 60, name: "wendigo", description: "An Algonquian winter horror whose frozen claws fear fire." },
+    MonsterDef { glyph: b'E', color: 95, hp: 20, attack: 4, ac: 13, xp: 45, name: "draugr", description: "A Norse barrow-wight that rises cold and relentless from its grave." },
+    MonsterDef { glyph: b'I', color: 91, hp: 20, attack: 5, ac: 14, xp: 50, name: "ifrit", description: "An Arabian desert spirit of smokeless flame, vulnerable to cold." },
+    MonsterDef { glyph: b'C', color: 93, hp: 22, attack: 5, ac: 14, xp: 50, name: "manticore", description: "A Persian man-eating beast with a lion's body, wings, and a venomous tail." },
+    MonsterDef { glyph: b'P', color: 93, hp: 30, attack: 6, ac: 15, xp: 80, name: "feathered serpent", description: "A Mesoamerican sky serpent covered in radiant quetzal feathers." },
+    MonsterDef { glyph: b'N', color: 92, hp: 28, attack: 6, ac: 14, xp: 65, name: "taniwha", description: "A Maori water guardian that drags intruders beneath the river." },
+    MonsterDef { glyph: b'f', color: 92, hp: 16, attack: 4, ac: 12, xp: 35, name: "bunyip", description: "An Australian swamp terror that lurks in billabongs and strikes without warning." },
+    MonsterDef { glyph: b'x', color: 96, hp: 16, attack: 4, ac: 12, xp: 35, name: "rusalka", description: "A Slavic river spirit whose cold embrace lures the unwary to drown." },
 ];
 
 impl MonsterKind {
@@ -96,6 +128,22 @@ impl MonsterKind {
             18 => Some(Self::Minotaur),
             19 => Some(Self::Lich),
             20 => Some(Self::DragonWhelp),
+            21 => Some(Self::Sphinx),
+            22 => Some(Self::Griffin),
+            23 => Some(Self::Kitsune),
+            24 => Some(Self::Jiangshi),
+            25 => Some(Self::Rakshasa),
+            26 => Some(Self::Oni),
+            27 => Some(Self::Dullahan),
+            28 => Some(Self::Banshee),
+            29 => Some(Self::Wendigo),
+            30 => Some(Self::Draugr),
+            31 => Some(Self::Ifrit),
+            32 => Some(Self::Manticore),
+            33 => Some(Self::FeatheredSerpent),
+            34 => Some(Self::Taniwha),
+            35 => Some(Self::Bunyip),
+            36 => Some(Self::Rusalka),
             _ => None,
         }
     }
@@ -122,6 +170,15 @@ impl MonsterKind {
             MonsterKind::Minotaur => "gores",
             MonsterKind::Lich => "drains the life from",
             MonsterKind::DragonWhelp => "burns",
+            MonsterKind::Sphinx | MonsterKind::Griffin | MonsterKind::Rakshasa => "claws",
+            MonsterKind::Kitsune | MonsterKind::Ifrit => "burns",
+            MonsterKind::Jiangshi | MonsterKind::Dullahan | MonsterKind::Banshee | MonsterKind::Rusalka => {
+                "drains the life from"
+            }
+            MonsterKind::Oni => "clubs",
+            MonsterKind::Wendigo | MonsterKind::Draugr => "mauls",
+            MonsterKind::Manticore | MonsterKind::Taniwha | MonsterKind::Bunyip => "bites",
+            MonsterKind::FeatheredSerpent => "crushes",
         }
     }
 
@@ -140,7 +197,14 @@ impl MonsterKind {
     pub(crate) fn regeneration(self) -> i32 {
         match self {
             MonsterKind::Troll | MonsterKind::FrostTroll => 2,
-            MonsterKind::Skeleton | MonsterKind::Wraith | MonsterKind::Lich => 0,
+            MonsterKind::Skeleton
+            | MonsterKind::Wraith
+            | MonsterKind::Lich
+            | MonsterKind::Jiangshi
+            | MonsterKind::Dullahan
+            | MonsterKind::Banshee
+            | MonsterKind::Draugr
+            | MonsterKind::Rusalka => 0,
             _ => 1,
         }
     }
@@ -152,16 +216,13 @@ impl MonsterKind {
 
     pub(crate) fn damage_type(self) -> DamageType {
         match self {
-            MonsterKind::Rat | MonsterKind::Bat | MonsterKind::Snake => DamageType::Piercing,
-            MonsterKind::Wraith => DamageType::Necrotic,
-            MonsterKind::FireImp => DamageType::Fire,
-            MonsterKind::FrostTroll => DamageType::Cold,
+            MonsterKind::Rat | MonsterKind::Bat | MonsterKind::Snake | MonsterKind::Wolf | MonsterKind::GiantSpider | MonsterKind::Minotaur => DamageType::Piercing,
+            MonsterKind::Wraith | MonsterKind::Lich | MonsterKind::Jiangshi | MonsterKind::Dullahan | MonsterKind::Banshee | MonsterKind::Rusalka => DamageType::Necrotic,
+            MonsterKind::FireImp | MonsterKind::DragonWhelp | MonsterKind::Kitsune | MonsterKind::Ifrit => DamageType::Fire,
+            MonsterKind::FrostTroll | MonsterKind::Wendigo | MonsterKind::Draugr => DamageType::Cold,
+            MonsterKind::Griffin | MonsterKind::Manticore | MonsterKind::Taniwha | MonsterKind::Bunyip => DamageType::Piercing,
+            MonsterKind::FeatheredSerpent => DamageType::Radiant,
             MonsterKind::Zealot => DamageType::Holy,
-            MonsterKind::Wolf | MonsterKind::GiantSpider | MonsterKind::Minotaur => {
-                DamageType::Piercing
-            }
-            MonsterKind::Lich => DamageType::Necrotic,
-            MonsterKind::DragonWhelp => DamageType::Fire,
             _ => DamageType::Slashing,
         }
     }
@@ -174,22 +235,50 @@ impl MonsterKind {
             (MonsterKind::FrostTroll, Cold)
             | (MonsterKind::FireImp, Fire | Unholy)
             | (MonsterKind::Skeleton, Poison | Necrotic)
-            | (MonsterKind::Wraith, Poison | Necrotic | Unholy) => 0,
+            | (
+                MonsterKind::Wraith
+                | MonsterKind::Lich
+                | MonsterKind::Jiangshi
+                | MonsterKind::Dullahan
+                | MonsterKind::Banshee
+                | MonsterKind::Rusalka,
+                Poison | Necrotic | Unholy,
+            )
+            | (MonsterKind::Kitsune | MonsterKind::Ifrit, Fire | Unholy)
+            | (MonsterKind::Wendigo | MonsterKind::Draugr, Cold)
+            | (MonsterKind::DragonWhelp, Fire)
+            | (MonsterKind::FeatheredSerpent, Radiant) => 0,
             (MonsterKind::FrostTroll, Fire)
             | (MonsterKind::FireImp, Cold | Holy)
             | (MonsterKind::Skeleton, Bludgeoning | Holy | Radiant)
-            | (MonsterKind::Wraith | MonsterKind::Lich, Holy | Radiant)
-            | (MonsterKind::DragonWhelp, Cold) => 2,
+            | (
+                MonsterKind::Wraith
+                | MonsterKind::Lich
+                | MonsterKind::Jiangshi
+                | MonsterKind::Dullahan
+                | MonsterKind::Banshee,
+                Holy | Radiant,
+            )
+            | (MonsterKind::DragonWhelp | MonsterKind::Kitsune | MonsterKind::Ifrit, Cold)
+            | (MonsterKind::Wendigo | MonsterKind::Draugr | MonsterKind::Rusalka, Fire)
+            | (MonsterKind::Rusalka, Radiant)
+            | (MonsterKind::FeatheredSerpent, Unholy) => 2,
             _ => 1,
         }
     }
 
     pub(crate) fn life_drain(self) -> bool {
-        self == MonsterKind::Wraith
+        matches!(
+            self,
+            MonsterKind::Wraith | MonsterKind::Dullahan | MonsterKind::Banshee | MonsterKind::Rusalka
+        )
     }
 
     pub(crate) fn venom_damage(self) -> i32 {
-        if matches!(self, MonsterKind::Snake | MonsterKind::GiantSpider) {
+        if matches!(
+            self,
+            MonsterKind::Snake | MonsterKind::GiantSpider | MonsterKind::Manticore
+        ) {
             2
         } else {
             0
@@ -219,7 +308,14 @@ impl MonsterKind {
     /// Base speed in tenths (10 = 1.0).
     pub(crate) fn speed(self) -> u8 {
         match self {
-            MonsterKind::Wolf => 13,
+            MonsterKind::Wolf
+            | MonsterKind::Griffin
+            | MonsterKind::Kitsune
+            | MonsterKind::Wendigo
+            | MonsterKind::Banshee
+            | MonsterKind::Ifrit => 13,
+            MonsterKind::Jiangshi => 8,
+            MonsterKind::Dullahan => 9,
             MonsterKind::Bat => 16,
             MonsterKind::Rat => 12,
             MonsterKind::GiantSpider => 11,
@@ -1145,7 +1241,7 @@ pub(crate) struct UniqueDef {
     pub(crate) description: &'static str,
 }
 
-pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
+pub(crate) const UNIQUE_ITEMS: [UniqueDef; 16] = [
     UniqueDef {
         id: 1,
         name: "Restbringer",
@@ -1217,6 +1313,78 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 8] = [
         damage_type: DamageType::Fire,
         min_depth: 6,
         description: "Scale armor hammered from a wyrm's hide and tempered in dragonfire.",
+    },
+    UniqueDef {
+        id: 9,
+        name: "Excalibur",
+        base: ItemKind::SteelLongsword,
+        bonus: 3,
+        damage_type: DamageType::Holy,
+        min_depth: 7,
+        description: "The legendary sword of British kings, said to shine with holy light against the wicked.",
+    },
+    UniqueDef {
+        id: 10,
+        name: "Gungnir",
+        base: ItemKind::Spear,
+        bonus: 3,
+        damage_type: DamageType::Piercing,
+        min_depth: 7,
+        description: "The Allfather's spear from Norse myth, said to strike true no matter how it is thrown.",
+    },
+    UniqueDef {
+        id: 11,
+        name: "Mjolnir",
+        base: ItemKind::Warhammer,
+        bonus: 3,
+        damage_type: DamageType::Radiant,
+        min_depth: 8,
+        description: "The thunder hammer of Norse legend, crackling with radiant storm-light.",
+    },
+    UniqueDef {
+        id: 12,
+        name: "Kusanagi",
+        base: ItemKind::SteelLongsword,
+        bonus: 3,
+        damage_type: DamageType::Slashing,
+        min_depth: 8,
+        description: "The grass-cutting sword of Japanese myth, a sacred blade of the imperial regalia.",
+    },
+    UniqueDef {
+        id: 13,
+        name: "Gae Bolg",
+        base: ItemKind::Spear,
+        bonus: 3,
+        damage_type: DamageType::Piercing,
+        min_depth: 8,
+        description: "The barbed spear of Irish hero Cu Chulainn, fated to wound mortally.",
+    },
+    UniqueDef {
+        id: 14,
+        name: "Nandaka",
+        base: ItemKind::HolyBlade,
+        bonus: 3,
+        damage_type: DamageType::Holy,
+        min_depth: 8,
+        description: "The sacred sword of Hindu tradition, a blade of dharma and light.",
+    },
+    UniqueDef {
+        id: 15,
+        name: "Sekhem",
+        base: ItemKind::Battleaxe,
+        bonus: 3,
+        damage_type: DamageType::Radiant,
+        min_depth: 8,
+        description: "A sun-forged axe of ancient Egypt, blazing with radiant power.",
+    },
+    UniqueDef {
+        id: 16,
+        name: "Macuahuitl",
+        base: ItemKind::Battleaxe,
+        bonus: 3,
+        damage_type: DamageType::Slashing,
+        min_depth: 7,
+        description: "The obsidian-edged war club of Mesoamerica, wickedly sharp and feared by conquistadors.",
     },
 ];
 
@@ -1524,7 +1692,7 @@ pub struct DungeonState {
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_list: bool,
     pub(crate) monster_list: bool,
-    pub(crate) encountered_kinds: u32,
+    pub(crate) encountered_kinds: u64,
     pub(crate) encountered_names: u16,
     pub(crate) pickup_edit: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
@@ -1662,7 +1830,7 @@ impl DungeonState {
             }
             let index = monster.y * W + monster.x;
             if visibility.get(index).copied().unwrap_or(false) {
-                self.encountered_kinds |= 1u32 << (monster.kind as u32);
+                self.encountered_kinds |= 1u64 << (monster.kind as u32);
                 if monster.name_id > 0 {
                     self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
                 }
@@ -1673,7 +1841,7 @@ impl DungeonState {
     fn encountered_monsters(&self) -> Vec<EncounteredMonster> {
         let mut entries = Vec::new();
         for index in 0..MONSTERS.len() {
-            if self.encountered_kinds & (1u32 << index as u32) != 0 {
+            if self.encountered_kinds & (1u64 << index as u32) != 0 {
                 if let Some(kind) = MonsterKind::from_u8(index as u8) {
                     entries.push(EncounteredMonster::Kind(kind));
                 }
@@ -4831,7 +4999,29 @@ fn generate_level(seed: u64, depth: u32) -> (Vec<u8>, Vec<Room>, (usize, usize))
     (tiles, rooms, (sx, sy))
 }
 
+const MYTHIC_MONSTERS: [MonsterKind; 16] = [
+    MonsterKind::Sphinx,
+    MonsterKind::Griffin,
+    MonsterKind::Kitsune,
+    MonsterKind::Jiangshi,
+    MonsterKind::Rakshasa,
+    MonsterKind::Oni,
+    MonsterKind::Dullahan,
+    MonsterKind::Banshee,
+    MonsterKind::Wendigo,
+    MonsterKind::Draugr,
+    MonsterKind::Ifrit,
+    MonsterKind::Manticore,
+    MonsterKind::FeatheredSerpent,
+    MonsterKind::Taniwha,
+    MonsterKind::Bunyip,
+    MonsterKind::Rusalka,
+];
+
 fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
+    if depth >= 4 && rng.next_u32() % 100 < (depth * 4).min(35) {
+        return MYTHIC_MONSTERS[(rng.next_u32() as usize) % MYTHIC_MONSTERS.len()];
+    }
     let roll = rng.next_u32() % 100;
     match depth {
         1 => {
@@ -7234,7 +7424,7 @@ mod tests {
             }
         }
         assert!(seen.iter().all(|seen| *seen));
-        assert_eq!(mask, (1u16 << UNIQUE_ITEMS.len()) - 1);
+        assert_eq!(mask, u16::MAX);
         assert!(take_random_unique(10, &mut rng, &mut mask).is_none());
     }
 

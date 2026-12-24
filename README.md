@@ -275,7 +275,8 @@ shields resist slashing/piercing but are weak to bludgeoning. Scale mail
 (AC 4) adds +1 slashing / −1 piercing and soaks 1 slashing; tower shields
 (AC 3) add +2 piercing / +1 slashing / −2 bludgeoning and soak 1 piercing;
 great helms (AC 3) add +1 slashing / −1 piercing; robes give AC 1 and are
-warm against cold (+1 AC, soak 1) but weak to fire (−1 AC). The debug overlay
+warm against cold (+1 AC, soak 1) but weak to fire (−1 AC); robes give AC 1
+with the same cold warmth and fire weakness. The debug overlay
 lists every active typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
@@ -325,6 +326,14 @@ loot or monster drops on deeper levels:
 - **Aegis of Dawn** — a tower shield +2 with the tower shield's piercing
   resistance and bludgeoning weakness.
 - **Wyrmscale** — scale mail +3 with the scale mail's typed defenses.
+- **Excalibur** — a steel longsword +3 dealing holy damage (British legend).
+- **Gungnir** — a spear +3 with piercing damage (Norse myth).
+- **Mjolnir** — a warhammer +3 dealing radiant storm damage (Norse myth).
+- **Kusanagi** — a steel longsword +3 dealing slashing damage (Japanese myth).
+- **Gae Bolg** — a spear +3 with piercing damage (Irish myth).
+- **Nandaka** — a holy blade +3 dealing holy damage (Hindu tradition).
+- **Sekhem** — a battleaxe +3 dealing radiant damage (ancient Egypt).
+- **Macuahuitl** — a battleaxe +3 dealing slashing damage (Mesoamerica).
 
 Unique items have gold-colored map symbols and display under their artifact
 name in inventory and combat messages.
@@ -348,6 +357,11 @@ and orc archers can be found. Special abilities include:
 - **Snakes** add 2 poison damage to a successful bite and poison the player
   for 6 turns (1 damage per turn).
 - **Skeletons** absorb 2 points from each physical hit.
+- A broad roster of mythic creatures also appears from depth 4 onward:
+  sphinx, griffin, kitsune, jiangshi, rakshasa, oni, dullahan, banshee,
+  wendigo, draugr, ifrit, manticore, feathered serpent, taniwha, bunyip, and
+  rusalka. Each has its own damage type, resistances or weaknesses, and a
+  one-sentence description visible via `#monster`.
 - Bats sometimes appear in small groups and have a 40% chance to inflict
 
 ### Named monsters

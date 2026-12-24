@@ -10,7 +10,7 @@ use crate::dungeon::{
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 16;
+const VERSION: u16 = 17;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -42,7 +42,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_u32(&mut payload, state.depth);
     push_u16(&mut payload, state.unique_mask);
     push_u16(&mut payload, state.named_mask);
-    push_u32(&mut payload, state.encountered_kinds);
+    push_u64(&mut payload, state.encountered_kinds);
     push_u16(&mut payload, state.encountered_names);
     payload.push(state.speed);
     payload.push(state.class as u8);
@@ -195,7 +195,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let unique_mask = r.u16()?;
     let named_mask = r.u16()?;
-    let encountered_kinds = r.u32()?;
+    let encountered_kinds = r.u64()?;
     let encountered_names = r.u16()?;
     let speed = r.u8()?;
     if speed == 0 || speed > 99 {
