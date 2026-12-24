@@ -192,6 +192,8 @@ unarmed) and the ability that weapon uses:
 | Short sword | d6 | STR |
 | Iron longsword | d8 | STR |
 | Goblin sword | d8 | STR |
+| Flaming longsword | d8 | STR, fire damage |
+| Frost longsword | d8 | STR, cold damage |
 | Steel longsword | d10 | STR |
 | Silvered sword | d10 | STR |
 | Scythe | d10 | STR |
@@ -207,6 +209,14 @@ a hit (for both the player and monsters). If the player's total attack roll
 exceeds the target's AC by 10 or more, the hit is critical: weapon damage is
 doubled, or tripled for a scythe. Critical hits are announced in the combat
 messages and detailed in the debug log.
+
+Damage has a type: physical, fire, cold, or poison. Flaming and frost
+longswords deal fire and cold damage respectively; other weapons are
+physical. Monsters can be immune (0 damage) or vulnerable (double damage).
+The frost troll is immune to cold and vulnerable to fire; the fire imp is
+immune to fire and vulnerable to cold; skeletons and wraiths are immune to
+poison. Immunity and vulnerability are reported in combat messages and the
+debug log.
 
 Wielding weapons in both hands gives two attacks per round. If both weapons
 are light (rusty dagger, rapier, goblin sword) both attacks are at full
@@ -261,7 +271,10 @@ Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
 goblins, hobgoblins, orcs, bugbears, ogres, trolls, wraiths, goblin archers,
 and orc archers can be found. Special abilities include:
 
-- **Trolls** regenerate 2 HP at the end of every turn while below maximum HP.
+- **Trolls and frost trolls** regenerate 2 HP at the end of every turn while
+  below maximum HP. Frost trolls deal cold damage, are immune to cold, and
+  are vulnerable to fire. Fire imps deal fire damage, are immune to fire,
+  and are vulnerable to cold.
 - **Goblinoids** (goblins, hobgoblins, orcs, bugbears, and their archers)
   spawn in warbands; the chance of a group and its size increase with depth.
 - **Goblin and orc archers** make ranged attacks with d6/d8 damage while the

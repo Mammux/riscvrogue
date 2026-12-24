@@ -27,6 +27,8 @@ pub enum MonsterKind {
     Skeleton = 10,
     GoblinArcher = 11,
     OrcArcher = 12,
+    FrostTroll = 13,
+    FireImp = 14,
 }
 
 pub(crate) struct MonsterDef {
@@ -39,7 +41,7 @@ pub(crate) struct MonsterDef {
     pub(crate) name: &'static str,
 }
 
-pub(crate) const MONSTERS: [MonsterDef; 13] = [
+pub(crate) const MONSTERS: [MonsterDef; 15] = [
     MonsterDef { glyph: b'r', color: 90, hp: 4, attack: 1, ac: 9, xp: 4, name: "rat" },
     MonsterDef { glyph: b'g', color: 92, hp: 7, attack: 2, ac: 10, xp: 10, name: "goblin" },
     MonsterDef { glyph: b'o', color: 91, hp: 12, attack: 3, ac: 12, xp: 20, name: "orc" },
@@ -53,6 +55,8 @@ pub(crate) const MONSTERS: [MonsterDef; 13] = [
     MonsterDef { glyph: b'Z', color: 97, hp: 14, attack: 3, ac: 13, xp: 24, name: "skeleton" },
     MonsterDef { glyph: b'a', color: 93, hp: 6, attack: 2, ac: 10, xp: 12, name: "goblin archer" },
     MonsterDef { glyph: b'A', color: 91, hp: 11, attack: 3, ac: 12, xp: 24, name: "orc archer" },
+    MonsterDef { glyph: b'F', color: 96, hp: 28, attack: 6, ac: 14, xp: 55, name: "frost troll" },
+    MonsterDef { glyph: b'i', color: 91, hp: 10, attack: 3, ac: 12, xp: 18, name: "fire imp" },
 ];
 
 impl MonsterKind {
@@ -71,6 +75,8 @@ impl MonsterKind {
             10 => Some(Self::Skeleton),
             11 => Some(Self::GoblinArcher),
             12 => Some(Self::OrcArcher),
+            13 => Some(Self::FrostTroll),
+            14 => Some(Self::FireImp),
             _ => None,
         }
     }
@@ -89,6 +95,8 @@ impl MonsterKind {
             MonsterKind::Wraith => "drains the life from",
             MonsterKind::Skeleton => "claws",
             MonsterKind::GoblinArcher | MonsterKind::OrcArcher => "shoots",
+            MonsterKind::FrostTroll => "claws",
+            MonsterKind::FireImp => "burns",
         }
     }
 
@@ -105,7 +113,28 @@ impl MonsterKind {
     }
 
     pub(crate) fn regenerates(self) -> bool {
-        self == MonsterKind::Troll
+        matches!(self, MonsterKind::Troll | MonsterKind::FrostTroll)
+    }
+
+    pub(crate) fn damage_type(self) -> DamageType {
+        match self {
+            MonsterKind::FrostTroll => DamageType::Cold,
+            MonsterKind::FireImp => DamageType::Fire,
+            _ => DamageType::Physical,
+        }
+    }
+
+    /// Damage multiplier when this monster is hit by a damage type:
+    /// 0 = immune, 2 = vulnerable, 1 = normal.
+    pub(crate) fn damage_multiplier(self, damage_type: DamageType) -> i32 {
+        match (self, damage_type) {
+            (MonsterKind::FrostTroll, DamageType::Cold)
+            | (MonsterKind::FireImp, DamageType::Fire)
+            | (MonsterKind::Skeleton | MonsterKind::Wraith, DamageType::Poison) => 0,
+            (MonsterKind::FrostTroll, DamageType::Fire)
+            | (MonsterKind::FireImp, DamageType::Cold) => 2,
+            _ => 1,
+        }
     }
 
     pub(crate) fn life_drain(self) -> bool {
@@ -200,10 +229,31 @@ pub enum ItemKind {
     CureDiseasePotion = 45,
     BootsOfSwiftness = 46,
     RingOfHaste = 47,
+    FlamingLongsword = 48,
+    FrostLongsword = 49,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
 pub(crate) const MAX_CARRY: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DamageType {
+    Physical,
+    Fire,
+    Cold,
+    Poison,
+}
+
+impl DamageType {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            DamageType::Physical => "physical",
+            DamageType::Fire => "fire",
+            DamageType::Cold => "cold",
+            DamageType::Poison => "poison",
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Dice {
@@ -225,7 +275,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 48] = [
+const ITEM_KINDS: [ItemKind; 50] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -274,6 +324,8 @@ const ITEM_KINDS: [ItemKind; 48] = [
     ItemKind::CureDiseasePotion,
     ItemKind::BootsOfSwiftness,
     ItemKind::RingOfHaste,
+    ItemKind::FlamingLongsword,
+    ItemKind::FrostLongsword,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -373,6 +425,8 @@ impl ItemKind {
             | ItemKind::Rapier
             | ItemKind::ShortSword
             | ItemKind::Scythe
+            | ItemKind::FlamingLongsword
+            | ItemKind::FrostLongsword
             | ItemKind::WoodenShield
             | ItemKind::SteelShield => b')',
             ItemKind::CopperEarring
@@ -481,6 +535,8 @@ impl ItemKind {
             ItemKind::Scythe => "scythe",
             ItemKind::BootsOfSwiftness => "boots of swiftness",
             ItemKind::RingOfHaste => "ring of haste",
+            ItemKind::FlamingLongsword => "flaming longsword",
+            ItemKind::FrostLongsword => "frost longsword",
         }
     }
 
@@ -528,6 +584,8 @@ impl ItemKind {
                 | ItemKind::GauntletsOfStrength
                 | ItemKind::ElvenBoots
                 | ItemKind::BootsOfSwiftness
+                | ItemKind::FlamingLongsword
+                | ItemKind::FrostLongsword
         )
     }
 
@@ -591,7 +649,9 @@ impl ItemKind {
             | ItemKind::RingOfPower
             | ItemKind::RingOfPresence => 6,
             ItemKind::HelmOfInsight | ItemKind::ElvenBoots | ItemKind::RingOfHaste => 7,
-            ItemKind::BootsOfSwiftness => 6,
+            ItemKind::BootsOfSwiftness
+            | ItemKind::FlamingLongsword
+            | ItemKind::FrostLongsword => 6,
             ItemKind::RunedSword | ItemKind::RunicArmor => 8,
             ItemKind::Potion | ItemKind::Gold => 1,
             ItemKind::CurePoisonPotion => 2,
@@ -609,7 +669,9 @@ impl ItemKind {
             | ItemKind::GoblinSword
             | ItemKind::Rapier
             | ItemKind::ShortSword
-            | ItemKind::Scythe => &WEAPON_SLOTS,
+            | ItemKind::Scythe
+            | ItemKind::FlamingLongsword
+            | ItemKind::FrostLongsword => &WEAPON_SLOTS,
             ItemKind::WoodenShield | ItemKind::SteelShield => &LEFT_HAND_ONLY,
             ItemKind::LeatherCap | ItemKind::IronHelmet | ItemKind::HelmOfInsight => &HEAD_ONLY,
             ItemKind::CopperEarring
@@ -694,6 +756,8 @@ impl ItemKind {
                 | ItemKind::RunedSword
                 | ItemKind::GoblinSword
                 | ItemKind::Scythe
+                | ItemKind::FlamingLongsword
+                | ItemKind::FrostLongsword
         )
     }
 
@@ -701,7 +765,10 @@ impl ItemKind {
         match self {
             ItemKind::RustyDagger => Dice::new(1, 4),
             ItemKind::Rapier | ItemKind::ShortSword => Dice::new(1, 6),
-            ItemKind::IronLongsword | ItemKind::GoblinSword => Dice::new(1, 8),
+            ItemKind::IronLongsword
+            | ItemKind::GoblinSword
+            | ItemKind::FlamingLongsword
+            | ItemKind::FrostLongsword => Dice::new(1, 8),
             ItemKind::SteelLongsword
             | ItemKind::SilveredSword
             | ItemKind::Scythe => Dice::new(1, 10),
@@ -714,6 +781,14 @@ impl ItemKind {
         match self {
             ItemKind::Scythe => 3,
             _ => 2,
+        }
+    }
+
+    pub(crate) fn damage_type(self) -> DamageType {
+        match self {
+            ItemKind::FlamingLongsword => DamageType::Fire,
+            ItemKind::FrostLongsword => DamageType::Cold,
+            _ => DamageType::Physical,
         }
     }
 
@@ -2505,7 +2580,10 @@ impl DungeonState {
             );
             crate::cprint!(
                 ctx.console_mut(),
-                "   damage {}d{} + {} ({} {} + {} magic + {} WIS + {} level) = {}-{}{}\n",
+                "   {} damage {}d{} + {} ({} {} + {} magic + {} WIS + {} level) = {}-{}{}\n",
+                weapon
+                    .map(|gear| gear.kind.damage_type().label())
+                    .unwrap_or("physical"),
                 parts.dice.count,
                 parts.dice.sides,
                 parts.modifier_total(),
@@ -2783,14 +2861,38 @@ impl DungeonState {
             let parts = resolved.parts;
             let normal_damage = resolved.total;
             let crit_damage = normal_damage * crit_multiplier;
-            let soak = kind.damage_soak();
-            let damage = (crit_damage - soak).max(1);
+            let damage_type = weapon
+                .map(|gear| gear.kind.damage_type())
+                .unwrap_or(DamageType::Physical);
+            let type_multiplier = kind.damage_multiplier(damage_type);
+            let typed_damage = crit_damage * type_multiplier;
+            let soak = if damage_type == DamageType::Physical {
+                kind.damage_soak()
+            } else {
+                0
+            };
+            let damage = if type_multiplier == 0 {
+                0
+            } else {
+                (typed_damage - soak).max(1)
+            };
             self.monsters[monster_index].hp -= damage;
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
             let mut text = self.attack_description(weapon, offhand, dead, monster_name);
             if critical {
                 text.push_str(" Critical hit!");
+            }
+            if type_multiplier == 0 {
+                text.push_str(&alloc::format!(
+                    " It is immune to {} damage!",
+                    damage_type.label()
+                ));
+            } else if type_multiplier == 2 {
+                text.push_str(&alloc::format!(
+                    " It is vulnerable to {} damage!",
+                    damage_type.label()
+                ));
             }
             self.set_message(&text);
             let penalty = if parts.penalized {
@@ -2807,6 +2909,11 @@ impl DungeonState {
                 alloc::format!(", bones absorbed {}", soak)
             } else {
                 alloc::string::String::new()
+            };
+            let type_note = match type_multiplier {
+                0 => alloc::format!(", immune to {} (0 damage)", damage_type.label()),
+                2 => alloc::format!(", vulnerable to {} x2", damage_type.label()),
+                _ => alloc::string::String::new(),
             };
             self.record_debug(alloc::format!(
                 "Player attacked a {} with {}, rolled {} to hit plus {} magic = {}, hit AC {} ({} had AC {}). Player did {}d{} (rolled {}) + {} {} + {} magic + {} WIS + {} level = {}{}{} damage. {} {} {} hit points.",
@@ -2828,7 +2935,7 @@ impl DungeonState {
                 parts.level,
                 normal_damage,
                 penalty,
-                alloc::format!("{}{}", critical_note, soak_note),
+                alloc::format!("{}{}{}", critical_note, type_note, soak_note),
                 capitalize(monster_name),
                 if dead { "has 0" } else { "still has" },
                 remaining
@@ -2941,13 +3048,14 @@ impl DungeonState {
                     alloc::string::String::new()
                 };
                 self.record_debug(alloc::format!(
-                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} damage{}. Player has {}/{} hit points.",
+                    "{} attacked player, rolled {} to hit plus {} attack = {} against AC {}; hit for {} {} damage{}. Player has {}/{} hit points.",
                     capitalize(name),
                     raw_roll,
                     attack,
                     total_roll,
                     ac,
                     total_damage,
+                    kind.damage_type().label(),
                     venom_note,
                     self.hit_points,
                     self.max_hp()
@@ -3781,10 +3889,12 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
             else if roll < 46 { MonsterKind::OrcArcher }
             else if roll < 56 { MonsterKind::Bugbear }
             else if roll < 66 { MonsterKind::Ogre }
-            else if roll < 76 { MonsterKind::Skeleton }
-            else if roll < 84 { MonsterKind::Troll }
-            else if roll < 92 { MonsterKind::Wraith }
-            else if roll < 96 { MonsterKind::Snake }
+            else if roll < 74 { MonsterKind::Skeleton }
+            else if roll < 81 { MonsterKind::Troll }
+            else if roll < 88 { MonsterKind::Wraith }
+            else if roll < 93 { MonsterKind::FrostTroll }
+            else if roll < 97 { MonsterKind::FireImp }
+            else if roll < 99 { MonsterKind::Snake }
             else { MonsterKind::Bat }
         }
     }
@@ -3853,7 +3963,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 40] = [
+const GEAR_LOOT: [ItemKind; 42] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -3861,6 +3971,8 @@ const GEAR_LOOT: [ItemKind; 40] = [
     ItemKind::SteelLongsword,
     ItemKind::SilveredSword,
     ItemKind::RunedSword,
+    ItemKind::FlamingLongsword,
+    ItemKind::FrostLongsword,
     ItemKind::Scythe,
     ItemKind::WoodenShield,
     ItemKind::SteelShield,
@@ -4567,7 +4679,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 40);
+        assert_eq!(GEAR_LOOT.len(), 42);
     }
 
     #[test]
@@ -5901,6 +6013,66 @@ mod tests {
             }
         }
         assert!(saw_rare, "rare speed items should appear on deep levels");
+    }
+
+    #[test]
+    fn elemental_weapons_trigger_immunities_and_vulnerabilities() {
+        assert_eq!(ItemKind::FlamingLongsword.damage_type(), DamageType::Fire);
+        assert_eq!(ItemKind::FrostLongsword.damage_type(), DamageType::Cold);
+        assert_eq!(ItemKind::IronLongsword.damage_type(), DamageType::Physical);
+        assert_eq!(MonsterKind::FrostTroll.damage_multiplier(DamageType::Cold), 0);
+        assert_eq!(MonsterKind::FrostTroll.damage_multiplier(DamageType::Fire), 2);
+        assert_eq!(MonsterKind::FireImp.damage_multiplier(DamageType::Fire), 0);
+        assert_eq!(MonsterKind::FireImp.damage_multiplier(DamageType::Cold), 2);
+        assert_eq!(MonsterKind::Skeleton.damage_multiplier(DamageType::Poison), 0);
+        assert!(MonsterKind::FrostTroll.regenerates());
+
+        let mut setup = || {
+            let mut state = DungeonState::new_with_seed(113);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.class = CharacterClass::Warrior;
+            state.level = 1;
+            state.strength = 10;
+            state.dexterity = 10;
+            state.wisdom = 10;
+            state.px = 10;
+            state.py = 10;
+            state.equipment = [None; SLOT_COUNT];
+            state.monsters.clear();
+            state.monsters.push(Monster {
+                x: 11,
+                y: 10,
+                hp: 100,
+                max_hp: 100,
+                attack: 0,
+                energy: 0,
+                kind: MonsterKind::FrostTroll,
+            });
+            state.messages.clear();
+            state
+        };
+
+        let mut state = setup();
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::new(ItemKind::FlamingLongsword));
+        state.rng = rng_with_hit_rolls(&[14]);
+        let mut sim = state.rng;
+        let _hit = sim.next_u32();
+        let roll = (sim.next_u32() % 8 + 1) as i32;
+        let parts = state.weapon_damage_parts(Some(Gear::new(ItemKind::FlamingLongsword)), false);
+        let expected = parts.total_for(roll) * 2;
+        state.attack_monster(0);
+        assert_eq!(state.monsters[0].hp, 100 - expected);
+        let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(message.contains("vulnerable to fire"), "{message}");
+
+        let mut state = setup();
+        state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::FrostLongsword));
+        state.rng = rng_with_hit_rolls(&[14]);
+        state.attack_monster(0);
+        assert_eq!(state.monsters[0].hp, 100);
+        let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(message.contains("immune to cold"), "{message}");
     }
 
 }
