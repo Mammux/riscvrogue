@@ -4488,6 +4488,15 @@ impl DungeonState {
         }
     }
 
+    fn close_overlays_for_extended_command(&mut self) {
+        self.options.inventory_open = false;
+        self.options.menu_open = false;
+        self.options.help_open = false;
+        self.item_prompt = None;
+        self.pickup_list = false;
+        self.monster_list = false;
+    }
+
     fn replace_message(&mut self, text: &str) {
         self.message_shown = self.messages.len();
         self.message_line_offset = 0;
@@ -5335,9 +5344,13 @@ impl GameState for DungeonState {
                         self.replace_message("Quit cancelled.");
                     }
                 }
+            } else if matches!(key, GameKey::Char(b'#')) && self.command_buf.is_empty() {
+                self.close_overlays_for_extended_command();
+                self.handle_command_key(key);
             } else if self.item_prompt.is_some() {
                 self.handle_item_prompt(key);
             } else if !self.command_buf.is_empty() || matches!(key, GameKey::Char(b'#')) {
+                self.close_overlays_for_extended_command();
                 self.handle_command_key(key);
             } else if matches!(key, GameKey::Quit) {
                 self.confirm_quit = true;
@@ -5346,6 +5359,26 @@ impl GameState for DungeonState {
                 if matches!(self.on_options_key(key, ctx), TickResult::Quit) {
                     return TickResult::Quit;
                 }
+            } else if matches!(key, GameKey::Char(b'i')) {
+                // Opening/closing UI overlays must not disturb the visible
+                // message page or reset its pagination.
+                self.options.inventory_open = !self.options.inventory_open;
+                if self.options.inventory_open {
+                    self.options.help_open = false;
+                } else {
+                    self.item_prompt = None;
+                }
+            } else if matches!(key, GameKey::Char(b'?')) {
+                self.options.help_open = !self.options.help_open;
+                self.options.inventory_open = false;
+                if self.options.help_open {
+                    self.options.menu_open = false;
+                    self.item_prompt = None;
+                }
+            } else if matches!(key, GameKey::Options) {
+                self.options.menu_open = true;
+                self.options.inventory_open = false;
+                self.options.help_open = false;
             } else {
                 self.begin_action();
                 if !matches!(
@@ -5359,10 +5392,6 @@ impl GameState for DungeonState {
                     GameKey::Quit => {
                         self.confirm_quit = true;
                         self.replace_message("Really quit? [yn]");
-                    }
-                    GameKey::Options => {
-                        self.options.menu_open = true;
-                        self.options.help_open = false;
                     }
                     GameKey::Move { dx, dy } => {
                         self.player_move(dx, dy);
@@ -5380,22 +5409,6 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'/') => {
                         self.start_look_mode();
-                    }
-                    GameKey::Char(b'i') => {
-                        self.options.inventory_open = !self.options.inventory_open;
-                        if self.options.inventory_open {
-                            self.options.help_open = false;
-                        } else {
-                            self.item_prompt = None;
-                        }
-                    }
-                    GameKey::Char(b'?') => {
-                        self.options.help_open = !self.options.help_open;
-                        if self.options.help_open {
-                            self.options.inventory_open = false;
-                            self.options.menu_open = false;
-                            self.item_prompt = None;
-                        }
                     }
                     GameKey::Char(b'e') => {
                         self.options.inventory_open = true;
@@ -5451,7 +5464,7 @@ impl GameState for DungeonState {
                             self.set_message("No save data found.");
                         }
                     }
-                    GameKey::Char(_) | GameKey::Unknown => {}
+                    GameKey::Options | GameKey::Char(_) | GameKey::Unknown => {}
                 }
                 if !reloaded {
                     self.finish_action();
@@ -10516,6 +10529,85 @@ mod tests {
         assert!(!troll.contains("HP "), "{troll}");
         assert!(!troll.contains("Abilities:"), "{troll}");
         assert!(!troll.contains("regenerates damage."), "already described wounds knitting: {troll}");
+    }
+
+    struct KeyConsole {
+        out: Vec<u8>,
+        keys: Vec<u8>,
+    }
+
+    impl Console for KeyConsole {
+        fn write_byte(&mut self, byte: u8) {
+            self.out.push(byte);
+        }
+        fn poll_byte(&mut self) -> Option<u8> {
+            if self.keys.is_empty() {
+                None
+            } else {
+                Some(self.keys.remove(0))
+            }
+        }
+    }
+
+    fn tick_keys(state: &mut DungeonState, keys: &[u8]) {
+        let mut console = KeyConsole {
+            out: Vec::new(),
+            keys: keys.to_vec(),
+        };
+        let mut ctx = BTerm::new(&mut console);
+        let _ = state.tick(&mut ctx);
+    }
+
+    #[test]
+    fn overlay_toggles_keep_the_current_message_visible() {
+        let mut state = DungeonState::new_with_seed(180);
+        state.select_class(CharacterClass::Warrior);
+        state.messages.clear();
+        state.message_serial = 0;
+        state.set_message("The rat bites you.");
+        state.message_shown = 0;
+        state.message_line_offset = 0;
+
+        tick_keys(&mut state, b"i");
+        assert!(state.options.inventory_open);
+        assert_eq!(state.message_shown, 0);
+        let (lines, more) = state.wrapped_message_page();
+        assert!(!more);
+        assert!(lines.iter().any(|line| line.text.contains("The rat bites you.")));
+
+        tick_keys(&mut state, b"O");
+        assert!(state.options.menu_open);
+        assert!(!state.options.inventory_open);
+        assert_eq!(state.message_shown, 0);
+        let (lines, more) = state.wrapped_message_page();
+        assert!(!more);
+        assert!(lines.iter().any(|line| line.text.contains("The rat bites you.")));
+    }
+
+    #[test]
+    fn extended_command_removes_inventory_options_and_help_overlays() {
+        for overlay in ["inventory", "inventory prompt", "options", "help"] {
+            let mut state = DungeonState::new_with_seed(181);
+            state.select_class(CharacterClass::Warrior);
+            match overlay {
+                "inventory" => state.options.inventory_open = true,
+                "inventory prompt" => {
+                    state.options.inventory_open = true;
+                    state.item_prompt = Some(ItemPrompt::Equip);
+                }
+                "options" => state.options.menu_open = true,
+                "help" => state.options.help_open = true,
+                _ => {}
+            }
+            tick_keys(&mut state, b"#");
+            assert!(!state.options.inventory_open, "{overlay} should close on #");
+            assert!(!state.options.menu_open, "{overlay} should close on #");
+            assert!(!state.options.help_open, "{overlay} should close on #");
+            assert!(state.item_prompt.is_none(), "{overlay} prompt should close on #");
+            assert_eq!(state.command_buf, vec![b'#']);
+            let (lines, _) = state.wrapped_message_page();
+            assert!(lines.iter().any(|line| line.text.contains("Command: #")));
+        }
     }
 
 }

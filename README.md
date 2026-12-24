@@ -177,6 +177,9 @@ features implemented by the game:
   looking up lore takes no turn. Ctrl-C also asks for confirmation.
 - The bottom status area shows an extra red line whenever the player is
   affected: `Status: Poisoned (N turns)` and/or `Status: Diseased`.
+- Toggling the inventory, options, or help overlays does not clear or reset
+  the current message display. Starting an extended command with `#` closes
+  any open inventory, options, or help overlay first.
 
 Status messages appear at the top of the screen. Long messages are word-wrapped
 to 78 columns, and short consecutive messages share a line when they fit. If
