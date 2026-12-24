@@ -412,6 +412,8 @@ pub enum ItemKind {
     Claymore = 62,
     Robes = 63,
     Lantern = 64,
+    ScrollEnchantArmor = 65,
+    ScrollDestroyArmor = 66,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -496,7 +498,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 65] = [
+const ITEM_KINDS: [ItemKind; 67] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -562,6 +564,8 @@ const ITEM_KINDS: [ItemKind; 65] = [
     ItemKind::Claymore,
     ItemKind::Robes,
     ItemKind::Lantern,
+    ItemKind::ScrollEnchantArmor,
+    ItemKind::ScrollDestroyArmor,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -713,6 +717,7 @@ impl ItemKind {
             | ItemKind::ElvenBoots
             | ItemKind::BootsOfSwiftness => b']',
             ItemKind::Lantern => b'(',
+            ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor => b'?',
         }
     }
 
@@ -805,7 +810,48 @@ impl ItemKind {
             ItemKind::Claymore => "claymore",
             ItemKind::Robes => "robes",
             ItemKind::Lantern => "lantern",
+            ItemKind::ScrollEnchantArmor => "scroll labeled AB RACA DABRA",
+            ItemKind::ScrollDestroyArmor => "scroll labeled KAZAM ZOT BAM",
         }
+    }
+
+    pub(crate) fn is_scroll(self) -> bool {
+        matches!(
+            self,
+            ItemKind::ScrollEnchantArmor | ItemKind::ScrollDestroyArmor
+        )
+    }
+
+    pub(crate) fn scroll_label(self) -> &'static str {
+        match self {
+            ItemKind::ScrollEnchantArmor => "AB RACA DABRA",
+            ItemKind::ScrollDestroyArmor => "KAZAM ZOT BAM",
+            _ => "",
+        }
+    }
+
+    pub(crate) fn spell_name(self) -> &'static str {
+        match self {
+            ItemKind::ScrollEnchantArmor => "enchant armor",
+            ItemKind::ScrollDestroyArmor => "destroy armor",
+            _ => "",
+        }
+    }
+
+    pub(crate) fn scroll_display_name(self, identified: bool) -> alloc::string::String {
+        if identified {
+            alloc::format!("scroll of {}", self.spell_name())
+        } else {
+            alloc::format!("scroll labeled {}", self.scroll_label())
+        }
+    }
+
+    pub(crate) fn can_be_enchanted_armor(self) -> bool {
+        self.is_gear()
+            && !self.is_weapon()
+            && !self.is_jewelry()
+            && !self.is_scroll()
+            && self != ItemKind::Lantern
     }
 
     /// Natural indefinite article/phrase for messages such as pickups.
@@ -893,7 +939,11 @@ impl ItemKind {
     /// weight; a pile of gold is counted per 100 coins when carried.
     pub(crate) fn weight(self) -> i32 {
         match self {
-            ItemKind::Potion | ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion => 1,
+            ItemKind::Potion
+            | ItemKind::CurePoisonPotion
+            | ItemKind::CureDiseasePotion
+            | ItemKind::ScrollEnchantArmor
+            | ItemKind::ScrollDestroyArmor => 1,
             ItemKind::Gold => 1,
             ItemKind::RustyDagger => 1,
             ItemKind::Rapier | ItemKind::ShortSword | ItemKind::GoblinSword => 2,
@@ -1013,8 +1063,8 @@ impl ItemKind {
             ItemKind::HolyBlade | ItemKind::UnholyBlade => 7,
             ItemKind::RunedSword | ItemKind::RunicArmor | ItemKind::NecroticScythe => 8,
             ItemKind::Potion | ItemKind::Gold => 1,
-            ItemKind::CurePoisonPotion => 2,
-            ItemKind::CureDiseasePotion => 3,
+            ItemKind::CurePoisonPotion | ItemKind::ScrollEnchantArmor => 2,
+            ItemKind::CureDiseasePotion | ItemKind::ScrollDestroyArmor => 3,
         }
     }
 
@@ -1084,7 +1134,9 @@ impl ItemKind {
             ItemKind::Potion
             | ItemKind::CurePoisonPotion
             | ItemKind::CureDiseasePotion
-            | ItemKind::Gold => &NO_SLOTS,
+            | ItemKind::Gold
+            | ItemKind::ScrollEnchantArmor
+            | ItemKind::ScrollDestroyArmor => &NO_SLOTS,
         }
     }
 
@@ -1518,7 +1570,9 @@ impl Gear {
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
         // Jewelry carries exactly one fixed effect and never a generic +N.
-        let bonus = if kind.is_jewelry() { 0 } else { bonus.min(5) };
+        // +6 is the highest enhancement that can survive scroll enchantment;
+        // random loot still caps at +5.
+        let bonus = if kind.is_jewelry() { 0 } else { bonus.min(6) };
         Self { kind, bonus, letter: 0, unique: 0, myth_id: 0 }
     }
 
@@ -1866,6 +1920,29 @@ impl PotionStack {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ScrollStack {
+    pub(crate) kind: ItemKind,
+    pub(crate) count: u16,
+    pub(crate) letter: u8,
+}
+
+impl ScrollStack {
+    pub(crate) fn name(self, identified: bool) -> alloc::string::String {
+        if self.count == 1 {
+            self.kind.scroll_display_name(identified)
+        } else if identified {
+            alloc::format!("{} scrolls of {}", self.count, self.kind.spell_name())
+        } else {
+            alloc::format!(
+                "{} scrolls labeled {}",
+                self.count,
+                self.kind.scroll_label()
+            )
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EncounteredMonster {
     Kind(MonsterKind),
@@ -1879,6 +1956,7 @@ pub(crate) enum ItemPrompt {
     Unequip,
     Drop,
     Quaff,
+    ReadScroll,
     Examine,
     Pickup,
     Monster,
@@ -1916,6 +1994,8 @@ pub struct DungeonState {
     pub(crate) items: Vec<Item>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potion_stacks: Vec<PotionStack>,
+    pub(crate) scroll_stacks: Vec<ScrollStack>,
+    pub(crate) scrolls_identified: u8,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
@@ -1991,6 +2071,8 @@ impl DungeonState {
             named_mask,
             inventory: Vec::new(),
             potion_stacks: Vec::new(),
+            scroll_stacks: Vec::new(),
+            scrolls_identified: 0,
             poisoned_turns: 0,
             diseased: false,
             equipment,
@@ -2298,9 +2380,11 @@ impl DungeonState {
         vec![prose]
     }
 
-    fn pickup_item_label(item: &Item) -> alloc::string::String {
+    fn pickup_item_label(&self, item: &Item) -> alloc::string::String {
         if item.kind == ItemKind::Gold {
             alloc::format!("{} gold", item.amount.max(1))
+        } else if item.kind.is_scroll() {
+            item.kind.scroll_display_name(self.is_scroll_identified(item.kind))
         } else if let Some(gear) = item.gear() {
             gear.name()
         } else if let Some(def) = item.myth_def() {
@@ -2308,6 +2392,24 @@ impl DungeonState {
         } else {
             alloc::string::String::from(item.kind.name())
         }
+    }
+
+    fn is_scroll_identified(&self, kind: ItemKind) -> bool {
+        let bit = match kind {
+            ItemKind::ScrollEnchantArmor => 1,
+            ItemKind::ScrollDestroyArmor => 2,
+            _ => 0,
+        };
+        bit != 0 && self.scrolls_identified & bit != 0
+    }
+
+    fn mark_scroll_identified(&mut self, kind: ItemKind) {
+        let bit = match kind {
+            ItemKind::ScrollEnchantArmor => 1,
+            ItemKind::ScrollDestroyArmor => 2,
+            _ => 0,
+        };
+        self.scrolls_identified |= bit;
     }
 
     /// Handle the `,` command. Returns true when a single item was picked up
@@ -2421,6 +2523,38 @@ impl DungeonState {
             self.record_debug(alloc::format!("Player picked up {}.", debug_name));
             return true;
         }
+        if item.kind.is_scroll() {
+            if let Some(stack) = self
+                .scroll_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind)
+            {
+                stack.count = stack.count.saturating_add(1);
+            } else {
+                if self.carried_len() >= MAX_CARRY {
+                    self.items.push(item);
+                    self.set_message("Your pack is full.");
+                    return false;
+                }
+                let Some(letter) = self.allocate_letter() else {
+                    self.items.push(item);
+                    self.set_message("No free inventory letter.");
+                    return false;
+                };
+                self.scroll_stacks.push(ScrollStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                });
+            }
+            let label = item
+                .kind
+                .scroll_display_name(self.is_scroll_identified(item.kind));
+            let msg = alloc::format!("You pick up a {}.", label);
+            self.set_message(&msg);
+            self.record_debug(alloc::format!("Player picked up {}.", label));
+            return true;
+        }
         if self.carried_len() >= MAX_CARRY {
             self.items.push(item);
             self.set_message("Your pack is full.");
@@ -2469,6 +2603,8 @@ impl DungeonState {
             }
             if item.kind == ItemKind::Gold {
                 msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
+            } else if item.kind.is_scroll() {
+                msg.push_str(&self.pickup_item_label(item));
             } else if let Some(gear) = item.gear() {
                 msg.push_str(&gear.name_with_article());
             } else if let Some(def) = item.myth_def() {
@@ -2543,7 +2679,7 @@ impl DungeonState {
     fn items_look_text(&self, x: usize, y: usize) -> alloc::string::String {
         let mut labels: Vec<alloc::string::String> = Vec::new();
         for item in self.items.iter().filter(|item| item.x == x && item.y == y) {
-            labels.push(Self::pickup_item_label(item));
+            labels.push(self.pickup_item_label(item));
         }
         if labels.is_empty() {
             return alloc::string::String::new();
@@ -2620,7 +2756,7 @@ impl DungeonState {
     }
 
     fn carried_len(&self) -> usize {
-        self.inventory.len() + self.potion_stacks.len()
+        self.inventory.len() + self.potion_stacks.len() + self.scroll_stacks.len()
     }
 
     fn drop_inventory_index(&mut self, index: usize) -> bool {
@@ -2672,6 +2808,34 @@ impl DungeonState {
         true
     }
 
+    fn drop_one_scroll(&mut self, letter: u8) -> bool {
+        let Some(index) = self
+            .scroll_stacks
+            .iter()
+            .position(|stack| stack.letter == letter)
+        else {
+            return false;
+        };
+        let kind = self.scroll_stacks[index].kind;
+        self.scroll_stacks[index].count -= 1;
+        if self.scroll_stacks[index].count == 0 {
+            self.scroll_stacks.remove(index);
+        }
+        self.items.push(Item {
+            x: self.px,
+            y: self.py,
+            kind,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+        });
+        let label = kind.scroll_display_name(self.is_scroll_identified(kind));
+        self.set_message(&alloc::format!("You drop a {}.", label));
+        self.record_debug(alloc::format!("Player dropped {}.", label));
+        true
+    }
+
     fn occupied_slots(&self) -> Vec<usize> {
         let mut occupied = Vec::new();
         for slot in ALL_SLOTS {
@@ -2684,6 +2848,7 @@ impl DungeonState {
 
     fn letter_in_use(&self, letter: u8) -> bool {
         self.potion_stacks.iter().any(|stack| stack.letter == letter)
+            || self.scroll_stacks.iter().any(|stack| stack.letter == letter)
             || self.inventory.iter().any(|gear| gear.letter == letter)
             || self
                 .equipment
@@ -2694,6 +2859,10 @@ impl DungeonState {
 
     fn potion_stack_for_letter(&self, letter: u8) -> Option<usize> {
         self.potion_stacks.iter().position(|stack| stack.letter == letter)
+    }
+
+    fn scroll_stack_for_letter(&self, letter: u8) -> Option<usize> {
+        self.scroll_stacks.iter().position(|stack| stack.letter == letter)
     }
 
     fn total_potions(&self) -> u16 {
@@ -2821,6 +2990,8 @@ impl DungeonState {
             ItemPrompt::Drop => {
                 let dropped = if self.potion_stack_for_letter(letter).is_some() {
                     self.drop_one_potion(letter)
+                } else if self.scroll_stack_for_letter(letter).is_some() {
+                    self.drop_one_scroll(letter)
                 } else if let Some(index) = self.carried_index_for_letter(letter) {
                     self.drop_inventory_index(index)
                 } else {
@@ -2834,6 +3005,11 @@ impl DungeonState {
             }
             ItemPrompt::Quaff => {
                 if self.quaff_potion(letter) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::ReadScroll => {
+                if self.read_scroll(letter) {
                     self.end_turn();
                 }
             }
@@ -2904,6 +3080,29 @@ impl DungeonState {
     }
 
     fn examine_item(&self, letter: u8) -> Option<alloc::string::String> {
+        if let Some(stack) = self
+            .scroll_stacks
+            .iter()
+            .find(|stack| stack.letter == letter)
+        {
+            let identified = self.is_scroll_identified(stack.kind);
+            if !identified {
+                return Some(alloc::format!(
+                    "{}: its magical writing is gibberish and its spell is unknown.",
+                    stack.name(false)
+                ));
+            }
+            let effect = match stack.kind {
+                ItemKind::ScrollEnchantArmor => {
+                    "reading it enchants a random worn armor piece, raising its magical bonus by 1; armor raised above +3 may be destroyed by the unstable magic"
+                }
+                ItemKind::ScrollDestroyArmor => {
+                    "reading it destroys a random worn armor piece"
+                }
+                _ => "it has no known effect",
+            };
+            return Some(alloc::format!("{}: {}; {}.", stack.name(true), stack.kind.spell_name(), effect));
+        }
         if let Some(stack) = self
             .potion_stacks
             .iter()
@@ -3179,6 +3378,131 @@ impl DungeonState {
             text.push('.');
         }
         Some(alloc::string::String::from(text.trim()))
+    }
+
+    fn read_scroll(&mut self, letter: u8) -> bool {
+        let Some(index) = self.scroll_stack_for_letter(letter) else {
+            self.set_message("No scroll with that letter.");
+            return false;
+        };
+        let kind = self.scroll_stacks[index].kind;
+        let was_identified = self.is_scroll_identified(kind);
+        let old_name = kind.scroll_display_name(was_identified);
+        let new_name = kind.scroll_display_name(true);
+        self.scroll_stacks[index].count -= 1;
+        if self.scroll_stacks[index].count == 0 {
+            self.scroll_stacks.remove(index);
+        }
+        if !was_identified {
+            self.mark_scroll_identified(kind);
+            self.set_message(&alloc::format!(
+                "You read the {}. It is a {}!",
+                old_name, new_name
+            ));
+        } else {
+            self.set_message(&alloc::format!("You read the {}.", new_name));
+        }
+        self.record_debug(alloc::format!("Player read {}.", new_name));
+        match kind {
+            ItemKind::ScrollEnchantArmor => self.cast_enchant_armor(),
+            ItemKind::ScrollDestroyArmor => self.cast_destroy_armor(),
+            _ => {}
+        }
+        true
+    }
+
+    fn worn_armor_slots(&self) -> Vec<usize> {
+        ALL_SLOTS
+            .iter()
+            .map(|slot| slot.index())
+            .filter(|&index| {
+                self.equipment[index]
+                    .map(|gear| gear.kind.can_be_enchanted_armor())
+                    .unwrap_or(false)
+            })
+            .collect()
+    }
+
+    fn enchant_destruction_chance(bonus: u8) -> u32 {
+        if bonus <= 3 {
+            0
+        } else {
+            (((bonus - 3) as u32) * 30).min(100)
+        }
+    }
+
+    fn pick_worn_armor_slot(&mut self, candidates: &[usize]) -> Option<usize> {
+        if candidates.is_empty() {
+            None
+        } else if candidates.len() == 1 {
+            Some(candidates[0])
+        } else {
+            Some(candidates[(self.rng.next_u32() as usize) % candidates.len()])
+        }
+    }
+
+    fn cast_enchant_armor(&mut self) {
+        let candidates = self.worn_armor_slots();
+        let Some(slot) = self.pick_worn_armor_slot(&candidates) else {
+            self.set_message("Nothing happens. You have no worn armor to enchant.");
+            return;
+        };
+        let mut gear = self.equipment[slot].unwrap();
+        gear.bonus = gear.bonus.saturating_add(1);
+        let bonus = gear.bonus;
+        let item_name = if gear.is_named() {
+            gear.name()
+        } else {
+            alloc::string::String::from(gear.kind.name())
+        };
+        let destruction_chance = Self::enchant_destruction_chance(bonus);
+        let destroyed = destruction_chance > 0
+            && (self.rng.next_u32() % 100) < destruction_chance;
+        if destroyed {
+            self.equipment[slot] = None;
+            self.apply_item_attributes(gear, -1);
+            let msg = alloc::format!(
+                "The {} glows with magical energy (+{}) but cannot hold the power and is destroyed!",
+                item_name,
+                bonus
+            );
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "Enchant armor destroyed the worn {} after raising it to +{}.",
+                item_name,
+                bonus
+            ));
+        } else {
+            self.equipment[slot] = Some(gear);
+            let msg = alloc::format!(
+                "The {} glows with magical energy (+{}).",
+                item_name,
+                bonus
+            );
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "Enchant armor raised the worn {} to +{}.",
+                item_name,
+                bonus
+            ));
+        }
+    }
+
+    fn cast_destroy_armor(&mut self) {
+        let candidates = self.worn_armor_slots();
+        let Some(slot) = self.pick_worn_armor_slot(&candidates) else {
+            self.set_message("Nothing happens. You have no worn armor to destroy.");
+            return;
+        };
+        let gear = self.equipment[slot].take().unwrap();
+        self.apply_item_attributes(gear, -1);
+        let item_name = if gear.is_named() {
+            gear.name()
+        } else {
+            alloc::string::String::from(gear.kind.name())
+        };
+        self.set_message(&alloc::format!("The {} is destroyed!", item_name));
+        self.record_debug(alloc::format!("Destroy armor destroyed the worn {}.", item_name));
     }
 
     fn quaff_potion(&mut self, letter: u8) -> bool {
@@ -3794,7 +4118,7 @@ impl DungeonState {
                 "Equip: e then letter",
                 "Unequip: T then letter",
                 "Drop: d then letter",
-                "Quaff: q   Wait: .",
+                "Quaff: q   Read: r   Wait: .",
                 "Stairs: > or #down Enter",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
@@ -3839,7 +4163,7 @@ impl DungeonState {
                 .iter()
                 .filter(|item| item.x == self.px && item.y == self.py)
             {
-                let text = alloc::format!("{} - {}", letter as char, Self::pickup_item_label(item));
+                let text = alloc::format!("{} - {}", letter as char, self.pickup_item_label(item));
                 ctx.goto(row, COL);
                 ctx.print(&text);
                 row += 1;
@@ -3865,7 +4189,10 @@ impl DungeonState {
             row += 1;
             line(ctx, row, 93, "Carried:");
             row += 1;
-            if self.inventory.is_empty() && self.potion_stacks.is_empty() {
+            if self.inventory.is_empty()
+                && self.potion_stacks.is_empty()
+                && self.scroll_stacks.is_empty()
+            {
                 line(ctx, row, 90, "  (none)");
                 row += 1;
             }
@@ -3876,6 +4203,20 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
+                    ctx.goto(row, COL);
+                    ctx.print(&text);
+                    row += 1;
+                }
+                if let Some(stack) = self
+                    .scroll_stacks
+                    .iter()
+                    .find(|stack| stack.letter == letter)
+                {
+                    let text = alloc::format!(
+                        "{} - {}",
+                        letter as char,
+                        stack.name(self.is_scroll_identified(stack.kind))
+                    );
                     ctx.goto(row, COL);
                     ctx.print(&text);
                     row += 1;
@@ -3920,6 +4261,7 @@ impl DungeonState {
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
                         ItemPrompt::Drop => "Drop which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
+                        ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
                         ItemPrompt::Monster => "Which monster? [a-r] < >",
@@ -4677,6 +5019,9 @@ impl DungeonState {
         for stack in &self.potion_stacks {
             weight += stack.kind.weight() * stack.count as i32;
         }
+        for stack in &self.scroll_stacks {
+            weight += stack.kind.weight() * stack.count as i32;
+        }
         let gold_weight = (self.money / 100) + u32::from(self.money % 100 != 0);
         weight + gold_weight as i32
     }
@@ -5087,6 +5432,30 @@ impl DungeonState {
                             name
                         ));
                     }
+                }
+                let scroll_chance = (1 + self.depth / 3).min(4);
+                if self.rng.next_u32() % 100 < scroll_chance {
+                    let kind = if self.rng.next_u32() % 100 < 80 {
+                        ItemKind::ScrollEnchantArmor
+                    } else {
+                        ItemKind::ScrollDestroyArmor
+                    };
+                    let label = kind.scroll_display_name(self.is_scroll_identified(kind));
+                    self.items.push(Item {
+                        x: mx,
+                        y: my,
+                        kind,
+                        amount: 0,
+                        bonus: 0,
+                        unique: 0,
+                        myth_id: 0,
+                    });
+                    self.set_message(&alloc::format!("It drops a {}.", label));
+                    self.record_debug(alloc::format!(
+                        "{} dropped {}.",
+                        capitalize(monster_name),
+                        label
+                    ));
                 }
                 break;
             }
@@ -5653,6 +6022,11 @@ impl GameState for DungeonState {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Quaff);
                         self.replace_message("Quaff which potion? [a-z]");
+                    }
+                    GameKey::Char(b'r') => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::ReadScroll);
+                        self.replace_message("Read which scroll? [a-z]");
                     }
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
@@ -6993,6 +7367,16 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
     }
 }
 
+fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
+    if roll < 8 {
+        Some(ItemKind::ScrollEnchantArmor)
+    } else if roll < 10 {
+        Some(ItemKind::ScrollDestroyArmor)
+    } else {
+        None
+    }
+}
+
 fn spawn_items<R: RngCore>(
     tiles: &[u8],
     rooms: &[Room],
@@ -7024,6 +7408,18 @@ fn spawn_items<R: RngCore>(
         let room = &rooms[1];
         let gear = random_magic_gear(depth, rng);
         place_item(tiles, &mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
+    }
+    if rooms.len() > 1 {
+        if let Some(kind) = scroll_kind_for_roll(rng.next_u32() % 100) {
+            let room_count = rooms.len() - 1;
+            let start = (rng.next_u32() as usize) % room_count;
+            for offset in 0..room_count {
+                let room = &rooms[1 + (start + offset) % room_count];
+                if place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0) {
+                    break;
+                }
+            }
+        }
     }
     if rooms.len() > 1 {
         if let Some(unique) = roll_unique_for_level(depth, rng, unique_mask) {
@@ -10045,7 +10441,7 @@ mod tests {
         let index = state.inventory.iter().position(|gear| gear.myth_id == id).unwrap();
         assert!(state.drop_inventory_index(index));
         let dropped = state.items.iter().find(|item| item.myth_id == id).unwrap();
-        assert_eq!(DungeonState::pickup_item_label(dropped), "Aegis");
+        assert_eq!(state.pickup_item_label(dropped), "Aegis");
         state.items.retain(|item| item.myth_id != id);
         state.items.push(Item {
             x: state.px,
@@ -11197,6 +11593,249 @@ mod tests {
         assert_eq!(iron_helm_base, 11);
         assert_eq!(state.armor_class_vs(DamageType::Bludgeoning), iron_helm_base - 1);
         assert_eq!(state.armor_class_vs(DamageType::Slashing), iron_helm_base + 1);
+    }
+
+    #[test]
+    fn scrolls_stack_identify_and_enchant_worn_armor() {
+        let mut state = DungeonState::new_with_seed(220);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        assert_eq!(ItemKind::ScrollEnchantArmor.glyph(), b'?');
+        assert!(ItemKind::ScrollEnchantArmor.is_scroll());
+        assert!(!ItemKind::ScrollEnchantArmor.is_potion());
+
+        for _ in 0..2 {
+            state.items.push(Item {
+                x: state.px,
+                y: state.py,
+                kind: ItemKind::ScrollEnchantArmor,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+            });
+            assert!(state.pick_item_at_player());
+        }
+        assert_eq!(state.scroll_stacks.len(), 1);
+        assert_eq!(state.scroll_stacks[0].kind, ItemKind::ScrollEnchantArmor);
+        assert_eq!(state.scroll_stacks[0].count, 2);
+        assert_eq!(
+            state.scroll_stacks[0].name(false),
+            "2 scrolls labeled AB RACA DABRA"
+        );
+        assert_eq!(state.carried_weight(), 2);
+        let scroll_letter = state.scroll_stacks[0].letter;
+
+        // Unidentified scrolls show their gibberish label when examined.
+        let unknown = state.examine_item(scroll_letter).unwrap();
+        assert!(unknown.contains("AB RACA DABRA"), "{unknown}");
+        assert!(unknown.contains("unknown"), "{unknown}");
+
+        // Only worn armor pieces can be enchanted; weapons, jewelry, and lanterns are skipped.
+        state.equipment[GearSlot::RightHand.index()] =
+            Some(Gear::new(ItemKind::SteelLongsword));
+        state.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::CopperRing));
+        state.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::Lantern));
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::ChainMail));
+
+        assert!(state.read_scroll(scroll_letter));
+        assert!(state.is_scroll_identified(ItemKind::ScrollEnchantArmor));
+        assert_eq!(state.scroll_stacks[0].count, 1);
+        assert_eq!(
+            state.scroll_stacks[0].name(true),
+            "scroll of enchant armor"
+        );
+        assert_eq!(
+            state.equipment[GearSlot::Armor.index()].unwrap().bonus,
+            1
+        );
+        assert_eq!(
+            state.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+            0
+        );
+        assert_eq!(
+            state.equipment[GearSlot::LeftRing.index()].unwrap().bonus,
+            0
+        );
+        let messages = state
+            .messages
+            .iter()
+            .rev()
+            .take(3)
+            .filter_map(|m| core::str::from_utf8(m).ok())
+            .collect::<Vec<_>>();
+        assert!(
+            messages.iter().any(|m| m.contains("scroll of enchant armor")),
+            "{messages:?}"
+        );
+        assert!(
+            messages.iter().any(|m| m.contains("chain mail") && m.contains("+1")),
+            "{messages:?}"
+        );
+
+        // Once identified, the name remains known and further readings stack correctly.
+        assert!(state.read_scroll(scroll_letter));
+        assert_eq!(
+            state.equipment[GearSlot::Armor.index()].unwrap().bonus,
+            2
+        );
+        assert!(state.scroll_stacks.is_empty());
+        let checked = state.examine_item(scroll_letter);
+        assert!(checked.is_none());
+    }
+
+    #[test]
+    fn enchant_armor_can_destroy_armor_above_plus_three() {
+        assert_eq!(DungeonState::enchant_destruction_chance(3), 0);
+        assert_eq!(DungeonState::enchant_destruction_chance(4), 30);
+        assert_eq!(DungeonState::enchant_destruction_chance(5), 60);
+        assert_eq!(DungeonState::enchant_destruction_chance(6), 90);
+        assert_eq!(DungeonState::enchant_destruction_chance(7), 100);
+
+        let make_state = || {
+            let mut state = DungeonState::new_with_seed(221);
+            state.select_class(CharacterClass::Warrior);
+            state.items.clear();
+            state.inventory.clear();
+            state.potion_stacks.clear();
+            state.scroll_stacks.clear();
+            state.equipment = [None; SLOT_COUNT];
+            state.equipment[GearSlot::Armor.index()] =
+                Some(Gear::with_bonus(ItemKind::ChainMail, 3));
+            state.scroll_stacks.push(ScrollStack {
+                kind: ItemKind::ScrollEnchantArmor,
+                count: 1,
+                letter: b'b',
+            });
+            state
+        };
+
+        let mut destroyed = make_state();
+        let mut seed = 0u64;
+        destroyed.rng = loop {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 100 < 30 {
+                break GameRng::new(seed);
+            }
+            seed += 1;
+        };
+        assert!(destroyed.read_scroll(b'b'));
+        assert!(destroyed.equipment[GearSlot::Armor.index()].is_none());
+        let text = core::str::from_utf8(destroyed.messages.last().unwrap()).unwrap();
+        assert!(text.contains("destroyed"), "{text}");
+
+        let mut survived = make_state();
+        let mut seed = 0u64;
+        survived.rng = loop {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 100 >= 30 {
+                break GameRng::new(seed);
+            }
+            seed += 1;
+        };
+        assert!(survived.read_scroll(b'b'));
+        assert_eq!(
+            survived.equipment[GearSlot::Armor.index()].unwrap().bonus,
+            4
+        );
+    }
+
+    #[test]
+    fn destroy_armor_removes_one_worn_piece_and_reverts_its_bonuses() {
+        let mut state = DungeonState::new_with_seed(222);
+        state.select_class(CharacterClass::Warrior);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.strength = 10;
+        let mut gloves = Gear::new(ItemKind::GauntletsOfStrength);
+        gloves.letter = b'a';
+        state.inventory.push(gloves);
+        assert!(state.equip_carried(0));
+        assert_eq!(state.strength, 12);
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollDestroyArmor,
+            count: 2,
+            letter: b'b',
+        });
+        assert!(state.read_scroll(b'b'));
+        assert!(state.equipment[GearSlot::Gloves.index()].is_none());
+        assert_eq!(state.strength, 10);
+        assert_eq!(state.scroll_stacks[0].count, 1);
+        assert!(state.is_scroll_identified(ItemKind::ScrollDestroyArmor));
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("gauntlets of strength") && text.contains("destroyed"), "{text}");
+
+        // Reading the last scroll with no armor still consumes it.
+        assert!(state.read_scroll(b'b'));
+        assert!(state.scroll_stacks.is_empty());
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("no worn armor"), "{text}");
+    }
+
+    #[test]
+    fn reading_scrolls_has_a_command_prompt_and_rarity_ordering() {
+        let mut state = DungeonState::new_with_seed(223);
+        state.select_class(CharacterClass::Warrior);
+        tick_keys(&mut state, b"r");
+        assert!(state.options.inventory_open);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::ReadScroll)));
+        let (lines, _) = state.wrapped_message_page();
+        assert!(lines.iter().any(|line| line.text.contains("Read which scroll")));
+
+        assert_eq!(
+            scroll_kind_for_roll(0),
+            Some(ItemKind::ScrollEnchantArmor)
+        );
+        assert_eq!(
+            scroll_kind_for_roll(7),
+            Some(ItemKind::ScrollEnchantArmor)
+        );
+        assert_eq!(
+            scroll_kind_for_roll(8),
+            Some(ItemKind::ScrollDestroyArmor)
+        );
+        assert_eq!(
+            scroll_kind_for_roll(9),
+            Some(ItemKind::ScrollDestroyArmor)
+        );
+        assert_eq!(scroll_kind_for_roll(10), None);
+
+        let mut enchant = 0usize;
+        let mut destroy = 0usize;
+        for seed in 0..400u64 {
+            let (tiles, rooms, _, _, _) = generate_level(seed, 4);
+            let mut rng = GameRng::new(seed ^ 0xabc);
+            let mut unique = 0u16;
+            let mut myth = alloc::vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
+            let items = spawn_items(
+                &tiles,
+                &rooms,
+                4,
+                &mut rng,
+                &mut unique,
+                &mut myth,
+            );
+            for item in items {
+                if item.kind == ItemKind::ScrollEnchantArmor {
+                    enchant += 1;
+                } else if item.kind == ItemKind::ScrollDestroyArmor {
+                    destroy += 1;
+                }
+            }
+        }
+        assert!(enchant > 0, "enchant armor scrolls should spawn");
+        assert!(destroy > 0, "destroy armor scrolls should spawn");
+        assert!(
+            enchant > destroy,
+            "enchant armor should be more common than destroy armor ({enchant} vs {destroy})"
+        );
     }
 
 }

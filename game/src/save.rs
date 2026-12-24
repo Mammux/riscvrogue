@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 20;
+const VERSION: u16 = 21;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -75,6 +75,13 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, stack.count);
         payload.push(stack.letter);
         push_u16(&mut payload, stack.myth_id);
+    }
+    payload.push(state.scrolls_identified);
+    payload.push(state.scroll_stacks.len() as u8);
+    for stack in &state.scroll_stacks {
+        payload.push(stack.kind as u8);
+        push_u16(&mut payload, stack.count);
+        payload.push(stack.letter);
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
@@ -280,6 +287,27 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         potion_stacks.push(PotionStack { kind, count, letter, myth_id });
     }
+    let scrolls_identified = r.u8()?;
+    if scrolls_identified & !0b11 != 0 {
+        return None;
+    }
+    let scroll_len = r.u8()? as usize;
+    if scroll_len > MAX_CARRY {
+        return None;
+    }
+    let mut scroll_stacks = Vec::with_capacity(scroll_len);
+    for _ in 0..scroll_len {
+        let kind = ItemKind::from_u8(r.u8()?)?;
+        if !kind.is_scroll() {
+            return None;
+        }
+        let count = r.u16()?;
+        if count == 0 {
+            return None;
+        }
+        let letter = r.u8()?;
+        scroll_stacks.push(ScrollStack { kind, count, letter });
+    }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
     let rng = GameRng::from_state(r.u64()?);
@@ -343,7 +371,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let bonus = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
-        if bonus > 5 || myth_id as usize > MYTH_ITEMS.len() {
+        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
         items.push(Item { x, y, kind, amount, bonus, unique, myth_id });
@@ -360,7 +388,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
-        if bonus > 5 || myth_id as usize > MYTH_ITEMS.len() {
+        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
         let mut gear = Gear::with_bonus(kind, bonus);
@@ -377,7 +405,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
-        if bonus > 5 || myth_id as usize > MYTH_ITEMS.len() {
+        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
         if present != 0 {
@@ -437,6 +465,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         items,
         inventory,
         potion_stacks,
+        scroll_stacks,
+        scrolls_identified,
         poisoned_turns,
         diseased,
         equipment,
@@ -674,6 +704,28 @@ mod tests {
         assert_eq!(loaded.potion_stacks[0].myth_id, aether);
         assert_eq!(loaded.potion_stacks[0].name(), "Aether");
         assert_eq!(loaded.mythic_mask, state.mythic_mask);
+        assert_eq!(encode(&loaded), bytes);
+    }
+
+    #[test]
+    fn round_trip_preserves_scroll_stacks_and_identification() {
+        let mut state = DungeonState::new_with_seed(0x99aa);
+        state.scroll_stacks.clear();
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantArmor,
+            count: 2,
+            letter: b'b',
+        });
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollDestroyArmor,
+            count: 1,
+            letter: b'c',
+        });
+        state.scrolls_identified = 0b01;
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.scroll_stacks, state.scroll_stacks);
+        assert_eq!(loaded.scrolls_identified, 0b01);
         assert_eq!(encode(&loaded), bytes);
     }
 

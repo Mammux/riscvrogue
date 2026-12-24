@@ -149,8 +149,10 @@ features implemented by the game:
 - `T`, then an equipment letter: unequip gear.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
   potion.
-- `d`, then an item letter: drop carried gear or one potion from its stack.
-  Each potion type stacks in its own inventory slot with its own sticky letter.
+- `r`, then a scroll letter: read a spell scroll.
+- `d`, then an item letter: drop carried gear, one potion, or one scroll from
+  its stack. Potions and scrolls stack by type, each with its own sticky
+  inventory letter.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
@@ -376,6 +378,31 @@ common; potions of cure poison begin appearing at depth 2 and potions of cure
 disease at depth 3. Each potion type stacks separately and keeps its own
 inventory letter. Quaffing a cure removes the matching condition (or is simply
 consumed if you are not affected).
+
+## Scrolls and spells
+
+Spell scrolls are consumable items (`?`) found as rare floor loot and monster
+drops. Enchant Armor scrolls are uncommon, while Destroy Armor scrolls are
+rarer still. Scrolls of the same spell stack like potions in a single
+inventory slot with a sticky letter.
+
+Until the player reads a scroll of a spell for the first time, that spell's
+scrolls show only a gibberish label (`scroll labeled AB RACA DABRA` for Enchant
+Armor and `scroll labeled KAZAM ZOT BAM` for Destroy Armor), including in
+pickup, ground, inventory, and examination text. Reading the first scroll
+identifies that spell for the rest of the run.
+
+- **Enchant Armor** — raises the magical bonus of one random worn armor piece
+  (body armor, shield, helmet, gloves, trousers, or boots) by 1. Once its
+  bonus exceeds +3, each further enchantment has an increasing chance to
+  destroy the armor as it cannot contain the magic: 30% at +4, 60% at +5,
+  90% at +6, and 100% at +7. Destroyed armor loses any attribute bonuses it
+  granted.
+- **Destroy Armor** — destroys one random worn armor piece, also removing any
+  attribute bonuses it granted.
+
+Reading a scroll consumes it and takes a turn. Unidentified labels stay
+gibberish until that specific spell has been read at least once.
 
 ## Unique items
 
