@@ -583,15 +583,17 @@ pub(crate) struct Gear {
     pub(crate) kind: ItemKind,
     /// Magical enhancement, 0 for mundane gear and 1..=5 for magic gear.
     pub(crate) bonus: u8,
+    /// Sticky inventory letter (b'a'..=b'z'), or 0 when not in inventory.
+    pub(crate) letter: u8,
 }
 
 impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
-        Self { kind, bonus: 0 }
+        Self { kind, bonus: 0, letter: 0 }
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
-        Self { kind, bonus: bonus.min(5) }
+        Self { kind, bonus: bonus.min(5), letter: 0 }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
@@ -733,6 +735,7 @@ pub struct DungeonState {
     pub(crate) items: Vec<Item>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potions: u16,
+    pub(crate) potion_letter: u8,
     pub(crate) equipment: [Option<Gear>; SLOT_COUNT],
     pub(crate) money: u32,
     pub(crate) item_prompt: Option<ItemPrompt>,
@@ -785,6 +788,7 @@ impl DungeonState {
             items,
             inventory: Vec::new(),
             potions: 0,
+            potion_letter: 0,
             equipment: [None; SLOT_COUNT],
             money: 0,
             item_prompt: None,
@@ -896,10 +900,19 @@ impl DungeonState {
             return true;
         }
         if item.kind == ItemKind::Potion {
-            if self.potions == 0 && self.carried_len() >= MAX_CARRY {
-                self.items.push(item);
-                self.set_message("Your pack is full.");
-                return false;
+            if self.potions == 0 {
+                if self.carried_len() >= MAX_CARRY {
+                    self.items.push(item);
+                    self.set_message("Your pack is full.");
+                    return false;
+                }
+                if let Some(letter) = self.allocate_letter() {
+                    self.potion_letter = letter;
+                } else {
+                    self.items.push(item);
+                    self.set_message("No free inventory letter.");
+                    return false;
+                }
             }
             self.potions = self.potions.saturating_add(1);
             self.set_message("You pick up a healing potion.");
@@ -911,7 +924,13 @@ impl DungeonState {
             self.set_message("Your pack is full.");
             return false;
         }
-        let gear = item.gear().expect("non-consumable item is gear");
+        let mut gear = item.gear().expect("non-consumable item is gear");
+        let Some(letter) = self.allocate_letter() else {
+            self.items.push(item);
+            self.set_message("No free inventory letter.");
+            return false;
+        };
+        gear.letter = letter;
         self.inventory.push(gear);
         let mut msg = alloc::string::String::from("You pick up ");
         msg.push_str(gear.kind.article());
@@ -986,6 +1005,9 @@ impl DungeonState {
             return false;
         }
         self.potions -= 1;
+        if self.potions == 0 {
+            self.potion_letter = 0;
+        }
         self.items.push(Item { x: self.px, y: self.py, kind: ItemKind::Potion, amount: 0, bonus: 0 });
         self.set_message("You drop a healing potion.");
         self.record_debug(alloc::string::String::from("Player dropped a healing potion."));
@@ -1002,27 +1024,33 @@ impl DungeonState {
         occupied
     }
 
+    fn letter_in_use(&self, letter: u8) -> bool {
+        (self.potions > 0 && self.potion_letter == letter)
+            || self.inventory.iter().any(|gear| gear.letter == letter)
+            || self
+                .equipment
+                .iter()
+                .flatten()
+                .any(|gear| gear.letter == letter)
+    }
+
+    fn allocate_letter(&self) -> Option<u8> {
+        (b'a'..=b'z').find(|letter| !self.letter_in_use(*letter))
+    }
+
     fn carried_index_for_letter(&self, letter: u8) -> Option<usize> {
-        if !(b'a'..=b'z').contains(&letter) {
-            return None;
-        }
-        let index = (letter - b'a') as usize;
-        if index < self.inventory.len() {
-            Some(index)
-        } else {
-            None
-        }
+        self.inventory.iter().position(|gear| gear.letter == letter)
     }
 
     fn slot_for_letter(&self, letter: u8) -> Option<usize> {
-        if !(b'a'..=b'z').contains(&letter) {
-            return None;
-        }
-        let index = (letter - b'a') as usize;
-        if index < self.carried_len() {
-            return None;
-        }
-        self.occupied_slots().get(index - self.carried_len()).copied()
+        ALL_SLOTS
+            .iter()
+            .map(|slot| slot.index())
+            .find(|index| {
+                self.equipment[*index]
+                    .map(|gear| gear.letter == letter)
+                    .unwrap_or(false)
+            })
     }
 
     fn apply_item_attributes(&mut self, kind: ItemKind, sign: i32) {
@@ -1116,15 +1144,10 @@ impl DungeonState {
                 None => self.set_message("No gear with that letter."),
             },
             ItemPrompt::Drop => {
-                let index = (letter.wrapping_sub(b'a')) as usize;
-                let dropped = if (b'a'..=b'z').contains(&letter) {
-                    if index < self.inventory.len() {
-                        self.drop_inventory_index(index)
-                    } else if index == self.inventory.len() && self.potions > 0 {
-                        self.drop_one_potion()
-                    } else {
-                        false
-                    }
+                let dropped = if self.potions > 0 && self.potion_letter == letter {
+                    self.drop_one_potion()
+                } else if let Some(index) = self.carried_index_for_letter(letter) {
+                    self.drop_inventory_index(index)
                 } else {
                     false
                 };
@@ -1607,50 +1630,51 @@ impl DungeonState {
             row += 1;
             line(ctx, row, 93, "Carried:");
             row += 1;
-            let mut letter = b'a';
-            if self.inventory.is_empty() {
+            if self.inventory.is_empty() && self.potions == 0 {
                 line(ctx, row, 90, "  (none)");
                 row += 1;
             }
-            for &kind in &self.inventory {
-                let text = alloc::format!("{} - {}", letter as char, kind.name());
-                ctx.goto(row, COL);
-                ctx.print(&text);
-                row += 1;
-                letter += 1;
-            }
-            if self.potions > 0 {
-                let text = alloc::format!(
-                    "{} - {} healing potion{}",
-                    letter as char,
-                    self.potions,
-                    if self.potions == 1 { "" } else { "s" }
-                );
-                ctx.goto(row, COL);
-                ctx.print(&text);
-                row += 1;
-                letter += 1;
-            }
-            line(ctx, row, 93, "Equipped:");
-            row += 1;
-            let occupied = self.occupied_slots();
-            if occupied.is_empty() {
-                line(ctx, row, 90, "  (none)");
-                row += 1;
-            }
-            for slot_index in occupied {
-                if let Some(kind) = self.equipment[slot_index] {
-                    let label = ALL_SLOTS
-                        .iter()
-                        .find(|slot| slot.index() == slot_index)
-                        .map(|slot| slot.short_label())
-                        .unwrap_or("slot");
-                    let text = alloc::format!("{} - {}: {}", letter as char, label, kind.name());
+            for letter in b'a'..=b'z' {
+                if self.potions > 0 && self.potion_letter == letter {
+                    let text = alloc::format!(
+                        "{} - {} healing potion{}",
+                        letter as char,
+                        self.potions,
+                        if self.potions == 1 { "" } else { "s" }
+                    );
                     ctx.goto(row, COL);
                     ctx.print(&text);
                     row += 1;
-                    letter += 1;
                 }
+                if let Some(gear) = self.inventory.iter().find(|gear| gear.letter == letter) {
+                    let text = alloc::format!("{} - {}", letter as char, gear.name());
+                    ctx.goto(row, COL);
+                    ctx.print(&text);
+                    row += 1;
+                }
+            }
+            line(ctx, row, 93, "Equipped:");
+            row += 1;
+            let mut equipped: Vec<(usize, Gear)> = self
+                .occupied_slots()
+                .into_iter()
+                .filter_map(|slot| self.equipment[slot].map(|gear| (slot, gear)))
+                .collect();
+            equipped.sort_by_key(|(_, gear)| gear.letter);
+            if equipped.is_empty() {
+                line(ctx, row, 90, "  (none)");
+                row += 1;
+            }
+            for (slot_index, gear) in equipped {
+                let label = ALL_SLOTS
+                    .iter()
+                    .find(|slot| slot.index() == slot_index)
+                    .map(|slot| slot.short_label())
+                    .unwrap_or("slot");
+                let text = alloc::format!("{} - {}: {}", gear.letter as char, label, gear.name());
+                ctx.goto(row, COL);
+                ctx.print(&text);
+                row += 1;
             }
             if let Some(prompt) = self.item_prompt {
                 line(
@@ -3793,18 +3817,18 @@ mod tests {
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
-        assert!(state.inventory.contains(&Gear::new(ItemKind::IronLongsword)));
+        assert!(state.inventory.iter().any(|gear| gear.kind == ItemKind::IronLongsword));
         assert!(state.items.is_empty());
         let index = state.inventory.iter().position(|k| k.kind == ItemKind::IronLongsword).unwrap();
         let unarmed = state.melee_damage();
         assert!(state.equip_carried(index));
         assert_eq!(state.strength, strength);
         assert!(state.melee_damage() > unarmed);
-        assert_eq!(state.equipment[GearSlot::RightHand.index()], Some(Gear::new(ItemKind::IronLongsword)));
+        assert_eq!(state.equipment[GearSlot::RightHand.index()].unwrap().kind, ItemKind::IronLongsword);
         assert!(state.inventory.is_empty());
         assert!(state.unequip_slot(GearSlot::RightHand.index()));
         assert_eq!(state.melee_damage(), unarmed);
-        assert!(state.inventory.contains(&Gear::new(ItemKind::IronLongsword)));
+        assert!(state.inventory.iter().any(|gear| gear.kind == ItemKind::IronLongsword));
     }
 
     #[test]
@@ -4123,7 +4147,8 @@ mod tests {
         state.options.autopickup = AutoPickup::from_text(b"all");
         assert!(state.auto_pickup_at_player());
         assert_eq!(state.potions, 1);
-        assert_eq!(state.inventory, vec![Gear::new(ItemKind::IronLongsword)]);
+        assert_eq!(state.inventory.len(), 1);
+        assert_eq!(state.inventory[0].kind, ItemKind::IronLongsword);
         assert!(state.items.is_empty());
         assert_eq!(AutoPickup::from_text(b""), AutoPickup::Off);
         assert_eq!(AutoPickup::from_text(b"All"), AutoPickup::All);
@@ -4373,7 +4398,9 @@ mod tests {
         state.monsters.clear();
         state.inventory.clear();
         state.equipment = [None; SLOT_COUNT];
-        state.inventory.push(Gear::new(ItemKind::IronLongsword));
+        let mut sword = Gear::new(ItemKind::IronLongsword);
+        sword.letter = b'a';
+        state.inventory.push(sword);
         for _ in 0..MESSAGE_HISTORY {
             state.set_message("old message");
         }
@@ -4647,6 +4674,59 @@ mod tests {
         assert_eq!(state.hp_color(), 91);
         state.hit_points = 1;
         assert_eq!(state.hp_color(), 91);
+    }
+
+    #[test]
+    fn gear_letters_stay_sticky_until_dropped() {
+        let mut state = DungeonState::new_with_seed(101);
+        state.items.clear();
+        state.inventory.clear();
+        state.potions = 0;
+        state.potion_letter = 0;
+        state.equipment = [None; SLOT_COUNT];
+
+        let place = |state: &mut DungeonState, kind: ItemKind| {
+            state.items.push(Item {
+                x: state.px,
+                y: state.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+            });
+            assert!(state.pick_item_at_player());
+        };
+        place(&mut state, ItemKind::IronLongsword);
+        place(&mut state, ItemKind::LeatherArmor);
+        assert_eq!(state.inventory[0].letter, b'a');
+        assert_eq!(state.inventory[1].letter, b'b');
+
+        // Dropping the first item frees 'a'; the remaining gear keeps 'b'.
+        assert!(state.drop_inventory_index(0));
+        assert_eq!(state.inventory.len(), 1);
+        assert_eq!(state.inventory[0].letter, b'b');
+        state.items.clear();
+
+        // New loot takes the lowest free letter without disturbing existing gear.
+        place(&mut state, ItemKind::Rapier);
+        assert_eq!(state.inventory.len(), 2);
+        assert_eq!(state.inventory.iter().find(|g| g.kind == ItemKind::Rapier).unwrap().letter, b'a');
+        assert_eq!(state.inventory.iter().find(|g| g.kind == ItemKind::LeatherArmor).unwrap().letter, b'b');
+
+        // Equipping and unequipping preserves the item's letter.
+        let armor_index = state.inventory.iter().position(|g| g.kind == ItemKind::LeatherArmor).unwrap();
+        assert!(state.equip_carried(armor_index));
+        assert_eq!(state.equipment[GearSlot::Armor.index()].unwrap().letter, b'b');
+        assert_eq!(state.slot_for_letter(b'b'), Some(GearSlot::Armor.index()));
+        assert!(state.unequip_slot(GearSlot::Armor.index()));
+        assert_eq!(state.inventory.iter().find(|g| g.kind == ItemKind::LeatherArmor).unwrap().letter, b'b');
+        assert_eq!(state.carried_index_for_letter(b'b'), Some(1));
+
+        // A potion stack also keeps its assigned letter while it exists.
+        place(&mut state, ItemKind::Potion);
+        let potion_letter = state.potion_letter;
+        assert!(potion_letter >= b'c');
+        place(&mut state, ItemKind::IronHelmet);
+        assert_eq!(state.potion_letter, potion_letter);
     }
 
 }

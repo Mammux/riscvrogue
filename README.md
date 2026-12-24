@@ -127,7 +127,10 @@ features implemented by the game:
   revealed normally.
 - `,`: pick up the item or gold under the player.
 - `:`: describe what is on the current square without taking a turn.
-- `i`: toggle the inventory/equipment overlay on the right side.
+- `i`: toggle the inventory/equipment overlay on the right side. Gear and
+  the potion stack keep the same inventory letter across pickups, drops of
+  other items, equipping, and unequipping; a letter is only freed when that
+  item (or the last potion in the stack) is dropped.
 - `e`, then an item letter: equip carried gear.
 - `T`, then an equipment letter: unequip gear.
 - `q`: quaff a healing potion.
