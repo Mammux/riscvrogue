@@ -3282,6 +3282,30 @@ impl DungeonState {
         alloc::format!("{}{}", hp, rest)
     }
 
+    fn condition_status(&self) -> Option<alloc::string::String> {
+        if self.poisoned_turns == 0 && !self.diseased {
+            return None;
+        }
+        let mut text = alloc::string::String::from(" Status:");
+        if self.poisoned_turns > 0 {
+            if self.poisoned_turns == 1 {
+                text.push_str(" Poisoned (1 turn)");
+            } else {
+                text.push_str(&alloc::format!(
+                    " Poisoned ({} turns)",
+                    self.poisoned_turns
+                ));
+            }
+        }
+        if self.diseased {
+            if self.poisoned_turns > 0 {
+                text.push(',');
+            }
+            text.push_str(" Diseased");
+        }
+        Some(text)
+    }
+
     fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
         ctx.cls();
         // Leave the top row blank so text stays clear of rounded/scaled
@@ -3344,6 +3368,11 @@ impl DungeonState {
         ctx.print(&hp_part);
         ctx.set_sgr(96);
         ctx.print(&rest_part);
+        ctx.put_char(b'\n');
+        if let Some(status) = self.condition_status() {
+            ctx.set_sgr(91);
+            ctx.print(&status);
+        }
         ctx.put_char(b'\n');
         ctx.reset_style();
     }
@@ -9114,6 +9143,45 @@ mod tests {
         }
         assert!(saw_statue_room, "no Medusa statue gallery generated");
         assert!(saw_maze_room, "no Minotaur maze generated");
+    }
+
+    #[test]
+    fn bottom_status_displays_poison_and_disease() {
+        let mut state = DungeonState::new_with_seed(145);
+        state.select_class(CharacterClass::Warrior);
+        assert_eq!(state.condition_status(), None);
+        state.poisoned_turns = 1;
+        assert_eq!(state.condition_status().unwrap(), " Status: Poisoned (1 turn)");
+        state.poisoned_turns = 4;
+        assert_eq!(state.condition_status().unwrap(), " Status: Poisoned (4 turns)");
+        state.diseased = true;
+        assert_eq!(
+            state.condition_status().unwrap(),
+            " Status: Poisoned (4 turns), Diseased"
+        );
+        state.poisoned_turns = 0;
+        assert_eq!(state.condition_status().unwrap(), " Status: Diseased");
+
+        state.poisoned_turns = 3;
+        state.diseased = true;
+        let visibility = vec![false; W * H];
+        let mut console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            state.render(&mut ctx, &visibility);
+        }
+        let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+        assert!(text.contains("Status: Poisoned (3 turns), Diseased"), "{text}");
+
+        state.poisoned_turns = 0;
+        state.diseased = false;
+        let mut console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            state.render(&mut ctx, &visibility);
+        }
+        let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+        assert!(!text.contains("Status:"), "{text}");
     }
 
 }

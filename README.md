@@ -170,6 +170,8 @@ features implemented by the game:
   description, stats, damage type, abilities, immunities, and vulnerabilities.
   Examining or looking up lore takes no turn. Ctrl-C also asks for
   confirmation.
+- The bottom status area shows an extra red line whenever the player is
+  affected: `Status: Poisoned (N turns)` and/or `Status: Diseased`.
 
 Status messages appear at the top of the screen. Long messages are word-wrapped
 to 78 columns, and short consecutive messages share a line when they fit. If
