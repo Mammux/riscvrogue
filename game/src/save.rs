@@ -8,10 +8,11 @@ use crate::dungeon::{
     AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, Gear, Item, ItemKind, Keymap, PotionStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
+use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 18;
+const VERSION: u16 = 19;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -42,6 +43,10 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
     push_u16(&mut payload, state.unique_mask);
+    push_u16(&mut payload, state.mythic_mask.len() as u16);
+    for word in &state.mythic_mask {
+        push_u64(&mut payload, *word);
+    }
     push_u16(&mut payload, state.named_mask);
     push_u64(&mut payload, state.encountered_kinds);
     push_u16(&mut payload, state.encountered_names);
@@ -69,6 +74,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(stack.kind as u8);
         push_u16(&mut payload, stack.count);
         payload.push(stack.letter);
+        push_u16(&mut payload, stack.myth_id);
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
@@ -97,6 +103,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, item.amount);
         payload.push(item.bonus);
         payload.push(item.unique);
+        push_u16(&mut payload, item.myth_id);
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     for gear in &state.inventory {
@@ -104,6 +111,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(gear.bonus);
         payload.push(gear.letter);
         payload.push(gear.unique);
+        push_u16(&mut payload, gear.myth_id);
     }
     for slot in 0..SLOT_COUNT {
         match state.equipment[slot] {
@@ -113,6 +121,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(gear.bonus);
                 payload.push(gear.letter);
                 payload.push(gear.unique);
+                push_u16(&mut payload, gear.myth_id);
             }
             None => {
                 payload.push(0);
@@ -120,6 +129,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(0);
                 payload.push(0);
                 payload.push(0);
+                push_u16(&mut payload, 0);
             }
         }
     }
@@ -200,6 +210,14 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let unique_mask = r.u16()?;
+    let myth_mask_len = r.u16()? as usize;
+    if myth_mask_len != (MYTH_ITEMS.len() + 63) / 64 {
+        return None;
+    }
+    let mut mythic_mask = Vec::with_capacity(myth_mask_len);
+    for _ in 0..myth_mask_len {
+        mythic_mask.push(r.u64()?);
+    }
     let named_mask = r.u16()?;
     let encountered_kinds = r.u64()?;
     let encountered_names = r.u16()?;
@@ -254,7 +272,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let letter = r.u8()?;
-        potion_stacks.push(PotionStack { kind, count, letter });
+        let myth_id = r.u16()?;
+        if myth_id as usize > MYTH_ITEMS.len() {
+            return None;
+        }
+        potion_stacks.push(PotionStack { kind, count, letter, myth_id });
     }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
@@ -313,10 +335,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let amount = r.u16()?;
         let bonus = r.u8()?;
         let unique = r.u8()?;
-        if bonus > 5 {
+        let myth_id = r.u16()?;
+        if bonus > 5 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
-        items.push(Item { x, y, kind, amount, bonus, unique });
+        items.push(Item { x, y, kind, amount, bonus, unique, myth_id });
     }
 
     let inv_len = r.u16()? as usize;
@@ -329,12 +352,14 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let bonus = r.u8()?;
         let letter = r.u8()?;
         let unique = r.u8()?;
-        if bonus > 5 {
+        let myth_id = r.u16()?;
+        if bonus > 5 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
         let mut gear = Gear::with_bonus(kind, bonus);
         gear.letter = letter;
         gear.unique = unique;
+        gear.myth_id = myth_id;
         inventory.push(gear);
     }
     let mut equipment = [None; SLOT_COUNT];
@@ -344,13 +369,15 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let bonus = r.u8()?;
         let letter = r.u8()?;
         let unique = r.u8()?;
-        if bonus > 5 {
+        let myth_id = r.u16()?;
+        if bonus > 5 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
         if present != 0 {
             let mut gear = Gear::with_bonus(ItemKind::from_u8(kind)?, bonus);
             gear.letter = letter;
             gear.unique = unique;
+            gear.myth_id = myth_id;
             *slot = Some(gear);
         }
     }
@@ -387,6 +414,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         seed,
         depth,
         unique_mask,
+        mythic_mask,
         named_mask,
         encountered_kinds,
         encountered_names,
@@ -507,11 +535,13 @@ mod tests {
             kind: ItemKind::Potion,
             count: 3,
             letter: b'c',
+            myth_id: 0,
         });
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::CurePoisonPotion,
             count: 2,
             letter: b'p',
+            myth_id: 0,
         });
         state.poisoned_turns = 4;
         state.diseased = true;
@@ -597,6 +627,44 @@ mod tests {
         let mut untouched = DisplayOptions::default();
         assert!(!decode_options(&bad, &mut untouched));
         assert_eq!(untouched.keymap, Keymap::No);
+    }
+
+    #[test]
+    fn round_trip_preserves_mythic_items() {
+        let mut state = DungeonState::new_with_seed(0x5678);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        let aegis = MYTH_ITEMS.iter().position(|def| def.name == "Aegis").unwrap() as u16 + 1;
+        let aether = MYTH_ITEMS.iter().position(|def| def.name == "Aether").unwrap() as u16 + 1;
+        let mut gear = Gear::myth_gear(aegis).unwrap();
+        gear.letter = b'a';
+        state.inventory.push(gear);
+        state.items.push(Item {
+            x: 3,
+            y: 4,
+            kind: ItemKind::TowerShield,
+            amount: 0,
+            bonus: 3,
+            unique: 0,
+            myth_id: aegis,
+        });
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'b',
+            myth_id: aether,
+        });
+        state.mythic_mask[0] = 0x8000_0000_0000_0001;
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.inventory[0].myth_id, aegis);
+        assert_eq!(loaded.inventory[0].name(), "Aegis");
+        assert_eq!(loaded.items[0].myth_id, aegis);
+        assert_eq!(loaded.potion_stacks[0].myth_id, aether);
+        assert_eq!(loaded.potion_stacks[0].name(), "Aether");
+        assert_eq!(loaded.mythic_mask, state.mythic_mask);
+        assert_eq!(encode(&loaded), bytes);
     }
 
 }

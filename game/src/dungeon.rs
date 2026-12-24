@@ -7,6 +7,7 @@ use crate::engine::{BTerm, GameState, TickResult};
 use crate::input::GameKey;
 use crate::io::Console;
 use crate::legendary::{LegendDef, LEGENDS};
+use crate::mythic_items::{MythItemDef, MYTH_ITEMS};
 use crate::rng::GameRng;
 
 pub(crate) const W: usize = 60;
@@ -1408,6 +1409,14 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 16] = [
     },
 ];
 
+fn myth_def(id: u16) -> Option<&'static MythItemDef> {
+    if id == 0 {
+        None
+    } else {
+        MYTH_ITEMS.get(id as usize - 1)
+    }
+}
+
 fn unique_def(id: u8) -> Option<&'static UniqueDef> {
     if id == 0 {
         return None;
@@ -1424,21 +1433,26 @@ pub(crate) struct Gear {
     pub(crate) letter: u8,
     /// Unique artifact id (0 for ordinary gear).
     pub(crate) unique: u8,
+    /// Imported mythological object id (0 for ordinary gear).
+    pub(crate) myth_id: u16,
 }
 
 impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
-        Self { kind, bonus: 0, letter: 0, unique: 0 }
+        Self { kind, bonus: 0, letter: 0, unique: 0, myth_id: 0 }
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
         // Jewelry carries exactly one fixed effect and never a generic +N.
         let bonus = if kind.is_jewelry() { 0 } else { bonus.min(5) };
-        Self { kind, bonus, letter: 0, unique: 0 }
+        Self { kind, bonus, letter: 0, unique: 0, myth_id: 0 }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
         if let Some(def) = unique_def(self.unique) {
+            return alloc::string::String::from(def.name);
+        }
+        if let Some(def) = self.myth_def() {
             return alloc::string::String::from(def.name);
         }
         if self.bonus > 0 {
@@ -1448,18 +1462,66 @@ impl Gear {
         }
     }
 
+    pub(crate) fn myth_def(&self) -> Option<&'static MythItemDef> {
+        myth_def(self.myth_id)
+    }
+
+    pub(crate) fn is_named(&self) -> bool {
+        self.unique > 0 || self.myth_id > 0
+    }
+
+    pub(crate) fn attribute_bonuses(&self) -> [i32; 6] {
+        let mut bonuses = self.kind.attribute_bonuses();
+        if let Some(def) = self.myth_def() {
+            for (total, extra) in bonuses.iter_mut().zip(def.attributes.iter()) {
+                *total += *extra as i32;
+            }
+        }
+        bonuses
+    }
+
+    pub(crate) fn sight_bonus(&self) -> i32 {
+        let mut bonus = self.kind.sight_bonus();
+        if let Some(def) = self.myth_def() {
+            bonus += def.sight_bonus as i32;
+        }
+        bonus
+    }
+
+    pub(crate) fn speed_bonus(&self) -> i32 {
+        let mut bonus = self.kind.speed_bonus();
+        if let Some(def) = self.myth_def() {
+            bonus += def.speed_bonus as i32;
+        }
+        bonus
+    }
+
     pub(crate) fn name_with_article(&self) -> alloc::string::String {
-        if self.unique > 0 {
+        if self.unique > 0 || self.myth_id > 0 {
             self.name()
         } else {
             alloc::format!("{} {}", self.kind.article(), self.name())
         }
     }
 
+    pub(crate) fn myth_gear(id: u16) -> Option<Self> {
+        let def = MYTH_ITEMS.get(id as usize - 1)?;
+        let bonus = if def.base.is_jewelry() { 0 } else { def.bonus.min(5) };
+        let mut gear = Self::with_bonus(def.base, bonus);
+        gear.myth_id = id;
+        Some(gear)
+    }
+
     pub(crate) fn damage_type(&self) -> DamageType {
-        unique_def(self.unique)
-            .map(|def| def.damage_type)
-            .unwrap_or_else(|| self.kind.damage_type())
+        if let Some(def) = unique_def(self.unique) {
+            return def.damage_type;
+        }
+        if let Some(def) = self.myth_def() {
+            if let Some(damage_type) = def.damage_type {
+                return damage_type;
+            }
+        }
+        self.kind.damage_type()
     }
 
     pub(crate) fn unique_gear(id: u8) -> Option<Self> {
@@ -1638,13 +1700,19 @@ pub(crate) struct Item {
     pub(crate) amount: u16,
     pub(crate) bonus: u8,
     pub(crate) unique: u8,
+    pub(crate) myth_id: u16,
 }
 
 impl Item {
+    fn myth_def(&self) -> Option<&'static MythItemDef> {
+        myth_def(self.myth_id)
+    }
+
     fn gear(&self) -> Option<Gear> {
         if self.kind.is_gear() {
             let mut gear = Gear::with_bonus(self.kind, self.bonus);
             gear.unique = self.unique;
+            gear.myth_id = self.myth_id;
             Some(gear)
         } else {
             None
@@ -1681,10 +1749,17 @@ pub(crate) struct PotionStack {
     pub(crate) kind: ItemKind,
     pub(crate) count: u16,
     pub(crate) letter: u8,
+    pub(crate) myth_id: u16,
 }
 
 impl PotionStack {
-    fn name(self) -> alloc::string::String {
+    pub(crate) fn name(self) -> alloc::string::String {
+        if let Some(def) = myth_def(self.myth_id) {
+            if self.count == 1 {
+                return alloc::string::String::from(def.name);
+            }
+            return alloc::format!("{} {}", self.count, def.name);
+        }
         if self.count == 1 {
             alloc::string::String::from(self.kind.name())
         } else {
@@ -1738,6 +1813,7 @@ pub struct DungeonState {
     pub(crate) depth: u32,
     pub(crate) speed: u8,
     pub(crate) unique_mask: u16,
+    pub(crate) mythic_mask: Vec<u64>,
     pub(crate) named_mask: u16,
     pub(crate) class: CharacterClass,
     pub(crate) level: u32,
@@ -1781,7 +1857,8 @@ impl DungeonState {
         let mut named_mask = 0u16;
         let monsters = spawn_monsters(&rooms, 1, &mut rng, &mut named_mask);
         let mut unique_mask = 0u16;
-        let items = spawn_items(&rooms, 1, &mut rng, &mut unique_mask);
+        let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
+        let items = spawn_items(&rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
 
         Self {
             tiles,
@@ -1810,6 +1887,7 @@ impl DungeonState {
             rng,
             items,
             unique_mask,
+            mythic_mask,
             named_mask,
             inventory: Vec::new(),
             potion_stacks: Vec::new(),
@@ -2051,6 +2129,8 @@ impl DungeonState {
             alloc::format!("{} gold", item.amount.max(1))
         } else if let Some(gear) = item.gear() {
             gear.name()
+        } else if let Some(def) = item.myth_def() {
+            alloc::string::String::from(def.name)
         } else {
             alloc::string::String::from(item.kind.name())
         }
@@ -2131,7 +2211,7 @@ impl DungeonState {
             if let Some(stack) = self
                 .potion_stacks
                 .iter_mut()
-                .find(|stack| stack.kind == item.kind)
+                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
             {
                 stack.count = stack.count.saturating_add(1);
             } else {
@@ -2149,13 +2229,22 @@ impl DungeonState {
                     kind: item.kind,
                     count: 1,
                     letter,
+                    myth_id: item.myth_id,
                 });
             }
-            let mut msg = alloc::string::String::from("You pick up a ");
-            msg.push_str(item.kind.name());
-            msg.push('.');
+            let (msg, debug_name) = if let Some(def) = item.myth_def() {
+                (
+                    alloc::format!("You pick up {}.", def.name),
+                    alloc::string::String::from(def.name),
+                )
+            } else {
+                (
+                    alloc::format!("You pick up a {}.", item.kind.name()),
+                    alloc::format!("a {}", item.kind.name()),
+                )
+            };
             self.set_message(&msg);
-            self.record_debug(alloc::format!("Player picked up a {}.", item.kind.name()));
+            self.record_debug(alloc::format!("Player picked up {}.", debug_name));
             return true;
         }
         if self.carried_len() >= MAX_CARRY {
@@ -2206,6 +2295,8 @@ impl DungeonState {
                 msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
             } else if let Some(gear) = item.gear() {
                 msg.push_str(&gear.name_with_article());
+            } else if let Some(def) = item.myth_def() {
+                msg.push_str(def.name);
             } else {
                 msg.push_str(item.kind.article());
                 msg.push(' ');
@@ -2235,8 +2326,9 @@ impl DungeonState {
             amount: 0,
             bonus: gear.bonus,
             unique: gear.unique,
+            myth_id: gear.myth_id,
         });
-        let msg = if gear.unique > 0 {
+        let msg = if gear.is_named() {
             alloc::format!("You drop {}.", gear.name())
         } else {
             alloc::format!("You drop the {}.", gear.name())
@@ -2255,16 +2347,19 @@ impl DungeonState {
             return false;
         };
         let kind = self.potion_stacks[index].kind;
+        let myth_id = self.potion_stacks[index].myth_id;
         self.potion_stacks[index].count -= 1;
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, unique: 0 });
-        let mut msg = alloc::string::String::from("You drop a ");
-        msg.push_str(kind.name());
-        msg.push('.');
+        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, unique: 0, myth_id });
+        let msg = if let Some(def) = myth_def(myth_id) {
+            alloc::format!("You drop {}.", def.name)
+        } else {
+            alloc::format!("You drop a {}.", kind.name())
+        };
         self.set_message(&msg);
-        self.record_debug(alloc::format!("Player dropped a {}.", kind.name()));
+        self.record_debug(alloc::format!("Player dropped {}.", if myth_def(myth_id).is_some() { msg.trim_start_matches("You drop ").trim_end_matches('.') } else { kind.name() }));
         true
     }
 
@@ -2317,8 +2412,8 @@ impl DungeonState {
             })
     }
 
-    fn apply_item_attributes(&mut self, kind: ItemKind, sign: i32) {
-        let bonus = kind.attribute_bonuses();
+    fn apply_item_attributes(&mut self, gear: Gear, sign: i32) {
+        let bonus = gear.attribute_bonuses();
         self.strength += sign * bonus[0];
         self.dexterity += sign * bonus[1];
         self.constitution += sign * bonus[2];
@@ -2347,11 +2442,11 @@ impl DungeonState {
         self.inventory.remove(inventory_index);
         let previous = self.equipment[target.index()].replace(gear);
         if let Some(old) = previous {
-            self.apply_item_attributes(old.kind, -1);
+            self.apply_item_attributes(old, -1);
             self.inventory.push(old);
         }
-        self.apply_item_attributes(gear.kind, 1);
-        let mut msg = if gear.unique > 0 {
+        self.apply_item_attributes(gear, 1);
+        let mut msg = if gear.is_named() {
             alloc::format!("You equip {}", gear.name())
         } else {
             alloc::format!("You equip the {}", gear.name())
@@ -2374,8 +2469,8 @@ impl DungeonState {
         }
         self.equipment[slot_index] = None;
         self.inventory.push(gear);
-        self.apply_item_attributes(gear.kind, -1);
-        let msg = if gear.unique > 0 {
+        self.apply_item_attributes(gear, -1);
+        let msg = if gear.is_named() {
             alloc::format!("You remove {}.", gear.name())
         } else {
             alloc::format!("You remove the {}.", gear.name())
@@ -2506,12 +2601,15 @@ impl DungeonState {
             .find(|stack| stack.letter == letter)
         {
             let effect = match stack.kind {
-                ItemKind::Potion => "each restores 8 + WIS/2 hit points",
-                ItemKind::CurePoisonPotion => "each cures poison",
-                ItemKind::CureDiseasePotion => "each cures disease",
+                ItemKind::Potion => "restores 8 + WIS/2 hit points",
+                ItemKind::CurePoisonPotion => "cures poison",
+                ItemKind::CureDiseasePotion => "cures disease",
                 _ => "has no effect",
             };
-            return Some(alloc::format!("{}: {}.", stack.name(), effect));
+            if let Some(def) = myth_def(stack.myth_id) {
+                return Some(alloc::format!("{} The {} {}.", def.description, def.name, effect));
+            }
+            return Some(alloc::format!("{}: each {}.", stack.name(), effect));
         }
         let gear = self
             .inventory
@@ -2529,7 +2627,7 @@ impl DungeonState {
         let mut text = alloc::string::String::new();
         let mut parts = alloc::string::String::new();
 
-        let attributes = kind.attribute_bonuses();
+        let attributes = gear.attribute_bonuses();
         let names = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
         for (index, bonus) in attributes.iter().enumerate() {
             if *bonus != 0 {
@@ -2542,16 +2640,16 @@ impl DungeonState {
         if !parts.is_empty() {
             text.push_str(&alloc::format!("It grants {}. ", parts));
         }
-        if kind.sight_bonus() > 0 {
+        if gear.sight_bonus() > 0 {
             text.push_str(&alloc::format!(
                 "It extends sight radius by {} squares. ",
-                kind.sight_bonus()
+                gear.sight_bonus()
             ));
         }
-        if kind.speed_bonus() > 0 {
+        if gear.speed_bonus() > 0 {
             text.push_str(&alloc::format!(
                 "It increases speed by 0.{}. ",
-                kind.speed_bonus()
+                gear.speed_bonus()
             ));
         }
 
@@ -2573,6 +2671,20 @@ impl DungeonState {
                         kind.critical_multiplier()
                     ));
                 }
+            } else if let Some(def) = gear.myth_def() {
+                text.push_str(&alloc::format!(
+                    "{} It is {}, a legendary {} +{} that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits; its ability is {}.",
+                    def.description,
+                    gear.name(),
+                    kind.name(),
+                    gear.bonus,
+                    die.count,
+                    die.sides,
+                    gear.damage_type().label(),
+                    gear.bonus,
+                    kind.critical_multiplier(),
+                    ability
+                ));
             } else if gear.bonus > 0 {
                 text.push_str(&alloc::format!(
                     "The magical {} is a {} weapon that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits; its ability is {}.",
@@ -2601,6 +2713,10 @@ impl DungeonState {
         }
 
         let total_ac = kind.gear_ac() + gear.ac_bonus();
+        let myth_intro = gear
+            .myth_def()
+            .map(|def| alloc::format!("{} ", def.description))
+            .unwrap_or_default();
         if kind.is_jewelry() {
             let mut effects = alloc::string::String::new();
             if total_ac > 0 {
@@ -2612,18 +2728,25 @@ impl DungeonState {
                 }
                 effects.push_str(&parts);
             }
-            if kind.sight_bonus() > 0 || kind.speed_bonus() > 0 {
+            if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 {
                 return Some(alloc::format!(
-                    "The {} is jewelry. {}",
-                    gear.name(),
+                    "{}{} {}",
+                    myth_intro,
+                    if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is jewelry.", gear.name()) },
                     text.trim_end()
                 ));
             }
             if effects.is_empty() {
-                return Some(alloc::format!("The {} is inert jewelry.", gear.name()));
+                return Some(alloc::format!(
+                    "{}{}",
+                    myth_intro,
+                    if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is inert jewelry.", gear.name()) }
+                ));
             }
             return Some(alloc::format!(
-                "The {} is jewelry that grants {}.",
+                "{}{} {} grants {}.",
+                myth_intro,
+                if gear.myth_id > 0 { "Legendary jewelry" } else { "The jewelry" },
                 gear.name(),
                 effects
             ));
@@ -2642,6 +2765,17 @@ impl DungeonState {
                     total_ac
                 ));
             }
+        } else if let Some(def) = gear.myth_def() {
+            text.push_str(&alloc::format!(
+                "{} It is {}, a legendary {} +{} that gives {} base AC plus {} magical AC ({} total).",
+                def.description,
+                gear.name(),
+                kind.name(),
+                gear.bonus,
+                kind.gear_ac(),
+                gear.bonus,
+                total_ac
+            ));
         } else if gear.bonus > 0 {
             text.push_str(&alloc::format!(
                 "The magical {} gives {} base AC plus {} magical AC ({} total).",
@@ -2771,8 +2905,10 @@ impl DungeonState {
         self.monsters = spawn_monsters(&rooms, self.depth, &mut rng, &mut named_mask);
         self.named_mask = named_mask;
         let mut unique_mask = self.unique_mask;
-        self.items = spawn_items(&rooms, self.depth, &mut rng, &mut unique_mask);
+        let mut mythic_mask = self.mythic_mask.clone();
+        self.items = spawn_items(&rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
         self.unique_mask = unique_mask;
+        self.mythic_mask = mythic_mask;
         self.px = px as usize;
         self.py = py as usize;
         self.turn = 0;
@@ -3186,7 +3322,7 @@ impl DungeonState {
                         self.draw_tile(ctx, def.glyph, color);
                     }
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
-                    let color = if item.unique > 0 {
+                    let color = if item.unique > 0 || item.myth_id > 0 {
                         93
                     } else if item.bonus > 0 {
                         95
@@ -3974,7 +4110,7 @@ impl DungeonState {
             .equipment
             .iter()
             .flatten()
-            .map(|gear| gear.kind.speed_bonus())
+            .map(|gear| gear.speed_bonus())
             .sum();
         (self.speed as i32 + bonus).clamp(1, 99) as u8
     }
@@ -3985,7 +4121,7 @@ impl DungeonState {
                 .equipment
                 .iter()
                 .flatten()
-                .map(|gear| gear.kind.sight_bonus())
+                .map(|gear| gear.sight_bonus())
                 .sum::<i32>()
     }
 
@@ -4288,6 +4424,7 @@ impl DungeonState {
                         amount: 0,
                         bonus: drop.bonus,
                         unique: drop.unique,
+                        myth_id: drop.myth_id,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(drop.kind.article());
@@ -4308,6 +4445,7 @@ impl DungeonState {
                         amount: 0,
                         bonus: drop.bonus,
                         unique: drop.unique,
+                        myth_id: drop.myth_id,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(drop.kind.article());
@@ -4332,6 +4470,7 @@ impl DungeonState {
                             amount: 0,
                             bonus: unique.bonus,
                             unique: unique.unique,
+                            myth_id: 0,
                         });
                         let mut msg = alloc::string::String::from("It drops ");
                         msg.push_str(&name);
@@ -4339,6 +4478,30 @@ impl DungeonState {
                         self.set_message(&msg);
                         self.record_debug(alloc::format!(
                             "{} dropped the unique item {}.",
+                            capitalize(monster_name),
+                            name
+                        ));
+                    }
+                }
+                let myth_chance = (2 + self.depth / 2).min(10);
+                if self.depth >= 2 && self.rng.next_u32() % 100 < myth_chance {
+                    let mut mask = self.mythic_mask.clone();
+                    if let Some(myth) = take_random_myth(self.depth, &mut self.rng, &mut mask) {
+                        self.mythic_mask = mask;
+                        let name = myth.name();
+                        self.items.push(Item {
+                            x: mx,
+                            y: my,
+                            kind: myth.kind,
+                            amount: 0,
+                            bonus: myth.bonus,
+                            unique: 0,
+                            myth_id: myth.myth_id,
+                        });
+                        let msg = alloc::format!("It drops {}!", name);
+                        self.set_message(&msg);
+                        self.record_debug(alloc::format!(
+                            "{} dropped the legendary object {}.",
                             capitalize(monster_name),
                             name
                         ));
@@ -5457,12 +5620,13 @@ fn place_item<R: RngCore>(
     bonus: u8,
     unique: u8,
     amount: u16,
+    myth_id: u16,
 ) -> bool {
     for _ in 0..8 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
         let y = rand_range_i32(rng, room.y1 + 1, room.y2) as usize;
         if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind, amount, bonus, unique });
+            items.push(Item { x, y, kind, amount, bonus, unique, myth_id });
             return true;
         }
     }
@@ -5693,11 +5857,48 @@ fn roll_unique_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u16) ->
     }
 }
 
+fn myth_name_conflicts_with_unique(def: &MythItemDef) -> bool {
+    UNIQUE_ITEMS
+        .iter()
+        .any(|unique| unique.name.eq_ignore_ascii_case(def.name))
+}
+
+fn take_random_myth<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) -> Option<Gear> {
+    let mut candidates: Vec<u16> = Vec::new();
+    for (index, def) in MYTH_ITEMS.iter().enumerate() {
+        let word = index / 64;
+        let bit = 1u64 << (index % 64);
+        if def.min_depth <= depth
+            && word < mask.len()
+            && mask[word] & bit == 0
+            && !myth_name_conflicts_with_unique(def)
+        {
+            candidates.push(index as u16 + 1);
+        }
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    let id = candidates[(rng.next_u32() as usize) % candidates.len()];
+    let index = id as usize - 1;
+    mask[index / 64] |= 1u64 << (index % 64);
+    Gear::myth_gear(id)
+}
+
+fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) -> Option<Gear> {
+    if depth >= 2 && rng.next_u32() % 100 < (10 + depth * 2).min(30) {
+        take_random_myth(depth, rng, mask)
+    } else {
+        None
+    }
+}
+
 fn spawn_items<R: RngCore>(
     rooms: &[Room],
     depth: u32,
     rng: &mut R,
     unique_mask: &mut u16,
+    mythic_mask: &mut [u64],
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for (index, room) in rooms.iter().enumerate() {
@@ -5706,22 +5907,22 @@ fn spawn_items<R: RngCore>(
         }
         if rng.next_u32() % 100 < 35 {
             let kind = random_potion_kind(depth, rng);
-            place_item(&mut items, room, rng, kind, 0, 0, 0);
+            place_item(&mut items, room, rng, kind, 0, 0, 0, 0);
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
-            place_item(&mut items, room, rng, ItemKind::Gold, 0, 0, amount);
+            place_item(&mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0);
         }
         if rng.next_u32() % 100 < 45 {
             let gear = random_magic_gear(depth, rng);
-            place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0);
+            place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
         }
     }
     if rooms.len() > 1 {
         // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
         let gear = random_magic_gear(depth, rng);
-        place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0);
+        place_item(&mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
     }
     if rooms.len() > 1 {
         if let Some(unique) = roll_unique_for_level(depth, rng, unique_mask) {
@@ -5737,6 +5938,28 @@ fn spawn_items<R: RngCore>(
                     unique.bonus,
                     unique.unique,
                     0,
+                    0,
+                ) {
+                    break;
+                }
+            }
+        }
+    }
+    if rooms.len() > 1 {
+        if let Some(myth) = roll_myth_for_level(depth, rng, mythic_mask) {
+            let room_count = rooms.len() - 1;
+            let start = (rng.next_u32() as usize) % room_count;
+            for offset in 0..room_count {
+                let room = &rooms[1 + (start + offset) % room_count];
+                if place_item(
+                    &mut items,
+                    room,
+                    rng,
+                    myth.kind,
+                    myth.bonus,
+                    0,
+                    0,
+                    myth.myth_id,
                 ) {
                     break;
                 }
@@ -6199,7 +6422,7 @@ mod tests {
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::Potion,
             count: 2,
-            letter: b'a',
+            letter: b'a', myth_id: 0 ,
         });
         state.descend();
         assert_eq!(state.depth, 2);
@@ -6230,7 +6453,7 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0});
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0, myth_id: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
@@ -6254,7 +6477,7 @@ mod tests {
     fn gold_is_picked_up_into_money_not_inventory() {
         let mut state = DungeonState::new_with_seed(12);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , unique: 0});
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , unique: 0, myth_id: 0 });
         state.inventory.clear();
         state.money = 3;
         assert!(state.pick_item_at_player());
@@ -6353,6 +6576,7 @@ mod tests {
             amount: 9,
             bonus: 0,
                 unique: 0,
+            myth_id: 0,
         });
         state.turn = 4;
         state.describe_current_space();
@@ -6528,6 +6752,7 @@ mod tests {
                 amount: 0,
             bonus: 0,
                 unique: 0,
+            myth_id: 0,
         });
             assert!(state.pick_item_at_player());
         }
@@ -6555,9 +6780,9 @@ mod tests {
         state.inventory.clear();
         state.potion_stacks.clear();
         state.money = 0;
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , unique: 0});
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , unique: 0});
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0});
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , unique: 0, myth_id: 0 });
 
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
@@ -6824,6 +7049,7 @@ mod tests {
             amount: 0,
             bonus: 0,
                 unique: 0,
+            myth_id: 0,
         });
         assert!(state.pick_item_at_player());
         assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a pair of cloth gloves.");
@@ -6836,6 +7062,7 @@ mod tests {
             amount: 0,
             bonus: 0,
                 unique: 0,
+            myth_id: 0,
         });
         assert!(state.pick_item_at_player());
         assert_eq!(state.messages.last().unwrap().as_slice(), b"You pick up a suit of leather armor.");
@@ -6848,6 +7075,7 @@ mod tests {
             amount: 0,
             bonus: 0,
                 unique: 0,
+            myth_id: 0,
         });
         state.describe_current_space();
         assert_eq!(
@@ -7186,6 +7414,7 @@ mod tests {
                 amount: 0,
                 bonus: 0,
                 unique: 0,
+                myth_id: 0,
             });
             assert!(state.pick_item_at_player());
         };
@@ -7249,6 +7478,7 @@ mod tests {
             amount: 0,
             bonus: 1,
                 unique: 0,
+            myth_id: 0,
         });
         state.describe_current_space();
         let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
@@ -7473,6 +7703,7 @@ mod tests {
                 amount: 0,
                 bonus: 0,
                 unique: 0,
+                myth_id: 0,
             });
             assert!(state.pick_item_at_player());
         }
@@ -7527,7 +7758,7 @@ mod tests {
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::CurePoisonPotion,
             count: 1,
-            letter: b'a',
+            letter: b'a', myth_id: 0 ,
         });
         assert!(state.quaff_potion(b'a'));
         assert_eq!(state.poisoned_turns, 0);
@@ -7567,7 +7798,7 @@ mod tests {
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::CureDiseasePotion,
             count: 1,
-            letter: b'a',
+            letter: b'a', myth_id: 0 ,
         });
         assert!(state.quaff_potion(b'a'));
         assert!(!state.diseased);
@@ -7973,9 +8204,9 @@ mod tests {
         state.items.clear();
         state.inventory.clear();
         state.potion_stacks.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, unique: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, unique: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, unique: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, unique: 0, myth_id: 0 });
 
         assert!(!state.start_pickup());
         assert!(state.pickup_list);
@@ -8089,6 +8320,13 @@ mod tests {
         for def in MONSTERS.iter() {
             assert!(!def.description.is_empty());
         }
+        for def in MYTH_ITEMS.iter() {
+            assert!(!def.name.is_empty());
+            assert!(def.name.is_ascii());
+            assert!(!def.description.is_empty());
+            assert!(def.description.ends_with('.'));
+            assert!(def.description.is_ascii());
+        }
     }
 
     #[test]
@@ -8126,6 +8364,7 @@ mod tests {
             amount: 0,
             bonus: emberbrand.bonus,
             unique: emberbrand.unique,
+            myth_id: 0,
         });
         state.describe_current_space();
         assert_eq!(
@@ -8220,6 +8459,129 @@ mod tests {
         }
         assert!(pages > 1);
         assert_eq!(collected, text);
+    }
+
+    #[test]
+    fn mythic_roster_is_complete_and_has_appropriate_base_items() {
+        assert!(MYTH_ITEMS.len() > 850, "imported {} mythological objects", MYTH_ITEMS.len());
+        let mut names: Vec<&str> = Vec::new();
+        for def in MYTH_ITEMS {
+            assert!(!names.iter().any(|name| name.eq_ignore_ascii_case(def.name)), "duplicate {}", def.name);
+            names.push(def.name);
+            assert!(def.base.is_gear() || def.base.is_potion(), "{} has unusable base", def.name);
+            assert!(def.bonus <= 5, "{} bonus too high", def.name);
+            assert!(def.min_depth >= 2 && def.min_depth <= 8, "{} depth {}", def.name, def.min_depth);
+            if def.base.is_potion() {
+                assert_eq!(def.bonus, 0);
+                assert_eq!(def.attributes, [0; 6]);
+            }
+        }
+        for required in ["Excalibur", "Mjolnir", "Aegis", "Tarnhelm", "Holy Grail", "Yggdrasil", "Tyrfing"] {
+            assert!(MYTH_ITEMS.iter().any(|def| def.name == required), "missing {required}");
+        }
+        let aegis = MYTH_ITEMS.iter().find(|def| def.name == "Aegis").unwrap();
+        assert_eq!(aegis.base, ItemKind::TowerShield);
+        assert!(aegis.bonus >= 2);
+        let tyrfing = MYTH_ITEMS.iter().find(|def| def.name == "Tyrfing").unwrap();
+        assert_eq!(tyrfing.damage_type, Some(DamageType::Unholy));
+        let mjolnir = MYTH_ITEMS.iter().find(|def| def.name == "Mjolnir").unwrap();
+        assert_eq!(mjolnir.damage_type, Some(DamageType::Radiant));
+    }
+
+    #[test]
+    fn mythic_objects_spawn_at_most_once_per_playthrough() {
+        let mut rng = GameRng::new(909);
+        let mut mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
+        let mut count = 0usize;
+        while let Some(gear) = take_random_myth(10, &mut rng, &mut mask) {
+            assert!(gear.myth_id > 0);
+            let def = gear.myth_def().expect("myth metadata");
+            assert_eq!(gear.name(), def.name);
+            assert_eq!(gear.kind, def.base);
+            assert!(!UNIQUE_ITEMS.iter().any(|unique| unique.name.eq_ignore_ascii_case(def.name)));
+            count += 1;
+            assert!(count <= MYTH_ITEMS.len());
+        }
+        assert!(count > 800, "only {count} mythic objects were reachable");
+        assert!(take_random_myth(10, &mut rng, &mut mask).is_none());
+        assert_eq!(take_random_myth(1, &mut rng, &mut vec![0; (MYTH_ITEMS.len() + 63) / 64]), None);
+    }
+
+    #[test]
+    fn mythic_gear_keeps_identity_and_attributes_when_equipped_and_examined() {
+        let mut state = DungeonState::new_with_seed(131);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        let id = MYTH_ITEMS.iter().position(|def| def.name == "Aegis").unwrap() as u16 + 1;
+        let mut aegis = Gear::myth_gear(id).unwrap();
+        aegis.letter = b'a';
+        state.inventory.push(aegis);
+        let text = state.examine_item(b'a').unwrap();
+        assert!(text.contains("Aegis"), "{text}");
+        assert!(text.contains("legendary tower shield +3"), "{text}");
+        assert!(text.contains("ward off every blow"), "{text}");
+        assert!(text.contains("CON +1"), "{text}");
+
+        let before = state.constitution;
+        assert!(state.equip_carried(0));
+        assert_eq!(state.constitution, before + 1);
+        let equipped = state.equipment[GearSlot::LeftHand.index()].unwrap();
+        assert_eq!(equipped.myth_id, id);
+        assert_eq!(equipped.name(), "Aegis");
+        assert_eq!(state.messages.last().unwrap().as_slice(), b"You equip Aegis (left hand).");
+        assert!(state.unequip_slot(GearSlot::LeftHand.index()));
+        assert_eq!(state.constitution, before);
+
+        let index = state.inventory.iter().position(|gear| gear.myth_id == id).unwrap();
+        assert!(state.drop_inventory_index(index));
+        let dropped = state.items.iter().find(|item| item.myth_id == id).unwrap();
+        assert_eq!(DungeonState::pickup_item_label(dropped), "Aegis");
+        state.items.retain(|item| item.myth_id != id);
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::TowerShield,
+            amount: 0,
+            bonus: 3,
+            unique: 0,
+            myth_id: id,
+        });
+        state.describe_current_space();
+        assert!(core::str::from_utf8(state.messages.last().unwrap()).unwrap().contains("Aegis"));
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.inventory.last().unwrap().myth_id, id);
+    }
+
+    #[test]
+    fn mythic_potions_keep_their_names_and_examine_text() {
+        let mut state = DungeonState::new_with_seed(132);
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        let id = MYTH_ITEMS.iter().position(|def| def.name == "Aether").unwrap() as u16 + 1;
+        let def = myth_def(id).unwrap();
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::Potion,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: id,
+        });
+        assert!(state.pick_item_at_player());
+        assert_eq!(state.potion_stacks.len(), 1);
+        assert_eq!(state.potion_stacks[0].myth_id, id);
+        assert_eq!(state.potion_stacks[0].name(), def.name);
+        let letter = state.potion_stacks[0].letter;
+        let text = state.examine_item(letter).unwrap();
+        assert!(text.contains(def.name), "{text}");
+        assert!(text.contains(def.description.trim_end_matches('.')), "{text}");
+        assert!(text.contains("restores"), "{text}");
+        assert!(state.quaff_potion(letter));
+        assert!(state.potion_stacks.is_empty());
     }
 
 }

@@ -26,6 +26,7 @@ pub mod engine;
 pub mod input;
 pub(crate) mod legendary;
 mod map;
+pub(crate) mod mythic_items;
 mod rng;
 pub mod save;
 

@@ -164,7 +164,8 @@ features implemented by the game:
   also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see a clean
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
-  effect, typed AC modifiers, soak values, and unique-item lore. `#monster` lists monsters
+  effect, typed AC modifiers, soak values, and lore for unique and legendary
+  items. `#monster` lists monsters
   you have encountered (tracked in the save); choose a letter to see its
   description, stats, damage type, abilities, immunities, and vulnerabilities.
   Examining or looking up lore takes no turn. Ctrl-C also asks for
@@ -345,6 +346,32 @@ loot or monster drops on deeper levels:
 
 Unique items have gold-colored map symbols and display under their artifact
 name in inventory and combat messages.
+
+## Mythological objects
+
+In addition to the handcrafted artifacts above, the game includes **889
+mythological objects** compiled from names listed on Wikipedia's [List of
+mythological objects](https://en.wikipedia.org/wiki/List_of_mythological_objects).
+Each entry has an original description and is mapped to the closest existing
+item archetype with category-appropriate mechanics:
+
+- Swords, axes, spears, bows, clubs, polearms, shields, and other weapons map
+  to suitable weapon kinds, with bonus, depth, and optional elemental or
+  alignment damage derived from the object's motifs.
+- Armor, helmets, shields, gauntlets, boots, cloaks, crowns, rings, amulets,
+  and gemstones map to matching equipment slots and may add attribute bonuses,
+  sight radius, or speed.
+- Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
+  to healing, poison-curing, or disease-curing potions. Their names and lore
+  are preserved when picked up, dropped, and examined.
+- Objects such as ships, bridges, books, instruments, and world trees are
+  represented by appropriate relic gear that grants related stats or effects.
+
+Mythological objects begin appearing as rare floor loot at depth 2 and as
+monster drops. Each object is tracked in the save and spawns at most once per
+playthrough. Names that duplicate a handcrafted unique artifact (such as
+Excalibur, Gungnir, Mjolnir, and Nandaka) remain in the catalogue, while the
+handcrafted artifact takes precedence for spawning.
 
 ## Monsters
 
