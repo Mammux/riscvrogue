@@ -157,7 +157,8 @@ features implemented by the game:
   or gear item. `Esc` cancels the target prompt.
 - `f`, then a movement direction: fire your equipped ranged weapon in that
   direction. `Esc` cancels the firing prompt.
-- `c` (Wizard, Paladin, or Cleric): Wizards choose `m` then a movement
+- `c` (Wizard, Paladin, Cleric, or a character with a path): choose a spell
+  or path ability from the prompt. Wizards choose `m` then a movement
   direction for Magic Missile or `i` for Identify; Paladins and Clerics choose
   `h` for Heal; Clerics choose `d` for Cure Disease or `p` for Cure Poison;
   Clerics (level 3+) and Paladins (level 5+) choose `s` then a direction for
@@ -766,6 +767,61 @@ hidden from the cast prompt until that class level is reached.
 Timed buff durations count down at the end of each turn after monsters act,
 so a buff protects the caster during the turn it is cast. The debug overlay
 `D` lists current mana and active buff durations.
+
+## Class paths (level 10)
+
+When a character reaches level 10, a path-selection screen appears. Press `F`
+for the first path or `G` for the second. The chosen path replaces the class
+name in the HUD/death/debug screens (with a short HUD label such as `BER` or
+`NEC`) and is stored in the save file. Base class spells remain available and
+path spells/abilities are added to the `c` cast menu (path abilities for
+non-spellcasters use a short shared cooldown instead of mana).
+
+| Class | First path (`F`) | Second path (`G`) |
+| --- | --- | --- |
+| Warrior | **Berserker** | **Bulwark** |
+| Rogue | **Assassin** | **Shadowdancer** |
+| Paladin | **Crusader** | **Warden** |
+| Wizard | **Arcanist** | **Necromancer** |
+| Cleric | **Bishop** | **Exorcist** |
+
+- **Berserker**: Bloodlust heals on kills; ignores dual-wield penalties and
+  gains `+2` damage while below half HP. `c r` Rage grants `+2` attack/damage
+  and `+0.2` speed for 5 turns.
+- **Bulwark**: shield mastery gives `+2 AC` and reduces physical damage by 1
+  while wielding a shield. `c b` + direction Shield Bash deals light damage
+  and stuns; `c v` Bulwark Stance grants `+3 AC` for 5 turns.
+- **Assassin**: Sneak Attack adds damage against full-HP or sleeping targets,
+  and Toxic Blades add poison damage. `c s` + direction Shadow Strike dashes
+  up to 4 squares and strikes; `c v` + direction Venom Cloud deals poison
+  damage around a target.
+- **Shadowdancer**: Fleet Footed gives `+0.1` speed and Evasion reduces
+  incoming damage while wearing light/medium armor. `c x` Smoke Bomb makes
+  nearby enemies lose their next action; `c m` Mirror Image grants `+4 AC`
+  for 5 turns.
+- **Crusader**: Smite costs 3 mana, deals `+2` damage, and splashes half
+  damage onto one adjacent enemy. `c e` Consecrate burns adjacent enemies for
+  2 holy damage each turn for 5 turns.
+- **Warden**: Heal restores `+4` HP, Divine Ward grants `+5 AC` for 7 turns,
+  `c a` Aegis grants `+4 AC` for 5 turns, and `c e` Sanctuary grants `+2 AC`
+  plus an enemy accuracy penalty for 5 turns.
+- **Arcanist**: Arcane Focus adds `+2` damage to Firebolt and Magic Missile.
+  `c q` + direction Fireball hits a radius-1 area for `3d6 + level/2` fire
+  damage; `c l` Chain Lightning hits a target and up to two nearby enemies
+  with lightning; `c g` Greater Shield grants `+7 AC` for 6 turns; `c h`
+  Haste grants `+0.2` speed for 5 turns.
+- **Necromancer**: Soul Harvest restores 1 mana on kills; Grave Resilience
+  halves incoming necrotic and poison damage. `c c` + direction Curse weakens
+  and marks a target; `c a` Bone Armor grants `+3 AC` for 6 turns; `c r`
+  Animate Dead raises a nearby corpse as a temporary undead ally.
+- **Bishop**: Heal costs 3 mana, restores `+4` HP, and cures poison/disease;
+  Radiant Aura adds `+2` light radius and reduces undead accuracy. `c m` Mass
+  Heal restores `20 + WIS/2` HP and cures ailments for 7 mana; `c y`
+  Sanctuary grants `+2 AC` and an enemy accuracy penalty for 5 turns.
+- **Exorcist**: Sacred Flame, Smite, and Turn Undead are stronger against
+  undead. `c q` + direction Holy Fire scorches a line for `2d6 + WIS/2` holy
+  damage; `c x` + direction Banish deals heavy holy damage, especially to
+  undead.
 
 Casting does not consume a turn if no valid target is found, no unidentified
 item exists, the caster is already at full health, the condition is already

@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 29;
+const VERSION: u16 = 30;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -56,6 +56,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     }
     payload.push(state.speed);
     payload.push(state.class as u8);
+    payload.push(state.class_path.map(|path| path as u8).unwrap_or(0));
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
@@ -99,6 +100,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.divine_ward_turns);
     payload.push(state.bless_turns);
     payload.push(state.light_spell_turns);
+    payload.push(state.path_buff_turns);
+    payload.push(state.path_cooldown);
     push_u64(&mut payload, state.rng.state());
     push_u16(&mut payload, state.tiles.len() as u16);
     payload.extend_from_slice(&state.tiles);
@@ -116,6 +119,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_i32(&mut payload, monster.attack);
         push_u16(&mut payload, monster.energy);
         payload.push(monster.sleep_turns);
+        payload.push(monster.curse_turns);
+        payload.push(monster.friendly as u8);
         payload.push(monster.name_id);
         push_u16(&mut payload, monster.legend_id);
     }
@@ -266,6 +271,16 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let class = CharacterClass::from_u8(r.u8()?)?;
+    let path_code = r.u8()?;
+    let class_path = if path_code == 0 {
+        None
+    } else {
+        let path = ClassPath::from_u8(path_code)?;
+        if path.class() != class {
+            return None;
+        }
+        Some(path)
+    };
     let level = r.u32()?;
     if level == 0 {
         return None;
@@ -376,6 +391,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let divine_ward_turns = r.u8()?;
     let bless_turns = r.u8()?;
     let light_spell_turns = r.u8()?;
+    let path_buff_turns = r.u8()?;
+    let path_cooldown = r.u8()?;
     let rng = GameRng::from_state(r.u64()?);
 
     let tile_len = r.u16()? as usize;
@@ -411,6 +428,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let attack = r.i32()?;
         let energy = r.u16()?;
         let sleep_turns = r.u8()?;
+        let curse_turns = r.u8()?;
+        let friendly = r.u8()? != 0;
         let name_id = r.u8()?;
         if name_id as usize > NAMED_MONSTERS.len() {
             return None;
@@ -419,7 +438,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         if legend_id as usize > LEGENDS.len() {
             return None;
         }
-        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, sleep_turns, kind });
+        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, sleep_turns, curse_turns, friendly, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -531,8 +550,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         monster_page: 0,
         speed,
         class,
+        class_path,
         level,
         choosing_class: false,
+        choosing_path: class_path.is_none() && level >= 10,
         turn,
         rng,
         items,
@@ -549,6 +570,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         divine_ward_turns,
         bless_turns,
         light_spell_turns,
+        path_buff_turns,
+        path_cooldown,
         equipment,
         money,
         item_prompt: None,
@@ -566,6 +589,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         look_cursor: None,
         fire_mode: false,
         autorunning: false,
+        pending_path_spell: 0,
     })
 }
 
@@ -785,10 +809,14 @@ mod tests {
     fn round_trip_preserves_spell_buffs_and_monster_sleep() {
         let mut state = DungeonState::new_with_seed(0x8899);
         state.select_class(CharacterClass::Cleric);
+        state.select_path(ClassPath::Bishop);
+        state.level = 10;
         state.shield_turns = 1;
         state.divine_ward_turns = 2;
         state.bless_turns = 3;
         state.light_spell_turns = 4;
+        state.path_buff_turns = 5;
+        state.path_cooldown = 3;
         state.monsters.clear();
         state.monsters.push(Monster {
             x: 5,
@@ -798,17 +826,25 @@ mod tests {
             attack: 1,
             energy: 0,
             sleep_turns: 7,
+            curse_turns: 4,
+            friendly: true,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
         });
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.class_path, Some(ClassPath::Bishop));
+        assert_eq!(loaded.class_title(), "Bishop");
         assert_eq!(loaded.shield_turns, 1);
         assert_eq!(loaded.divine_ward_turns, 2);
         assert_eq!(loaded.bless_turns, 3);
         assert_eq!(loaded.light_spell_turns, 4);
+        assert_eq!(loaded.path_buff_turns, 5);
+        assert_eq!(loaded.path_cooldown, 3);
         assert_eq!(loaded.monsters[0].sleep_turns, 7);
+        assert_eq!(loaded.monsters[0].curse_turns, 4);
+        assert!(loaded.monsters[0].friendly);
         assert_eq!(encode(&loaded), bytes);
     }
 
