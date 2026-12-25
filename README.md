@@ -131,7 +131,9 @@ features implemented by the game:
   before a monster, or when a monster comes into view. Leaving a room through
   its door continues running along the tunnel beyond; other room exits do not
   stop a straight run across the room. Terrain passed during the run is
-  revealed normally.
+  revealed normally. Autorun aborts as soon as a new hunger stage is reached
+  (such as becoming Hungry), while already being hungry or starving does not
+  spam repeated hunger messages during the run.
 - `,`: pick up the item or gold under the player. If several things share the
   square, a right-side chooser lists them with letters; press the letter of
   the item to take (Esc cancels).

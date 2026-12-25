@@ -2438,6 +2438,7 @@ pub struct DungeonState {
     pub(crate) confirm_quit: bool,
     pub(crate) look_cursor: Option<(usize, usize)>,
     pub(crate) fire_mode: bool,
+    pub(crate) autorunning: bool,
 }
 
 impl DungeonState {
@@ -2526,6 +2527,7 @@ impl DungeonState {
             confirm_quit: false,
             look_cursor: None,
             fire_mode: false,
+            autorunning: false,
         }
     }
 
@@ -7241,6 +7243,7 @@ impl DungeonState {
             return;
         }
         let start = (self.px, self.py);
+        self.autorunning = true;
         for _ in 0..256 {
             let nx = self.px as i32 + dx;
             let ny = self.py as i32 + dy;
@@ -7250,6 +7253,7 @@ impl DungeonState {
                 break;
             }
             let previous_tile = self.tile(self.px, self.py);
+            let hunger_before_step = self.hunger_stage();
             self.px = nx as usize;
             self.py = ny as usize;
             let _ = self.auto_pickup_at_player();
@@ -7261,6 +7265,12 @@ impl DungeonState {
             self.note_visible_monsters(&visibility);
             self.end_turn();
             if self.is_dead() {
+                break;
+            }
+            // Stop immediately when a new hunger stage is reached during the
+            // run; if the player was already at that stage, the stage does not
+            // change and the run continues without repeating hunger messages.
+            if self.hunger_stage() != hunger_before_step {
                 break;
             }
             if (self.px, self.py) == start {
@@ -7314,6 +7324,7 @@ impl DungeonState {
             dx = ndx;
             dy = ndy;
         }
+        self.autorunning = false;
     }
 
     fn attack_monster(&mut self, monster_index: usize) {
@@ -8129,7 +8140,7 @@ impl DungeonState {
             ));
             if self.is_dead() {
                 self.set_message("You starve to death.");
-            } else {
+            } else if !self.autorunning {
                 self.set_message("Hunger gnaws at you.");
             }
         }
@@ -11156,6 +11167,89 @@ mod tests {
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (6, 5));
         assert_eq!(state.turn, 1);
+    }
+
+    #[test]
+    fn autorun_aborts_when_hunger_stage_changes_but_not_when_already_hungry() {
+        // Becoming Hungry during a run aborts it immediately with one notice.
+        let mut state = DungeonState::new_with_seed(42);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.px = 5;
+        state.py = 5;
+        for x in 5..=15 {
+            state.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        state.satiety = HUNGER_HUNGRY_AT + 3; // Normal; crosses into Hungry in 2 turns
+        state.messages.clear();
+        state.autorun(1, 0);
+        assert_eq!((state.px, state.py), (7, 5));
+        assert_eq!(state.turn, 2);
+        assert_eq!(state.hunger_stage(), HungerStage::Hungry);
+        let notices = state
+            .messages
+            .iter()
+            .filter(|message| {
+                core::str::from_utf8(message)
+                    .map(|text| text.contains("getting hungry"))
+                    .unwrap_or(false)
+            })
+            .count();
+        assert_eq!(notices, 1, "should announce hunger exactly once");
+        assert!(!state.autorunning);
+
+        // Already Hungry when the run starts: the run continues normally and
+        // does not emit repeated hunger messages.
+        let mut hungry = DungeonState::new_with_seed(42);
+        hungry.tiles = vec![TILE_ROCK; W * H];
+        hungry.monsters.clear();
+        hungry.items.clear();
+        hungry.px = 5;
+        hungry.py = 5;
+        for x in 5..=15 {
+            hungry.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        hungry.satiety = HUNGER_HUNGRY_AT - 10; // already Hungry
+        hungry.messages.clear();
+        hungry.autorun(1, 0);
+        assert_eq!((hungry.px, hungry.py), (15, 5));
+        assert_eq!(hungry.turn, 10);
+        assert_eq!(hungry.hunger_stage(), HungerStage::Hungry);
+        assert!(
+            hungry.messages.iter().all(|message| {
+                core::str::from_utf8(message)
+                    .map(|text| !text.contains("hungry") && !text.contains("Hunger"))
+                    .unwrap_or(true)
+            }),
+            "already-hungry autorun should not add hunger messages"
+        );
+
+        // Starving already: starvation still ticks, but its recurring message
+        // is suppressed while autorunning.
+        let mut starving = DungeonState::new_with_seed(42);
+        starving.tiles = vec![TILE_ROCK; W * H];
+        starving.monsters.clear();
+        starving.items.clear();
+        starving.px = 5;
+        starving.py = 5;
+        for x in 5..=15 {
+            starving.tiles[5 * W + x] = TILE_CORRIDOR;
+        }
+        starving.satiety = 0;
+        starving.messages.clear();
+        starving.autorun(1, 0);
+        assert_eq!((starving.px, starving.py), (15, 5));
+        let gnaws = starving
+            .messages
+            .iter()
+            .filter(|message| {
+                core::str::from_utf8(message)
+                    .map(|text| text.contains("Hunger gnaws"))
+                    .unwrap_or(false)
+            })
+            .count();
+        assert_eq!(gnaws, 0, "repeated starvation messages should not spam during autorun");
     }
 
     #[test]
