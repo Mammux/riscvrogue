@@ -849,6 +849,31 @@ mod tests {
     }
 
     #[test]
+    fn round_trip_preserves_new_classes_and_paths() {
+        for (class, path) in [
+            (CharacterClass::Ranger, ClassPath::Hunter),
+            (CharacterClass::Ranger, ClassPath::Beastmaster),
+            (CharacterClass::Bard, ClassPath::Minstrel),
+            (CharacterClass::Bard, ClassPath::Swordsinger),
+            (CharacterClass::Druid, ClassPath::Shapeshifter),
+            (CharacterClass::Druid, ClassPath::GroveWarden),
+        ] {
+            let mut state = DungeonState::new_with_seed(0x5511);
+            state.select_class(class);
+            state.level = 10;
+            state.select_path(path);
+            state.mana = state.max_mana() / 2;
+            let bytes = encode(&state);
+            let loaded = decode(&bytes).expect("valid save");
+            assert_eq!(loaded.class, class);
+            assert_eq!(loaded.class_path, Some(path));
+            assert_eq!(loaded.class_title(), path.label());
+            assert_eq!(loaded.mana, state.mana);
+            assert_eq!(encode(&loaded), bytes);
+        }
+    }
+
+    #[test]
     fn round_trip_preserves_mythic_items() {
         let mut state = DungeonState::new_with_seed(0x5678);
         state.items.clear();

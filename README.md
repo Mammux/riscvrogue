@@ -645,10 +645,10 @@ and other undead do not regenerate.
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
-`C` Cleric, or `Z` Wizard. Starting ability scores are rolled slightly
-randomly: the class's primary stat (STR for Warriors, DEX for Rogues, WIS for
-Paladins and Clerics, INT for Wizards) is 12–15, and the other five stats are
-8–11. Every new character starts holding a lantern in the left hand. Some
+`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
+scores are rolled slightly randomly: the class's primary stat (STR for
+Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
+Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand. Some
 equipment grants bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of
 Strength +2 STR, and Elven Boots +1 DEX.
 
@@ -684,22 +684,32 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
   regeneration. Wizards can cast Magic Missile, Identify, Firebolt, Shield,
   Sleep, Blink, and Drain Life; other classes cannot cast class spells (they
   can still use scrolls).
+- **Ranger:** Dexterity sharpens ranged weapons and finesse weapons
+  (`DEX / 2`), and Rangers gain `+2` to ranged attack rolls and damage. They
+  have no mana pool but their paths grant cooldown-based abilities.
+- **Bard:** Charisma controls a full mana pool (`CHA * 2`, +4 per level/depth)
+  and mana regeneration (`60 / CHA`). Base spells: Dissonant Whisper, Identify,
+  and Inspire.
+- **Druid:** Wisdom controls a full mana pool (`WIS * 2`, +4 per level/depth)
+  and mana regeneration (`60 / WIS`). Base spells: Thorn Bolt and Entangle.
 
 ### Mana and class spells
 
-Wizards and Clerics have a full mana pool, while Paladins have a small one:
-Wizards use `INT * 2`, Clerics use `WIS * 2`, and Paladins use `WIS`; Wizards
-and Clerics add 4 per level/depth above 1, while Paladins add 2. Current mana
+Wizards, Clerics, Druids, and Bards have full mana pools, while Paladins have
+a small one: Wizards use `INT * 2`, Clerics and Druids use `WIS * 2`, Bards
+use `CHA * 2`, and Paladins use `WIS`; full casters add 4 per level/depth above
+1, while Paladins add 2. Current mana
 is shown as `MP cur/max` next to HP in the HUD for all three classes, and is
 saved with the game. Gaining a level adds 4 maximum/current mana for Wizards
 and Clerics or 2 for Paladins (clamped to the maximum). Descending does not
 refill mana.
 
 Spellcasters slowly regenerate 1 mana while below maximum: Wizards regain 1
-mana every `clamp(60 / INT, 2, 15)` turns, Clerics regain 1 mana every
-`clamp(60 / WIS, 2, 15)` turns, and Paladins regain 1 mana every
-`clamp(90 / WIS, 3, 20)` turns. Higher Intelligence or Wisdom therefore makes
-regeneration faster. Non-casting classes have no mana pool.
+mana every `clamp(60 / INT, 2, 15)` turns, Clerics and Druids regain 1 mana
+every `clamp(60 / WIS, 2, 15)` turns, Bards regain 1 mana every
+`clamp(60 / CHA, 2, 15)` turns, and Paladins regain 1 mana every
+`clamp(90 / WIS, 3, 20)` turns. Higher casting ability makes regeneration
+faster. Non-casting classes have no mana pool.
 
 Press `c` to cast a class spell. Spells with a listed level requirement are
 hidden from the cast prompt until that class level is reached.
@@ -766,6 +776,23 @@ hidden from the cast prompt until that class level is reached.
   an adjacent enemy in that direction for `1d6 + paladin level / 2` holy
   damage, weaker than the Cleric's Smite.
 
+### Bard spells
+
+- **Dissonant Whisper** (`c`, `d`, then a direction; level 1+) costs 3 mana and
+  strikes the first visible target for `1d6 + CHA / 2` direct damage.
+- **Identify** (`c`, then `i`; level 1+) costs 4 mana and works like the
+  Wizard's Identify spell.
+- **Inspire** (`c`, then `v`; level 1+) costs 4 mana and grants `+2` to attack
+  and damage for 5 turns (7 turns for Minstrels).
+
+### Druid spells
+
+- **Thorn Bolt** (`c`, `f`, then a direction; level 1+) costs 3 mana and deals
+  `1d8 + WIS / 2` piercing damage to the first visible target.
+- **Entangle** (`c`, `e`, then a direction; level 1+) costs 4 mana and roots
+  the first visible target for `2 + level / 5` turns; rooted monsters skip
+  their actions and wake when damaged.
+
 Timed buff durations count down at the end of each turn after monsters act,
 so a buff protects the caster during the turn it is cast. The debug overlay
 `D` lists current mana and active buff durations.
@@ -786,6 +813,9 @@ non-spellcasters use a short shared cooldown instead of mana).
 | Paladin | **Crusader** | **Warden** |
 | Wizard | **Arcanist** | **Necromancer** |
 | Cleric | **Bishop** | **Exorcist** |
+| Ranger | **Hunter** | **Beastmaster** |
+| Bard | **Minstrel** | **Swordsinger** |
+| Druid | **Shapeshifter** | **Grove Warden** |
 
 - **Berserker**: Bloodlust heals on kills; ignores dual-wield penalties and
   gains `+2` damage while below half HP. `c r` Rage grants `+2` attack/damage
@@ -824,6 +854,22 @@ non-spellcasters use a short shared cooldown instead of mana).
   undead. `c q` + direction Holy Fire scorches a line for `2d6 + WIS/2` holy
   damage; `c x` + direction Banish deals heavy holy damage, especially to
   undead.
+- **Hunter**: Keen Eye adds `+2` to ranged attack/damage. `c m` + direction
+  Hunter's Mark marks a target; `c s` + direction Aimed Shot deals
+  `1d10 + DEX/2 + level/2` piercing damage.
+- **Beastmaster**: Pack Tactics strengthens your companion. `c c` Call
+  Companion summons a wolf ally (10-turn cooldown); `c h` Mend Beast heals it.
+- **Minstrel**: Inspiring Tune extends Inspire to 7 turns. `c h` Soothing Song
+  heals `8 + CHA/2`; `c y` + direction Lullaby puts a target to sleep.
+- **Swordsinger**: Finesse Flourish adds `+2` damage with finesse weapons.
+  `c f` + direction Blade Flourish strikes an adjacent enemy for weapon damage
+  plus `CHA/2`; `c s` + direction Sonic Slash deals `2d6 + CHA/2` damage.
+- **Shapeshifter**: `c w` Wild Shape grants `+2 AC` and `+2` attack/damage for
+  8 turns; `c r` + direction Rend deals `2d6 + WIS/2` slashing damage to an
+  adjacent enemy.
+- **Grove Warden**: Nature's Ward grants `+1 AC`; `c b` Barkskin grants `+4 AC`
+  for 6 turns; `c q` + direction Call Lightning deals lightning damage to a
+  target and an adjacent enemy.
 
 Casting does not consume a turn if no valid target is found, no unidentified
 item exists, the caster is already at full health, the condition is already
