@@ -4492,14 +4492,6 @@ impl DungeonState {
         true
     }
 
-    fn has_smite(&self) -> bool {
-        match self.class {
-            CharacterClass::Cleric => self.level >= 3,
-            CharacterClass::Paladin => self.level >= 5,
-            _ => false,
-        }
-    }
-
     fn smite_level_requirement(&self) -> Option<u32> {
         match self.class {
             CharacterClass::Cleric => Some(3),
@@ -4508,12 +4500,18 @@ impl DungeonState {
         }
     }
 
+    fn has_smite(&self) -> bool {
+        self.smite_level_requirement()
+            .map(|required| self.level >= required)
+            .unwrap_or(false)
+    }
+
     fn cast_smite(&mut self, dx: i32, dy: i32) -> bool {
         let Some(required_level) = self.smite_level_requirement() else {
             self.set_message("You do not know that spell.");
             return false;
         };
-        if self.level < required_level {
+        if !self.has_smite() {
             self.set_message(&alloc::format!(
                 "You have not learned Smite yet (level {}).",
                 required_level
