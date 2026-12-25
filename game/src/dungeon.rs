@@ -19899,6 +19899,30 @@ mod tests {
     }
 
     #[test]
+    fn unidentified_armor_still_gives_its_base_ac() {
+        let mut state = DungeonState::new_with_seed(266);
+        state.select_class(CharacterClass::Warrior);
+        state.dexterity = 10;
+        state.equipment = [None; SLOT_COUNT];
+        let base_ac = state.armor_class();
+        let mut armor = Gear::with_bonus(ItemKind::ChainMail, 2);
+        armor.bonus_known = false;
+        state.equipment[GearSlot::Armor.index()] = Some(armor);
+        // Chain mail has 4 base AC; the hidden +2 must not apply yet.
+        assert_eq!(state.armor_class(), base_ac + 4);
+        state.equipment[GearSlot::Armor.index()]
+            .as_mut()
+            .unwrap()
+            .bonus_known = true;
+        assert_eq!(state.armor_class(), base_ac + 6);
+
+        let mut plate = Gear::with_bonus(ItemKind::PlateArmor, 3);
+        plate.bonus_known = false;
+        state.equipment[GearSlot::Armor.index()] = Some(plate);
+        assert_eq!(state.armor_class(), base_ac + 6);
+    }
+
+    #[test]
     fn found_gear_hides_bonus_until_identified_per_item() {
         let mut state = DungeonState::new_with_seed(264);
         state.select_class(CharacterClass::Warrior);

@@ -396,8 +396,9 @@ with known mundane `+0` gear. Identification applies only to that individual
 item; another `rapier +2` found later is unidentified again.
 
 An unidentified weapon's enhancement does not apply to attack rolls or damage,
-and unidentified armor's enhancement does not apply to AC. Jewelry effects
-continue to work while the jewelry is unidentified. Identifying the item
+and unidentified armor still grants its ordinary base AC but not its hidden
+magical enhancement. Jewelry effects continue to work while the jewelry is
+unidentified. Identifying the item
 activates its bonus. Enchanting worn armor or a wielded weapon with a scroll
 also reveals its resulting bonus. Weapons add their active bonus to attack
 rolls and damage; armor adds it to AC. Deeper dungeon levels make magical gear
