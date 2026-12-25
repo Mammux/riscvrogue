@@ -7443,6 +7443,18 @@ impl DungeonState {
             ctx.print(text);
             ctx.reset_style();
         };
+        let item_line = |ctx: &mut BTerm<'_, C>, row: usize, text: &str, muted: bool| {
+            ctx.goto(row, COL);
+            if muted {
+                ctx.set_sgr(90);
+            }
+            ctx.print(text);
+            if muted {
+                ctx.reset_style();
+            }
+        };
+        let muting_eat = matches!(self.item_prompt, Some(ItemPrompt::Eat));
+        let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
 
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
@@ -7544,8 +7556,7 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    ctx.goto(row, COL);
-                    ctx.print(&text);
+                    item_line(ctx, row, &text, muting_eat);
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -7558,8 +7569,7 @@ impl DungeonState {
                         letter as char,
                         self.scroll_stack_name(*stack)
                     );
-                    ctx.goto(row, COL);
-                    ctx.print(&text);
+                    item_line(ctx, row, &text, muting_eat || muting_quaff);
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -7568,14 +7578,12 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    ctx.goto(row, COL);
-                    ctx.print(&text);
+                    item_line(ctx, row, &text, muting_quaff);
                     row += 1;
                 }
                 if let Some(gear) = self.inventory.iter().find(|gear| gear.letter == letter) {
                     let text = alloc::format!("{} - {}", letter as char, gear.name());
-                    ctx.goto(row, COL);
-                    ctx.print(&text);
+                    item_line(ctx, row, &text, muting_eat || muting_quaff);
                     row += 1;
                 }
             }
@@ -7598,8 +7606,7 @@ impl DungeonState {
                     .map(|slot| slot.short_label())
                     .unwrap_or("slot");
                 let text = alloc::format!("{} - {}: {}", gear.letter as char, label, gear.name());
-                ctx.goto(row, COL);
-                ctx.print(&text);
+                item_line(ctx, row, &text, muting_eat || muting_quaff);
                 row += 1;
             }
             if let Some(prompt) = self.item_prompt {
@@ -18278,6 +18285,68 @@ mod tests {
             }
         }
         assert!(meal_dropped, "goblins should sometimes drop a meal");
+    }
+
+    #[test]
+    fn eat_and_quaff_prompts_gray_out_inapplicable_inventory_items() {
+        let mut state = DungeonState::new_with_seed(287);
+        state.select_class(CharacterClass::Warrior);
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'b',
+            myth_id: 0,
+        });
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollIdentify,
+            count: 1,
+            letter: b'c',
+        });
+        state.food_stacks.push(FoodStack {
+            kind: ItemKind::FoodRation,
+            count: 1,
+            letter: b'd',
+            myth_id: 0,
+        });
+        let mut sword = Gear::new(ItemKind::IronLongsword);
+        sword.letter = b'e';
+        state.inventory.push(sword);
+        let mut shield = Gear::new(ItemKind::SteelShield);
+        shield.letter = b'f';
+        state.equipment[GearSlot::LeftHand.index()] = Some(shield);
+        state.options.inventory_open = true;
+
+        let render = |state: &DungeonState| {
+            let mut console = CaptureConsole { out: Vec::new() };
+            {
+                let mut ctx = BTerm::new(&mut console);
+                state.render_side_panel(&mut ctx);
+            }
+            alloc::string::String::from_utf8_lossy(&console.out).into_owned()
+        };
+
+        state.item_prompt = Some(ItemPrompt::Eat);
+        let text = render(&state);
+        assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
+        assert!(text.contains("\x1b[90mc - "), "{text}");
+        assert!(text.contains("d - food ration"), "{text}");
+        assert!(!text.contains("\x1b[90md - food ration"), "{text}");
+        assert!(text.contains("\x1b[90me - iron longsword"), "{text}");
+        assert!(text.contains("\x1b[90mf - LH:"), "{text}");
+
+        state.item_prompt = Some(ItemPrompt::Quaff);
+        let text = render(&state);
+        assert!(text.contains("b - healing potion"), "{text}");
+        assert!(!text.contains("\x1b[90mb - healing potion"), "{text}");
+        assert!(text.contains("\x1b[90mc - "), "{text}");
+        assert!(text.contains("\x1b[90md - food ration"), "{text}");
+        assert!(text.contains("\x1b[90me - iron longsword"), "{text}");
+        assert!(text.contains("\x1b[90mf - LH:"), "{text}");
     }
 
     #[test]

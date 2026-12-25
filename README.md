@@ -149,9 +149,11 @@ features implemented by the game:
   item (or the last potion in the stack) is dropped.
 - `w` or `W`, then an item letter: equip carried gear.
 - `T`, then an equipment letter: unequip gear.
-- `e`, then a food letter: eat one food item from that stack.
+- `e`, then a food letter: eat one food item from that stack. While choosing,
+  the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
-  potion.
+  potion. While choosing, the inventory overlay grays out items that cannot be
+  quaffed.
 - `r`, then a scroll letter: read a spell scroll. If it is an Identify
   scroll, choose a second item letter to identify another unidentified scroll
   or gear item. `Esc` cancels the target prompt.
