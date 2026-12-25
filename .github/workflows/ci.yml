@@ -11,7 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install QEMU
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-misc
+        run: |
+          sudo apt-get update
+          # Newer Ubuntu releases split RISC-V emulation out of
+          # qemu-system-misc into qemu-system-riscv.
+          if apt-cache show qemu-system-riscv >/dev/null 2>&1; then
+            sudo apt-get install -y qemu-system-riscv
+          else
+            sudo apt-get install -y qemu-system-misc
+          fi
       - name: Host game tests
         run: ./scripts/test-host.sh
       - name: QEMU boot smoke test
