@@ -11449,11 +11449,14 @@ impl GameState for DungeonState {
         // the key would leave the result invisible until the next wake-up.
         if let Some(key) = key {
             if matches!(key, GameKey::Char(0x1b)) {
+                let cancelling_prompt = self.item_prompt.is_some();
+                let cancelling_fire = self.fire_mode;
                 self.options.menu_open = false;
                 self.options.inventory_open = false;
                 self.options.help_open = false;
                 self.options.debug_open = false;
                 self.item_prompt = None;
+                self.pending_path_spell = 0;
                 self.pickup_list = false;
                 self.monster_list = false;
                 self.pickup_edit = None;
@@ -11461,6 +11464,11 @@ impl GameState for DungeonState {
                 self.confirm_quit = false;
                 self.look_cursor = None;
                 self.fire_mode = false;
+                if cancelling_prompt {
+                    self.replace_message("Cancelled.");
+                } else if cancelling_fire {
+                    self.replace_message("Firing cancelled.");
+                }
             } else if self.look_cursor.is_some() {
                 self.handle_look_cursor(key);
             } else if self.fire_mode {
@@ -16606,6 +16614,33 @@ mod tests {
         low_wizard.level = 9;
         let prompt = low_wizard.cast_prompt_text();
         assert!(prompt.contains("Disintegrate") && prompt.contains("Meteor Swarm"));
+    }
+
+    #[test]
+    fn escape_cancels_the_cast_prompt_message() {
+        let mut state = DungeonState::new_with_seed(357);
+        state.select_class(CharacterClass::Druid);
+        state.monsters.clear();
+        state.items.clear();
+        tick_keys(&mut state, b"c");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+        let last = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(last.contains("Cast which spell"), "{last}");
+        tick_keys(&mut state, &[0x1b]);
+        assert!(state.item_prompt.is_none());
+        assert!(!state.options.inventory_open);
+        let last = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(last, "Cancelled.");
+
+        // Escaping a direction prompt also clears the prompt text.
+        tick_keys(&mut state, b"c");
+        tick_keys(&mut state, b"f");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::PathDirectionTarget)));
+        tick_keys(&mut state, &[0x1b]);
+        assert!(state.item_prompt.is_none());
+        assert_eq!(state.pending_path_spell, 0);
+        let last = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(last, "Cancelled.");
     }
 
     #[test]
