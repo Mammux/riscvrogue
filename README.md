@@ -522,6 +522,16 @@ loot or monster drops on deeper levels:
 - **Nandaka** — a holy blade +3 dealing holy damage (Hindu tradition).
 - **Sekhem** — a battleaxe +3 dealing radiant damage (ancient Egypt).
 - **Macuahuitl** — a battleaxe +3 dealing slashing damage (Mesoamerica).
+- **Voidcaller** — a runed longsword +4 dealing necrotic damage (depth 9+).
+- **Thunderchild** — a warhammer +4 dealing lightning damage (depth 9+).
+- **Sylvan Fang** — a longbow +4 with piercing damage (depth 9+).
+- **Mooncleaver** — a claymore +4 dealing cold damage (depth 9+).
+- **Sunfire** — a radiant mace +4 dealing radiant damage (depth 9+).
+- **Doomspike** — a spear +4 dealing unholy damage (depth 9+).
+- **Titanhide** — runic armor +4 (depth 10+).
+- **Mirrorwall** — a tower shield +4 (depth 10+).
+- **Stormweave** — robes +4 (depth 10+).
+- **Dragonsoul** — plate armor +4 (depth 10+).
 
 Unique items have gold-colored map symbols and display under their artifact
 name in inventory and combat messages.
@@ -568,6 +578,14 @@ legendary creature and still counts as encountered for `#monster`):
 - **Minotaur's maze** (depth 4+) — a room containing a randomized depth-first
   maze. Every door is carved through to the maze corridors, and a minotaur
   guards the interior.
+- **High-level themed rooms** (depth 8+) — one guaranteed themed boss room is
+  assigned per level at depth 8+: Dragon Roost (Vaelthorn, the Ashen Wyrm),
+  Wraith Crypt (Morvath the Soul Drinker), Spider Queen Lair (Queen Arachnia),
+  Ogre Pit (Thromgar the Bonebreaker), Fallen Chapel (Seraphine the Fallen),
+  Infernal Forge (Bael the Infernal), Frost Cavern (Korrath the Frostbound),
+  Manticore Aerie (Nyx the Nightmare), Sphinx Sanctum (Aurelius the Sunward),
+  and Deathless Tomb (Malakar the Deathless). Each room has matching terrain
+  decoration and contains its powerful named boss.
 - **Lich crypt** (depth 6+) — a bone-strewn chamber (`%`) with a grid of
   gravestones (`|`) that block movement and line of sight, guarded by a lich.
 
@@ -631,6 +649,17 @@ save). They use bright gold glyphs and their own names in combat messages:
 - **Frostmaw** — an elite frost troll with cold immunity, fire vulnerability,
   and regeneration.
 - **Saint Pell the Unyielding** — a powerful holy-smiting zealot.
+- **Vaelthorn, the Ashen Wyrm** — a depth 8+ dragon whelp with fire breath
+  and massive health.
+- **Morvath the Soul Drinker** — a depth 8+ life-draining wraith.
+- **Queen Arachnia** — a depth 8+ venomous giant spider brood-mother.
+- **Thromgar the Bonebreaker** — a depth 8+ ogre brute.
+- **Seraphine the Fallen** — a depth 9+ holy-smiting zealot.
+- **Bael the Infernal** — a depth 9+ ifrit of smokeless flame.
+- **Korrath the Frostbound** — a depth 9+ regenerating frost troll.
+- **Nyx the Nightmare** — a depth 10+ venomous manticore.
+- **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
+- **Malakar the Deathless** — a depth 10+ necrotic lich.
 
 ## Natural regeneration
 
@@ -876,6 +905,30 @@ item exists, the caster is already at full health, the condition is already
 cured, the spell is not yet learned, the spell is unknown to that class, a
 buff spell has no valid target (such as Turn Undead with no undead nearby or
 Blink with nowhere to go), or mana is insufficient.
+
+## High-level spells (levels 7–9)
+
+- **Disintegrate** (Wizard: `c`, `x`, direction; level 8) — 8 mana,
+  `4d6 + INT/2` direct damage.
+- **Meteor Swarm** (Wizard: `c`, `o`, direction; level 9) — 10 mana,
+  `3d6 + INT/2` fire damage to all enemies within 2 squares of the target.
+- **Celestial Shield** (Cleric: `c`, `g`; level 7) — 6 mana, +7 AC for 8
+  turns.
+- **Divine Word** (Cleric: `c`, `w`; level 8) — 9 mana, `2d8 + WIS/2` holy
+  damage and a one-action stun to enemies within 3 squares.
+- **Regrowth** (Druid: `c`, `g`; level 7) — 5 mana, restores `15 + WIS/2` HP
+  and cures poison.
+- **Sunbeam** (Druid: `c`, `s`, direction; level 8) — 7 mana, `2d8 + WIS/2`
+  radiant damage along a line.
+- **Heroic Ballad** (Bard: `c`, `t`; level 7) — 6 mana, grants Bless for 8
+  turns and Shield for 6 turns.
+- **Cacophony** (Bard: `c`, `o`; level 8) — 7 mana, `2d6 + CHA/2` direct
+  damage and a stun to enemies within 2 squares.
+- **Hammer of Justice** (Paladin: `c`, `j`, direction; level 8) — 7 mana,
+  `3d6 + WIS/2` holy damage to a visible target.
+- **Divine Retribution** (Paladin: `c`, `r`; level 9) — 8 mana, `2d6 + WIS/2`
+  holy damage to enemies within 2 squares and heals half the actual damage
+  dealt.
 
 ## Testing
 

@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 30;
+const VERSION: u16 = 31;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -42,7 +42,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
-    push_u16(&mut payload, state.unique_mask);
+    push_u32(&mut payload, state.unique_mask);
     push_u16(&mut payload, state.mythic_mask.len() as u16);
     for word in &state.mythic_mask {
         push_u64(&mut payload, *word);
@@ -242,7 +242,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if depth == 0 {
         return None;
     }
-    let unique_mask = r.u16()?;
+    let unique_mask = r.u32()?;
     let myth_mask_len = r.u16()? as usize;
     if myth_mask_len != (MYTH_ITEMS.len() + 63) / 64 {
         return None;
@@ -716,7 +716,7 @@ mod tests {
         let mut rapier = Gear::unique_gear(1).unwrap();
         rapier.letter = b'q';
         state.inventory.push(rapier);
-        state.unique_mask = 1;
+        state.unique_mask = (1u32 << 25) | 1;
         state.rng.next_u64();
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(loaded.inventory.last().unwrap().unique, 1);
         assert_eq!(loaded.inventory.last().unwrap().name(), "Restbringer");
         assert_eq!(loaded.inventory.last().unwrap().letter, b'q');
-        assert_eq!(loaded.unique_mask, 1);
+        assert_eq!(loaded.unique_mask, (1u32 << 25) | 1);
         assert_eq!(loaded.potion_stacks[0].letter, b'c');
         assert_eq!(loaded.potion_stacks[1].letter, b'p');
         assert_eq!(loaded.poisoned_turns, 4);

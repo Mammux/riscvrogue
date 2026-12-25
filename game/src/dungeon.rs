@@ -1643,7 +1643,7 @@ pub(crate) struct UniqueDef {
     pub(crate) description: &'static str,
 }
 
-pub(crate) const UNIQUE_ITEMS: [UniqueDef; 16] = [
+pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
     UniqueDef {
         id: 1,
         name: "Restbringer",
@@ -1787,6 +1787,96 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 16] = [
         damage_type: DamageType::Slashing,
         min_depth: 7,
         description: "The obsidian-edged war club of Mesoamerica, wickedly sharp and feared by conquistadors.",
+    },
+    UniqueDef {
+        id: 17,
+        name: "Voidcaller",
+        base: ItemKind::RunedSword,
+        bonus: 4,
+        damage_type: DamageType::Necrotic,
+        min_depth: 9,
+        description: "A black runed longsword that whispers with the hunger of the void.",
+    },
+    UniqueDef {
+        id: 18,
+        name: "Thunderchild",
+        base: ItemKind::Warhammer,
+        bonus: 4,
+        damage_type: DamageType::Lightning,
+        min_depth: 9,
+        description: "A storm-forged hammer whose every blow cracks with thunder and lightning.",
+    },
+    UniqueDef {
+        id: 19,
+        name: "Sylvan Fang",
+        base: ItemKind::Longbow,
+        bonus: 4,
+        damage_type: DamageType::Piercing,
+        min_depth: 9,
+        description: "A living longbow of ancient heartwood that never misses its quarry in the wild.",
+    },
+    UniqueDef {
+        id: 20,
+        name: "Mooncleaver",
+        base: ItemKind::Claymore,
+        bonus: 4,
+        damage_type: DamageType::Cold,
+        min_depth: 9,
+        description: "A great claymore forged under a frozen moon, its edge rimed in eternal winter.",
+    },
+    UniqueDef {
+        id: 21,
+        name: "Sunfire",
+        base: ItemKind::RadiantMace,
+        bonus: 4,
+        damage_type: DamageType::Radiant,
+        min_depth: 9,
+        description: "A blazing mace whose radiant head burns like a captured piece of the sun.",
+    },
+    UniqueDef {
+        id: 22,
+        name: "Doomspike",
+        base: ItemKind::Spear,
+        bonus: 4,
+        damage_type: DamageType::Unholy,
+        min_depth: 9,
+        description: "A cruel black spear that drinks the light and leaves only despair in its wake.",
+    },
+    UniqueDef {
+        id: 23,
+        name: "Titanhide",
+        base: ItemKind::RunicArmor,
+        bonus: 4,
+        damage_type: DamageType::Holy,
+        min_depth: 10,
+        description: "Colossal plate armor stitched from the hides of forgotten titans and runed against ruin.",
+    },
+    UniqueDef {
+        id: 24,
+        name: "Mirrorwall",
+        base: ItemKind::TowerShield,
+        bonus: 4,
+        damage_type: DamageType::Holy,
+        min_depth: 10,
+        description: "A tower shield of polished starlight that turns aside even the fiercest assault.",
+    },
+    UniqueDef {
+        id: 25,
+        name: "Stormweave",
+        base: ItemKind::Robes,
+        bonus: 4,
+        damage_type: DamageType::Lightning,
+        min_depth: 10,
+        description: "Enchanted robes woven from storm clouds and lightning thread, crackling with power.",
+    },
+    UniqueDef {
+        id: 26,
+        name: "Dragonsoul",
+        base: ItemKind::PlateArmor,
+        bonus: 4,
+        damage_type: DamageType::Fire,
+        min_depth: 10,
+        description: "Plate armor tempered in a dragon's dying heart, radiating ancient fire.",
     },
 ];
 
@@ -2066,11 +2156,21 @@ pub(crate) struct NamedMonsterDef {
     pub(crate) description: &'static str,
 }
 
-pub(crate) const NAMED_MONSTERS: [NamedMonsterDef; 4] = [
+pub(crate) const NAMED_MONSTERS: [NamedMonsterDef; 14] = [
     NamedMonsterDef { id: 1, name: "Mirefang", kind: MonsterKind::Bat, min_depth: 2, hp_bonus: 6, attack_bonus: 1, description: "Mirefang is a diseased dire bat whose bite spreads fever." },
     NamedMonsterDef { id: 2, name: "Gorgor the Cleaver", kind: MonsterKind::Bugbear, min_depth: 3, hp_bonus: 10, attack_bonus: 1, description: "Gorgor the Cleaver is a scarred bugbear warlord who rallies goblinoid warbands." },
     NamedMonsterDef { id: 3, name: "Frostmaw", kind: MonsterKind::FrostTroll, min_depth: 6, hp_bonus: 12, attack_bonus: 2, description: "Frostmaw is an ancient frost troll whose icy wounds close as fast as they are cut." },
     NamedMonsterDef { id: 4, name: "Saint Pell the Unyielding", kind: MonsterKind::Zealot, min_depth: 6, hp_bonus: 10, attack_bonus: 2, description: "Saint Pell the Unyielding is a fallen zealot who smites intruders with blinding holy fury." },
+    NamedMonsterDef { id: 5, name: "Vaelthorn, the Ashen Wyrm", kind: MonsterKind::DragonWhelp, min_depth: 8, hp_bonus: 55, attack_bonus: 5, description: "Vaelthorn is an ash-scaled wyrm whose breath leaves only cinders and ruin." },
+    NamedMonsterDef { id: 6, name: "Morvath the Soul Drinker", kind: MonsterKind::Wraith, min_depth: 8, hp_bonus: 45, attack_bonus: 4, description: "Morvath is a hungry wraith that drinks the life of any mortal who draws near." },
+    NamedMonsterDef { id: 7, name: "Queen Arachnia", kind: MonsterKind::GiantSpider, min_depth: 8, hp_bonus: 35, attack_bonus: 4, description: "Queen Arachnia is a monstrous brood-mother whose venom can fell an armored knight." },
+    NamedMonsterDef { id: 8, name: "Thromgar the Bonebreaker", kind: MonsterKind::Ogre, min_depth: 8, hp_bonus: 50, attack_bonus: 5, description: "Thromgar is a towering ogre brute who shatters shields and bones alike." },
+    NamedMonsterDef { id: 9, name: "Seraphine the Fallen", kind: MonsterKind::Zealot, min_depth: 9, hp_bonus: 50, attack_bonus: 5, description: "Seraphine is a fallen zealot whose holy blade burns with merciless judgment." },
+    NamedMonsterDef { id: 10, name: "Bael the Infernal", kind: MonsterKind::Ifrit, min_depth: 9, hp_bonus: 55, attack_bonus: 6, description: "Bael is an infernal spirit of smokeless flame whose touch scorches stone." },
+    NamedMonsterDef { id: 11, name: "Korrath the Frostbound", kind: MonsterKind::FrostTroll, min_depth: 9, hp_bonus: 65, attack_bonus: 5, description: "Korrath is an ancient frost troll whose frozen wounds close as quickly as they are cut." },
+    NamedMonsterDef { id: 12, name: "Nyx the Nightmare", kind: MonsterKind::Manticore, min_depth: 10, hp_bonus: 60, attack_bonus: 6, description: "Nyx is a winged nightmare whose barbed tail drips with deadly venom." },
+    NamedMonsterDef { id: 13, name: "Aurelius the Sunward", kind: MonsterKind::Sphinx, min_depth: 10, hp_bonus: 60, attack_bonus: 6, description: "Aurelius is a golden sphinx who guards ancient secrets with lethal riddles." },
+    NamedMonsterDef { id: 14, name: "Malakar the Deathless", kind: MonsterKind::Lich, min_depth: 10, hp_bonus: 70, attack_bonus: 7, description: "Malakar is a deathless lich whose necrotic magic withers everything it touches." },
 ];
 
 fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
@@ -2405,7 +2505,7 @@ pub struct DungeonState {
     pub(crate) seed: u64,
     pub(crate) depth: u32,
     pub(crate) speed: u8,
-    pub(crate) unique_mask: u16,
+    pub(crate) unique_mask: u32,
     pub(crate) mythic_mask: Vec<u64>,
     pub(crate) named_mask: u16,
     pub(crate) class: CharacterClass,
@@ -2467,7 +2567,7 @@ impl DungeonState {
         let mut named_mask = 0u16;
         let monsters =
             spawn_monsters(&tiles, &rooms, level_kind, 1, &mut rng, &mut named_mask);
-        let mut unique_mask = 0u16;
+        let mut unique_mask = 0u32;
         let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         let items = spawn_items(&tiles, &rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
         let mut equipment = [None; SLOT_COUNT];
@@ -3717,7 +3817,10 @@ impl DungeonState {
                             self.end_turn();
                         }
                     }
-                    (CharacterClass::Bard, b'd') | (CharacterClass::Druid, b'f' | b'e') => {
+                    (CharacterClass::Bard, b'd')
+                    | (CharacterClass::Druid, b'f' | b'e' | b's')
+                    | (CharacterClass::Wizard, b'x' | b'o')
+                    | (CharacterClass::Paladin, b'j') => {
                         self.pending_path_spell = letter;
                         self.item_prompt = Some(ItemPrompt::PathDirectionTarget);
                         let name = self.spell_name_for_key(letter);
@@ -3725,6 +3828,36 @@ impl DungeonState {
                             "{} in which direction? [move key, Esc cancels]",
                             name
                         ));
+                    }
+                    (CharacterClass::Cleric, b'g') => {
+                        if self.cast_celestial_shield() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Cleric, b'w') => {
+                        if self.cast_divine_word() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Druid, b'g') => {
+                        if self.cast_regrowth() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Bard, b't') => {
+                        if self.cast_heroic_ballad() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Bard, b'o') => {
+                        if self.cast_cacophony() {
+                            self.end_turn();
+                        }
+                    }
+                    (CharacterClass::Paladin, b'r') => {
+                        if self.cast_divine_retribution() {
+                            self.end_turn();
+                        }
                     }
                     (CharacterClass::Bard, b'i') => {
                         let _ = self.cast_identify_spell();
@@ -3858,6 +3991,10 @@ impl DungeonState {
                     (CharacterClass::Bard, _, b'd') => self.cast_dissonant_whisper(dx, dy),
                     (CharacterClass::Druid, _, b'f') => self.cast_thorn_bolt(dx, dy),
                     (CharacterClass::Druid, _, b'e') => self.cast_entangle(dx, dy),
+                    (CharacterClass::Druid, _, b's') => self.cast_sunbeam(dx, dy),
+                    (CharacterClass::Wizard, _, b'x') => self.cast_disintegrate(dx, dy),
+                    (CharacterClass::Wizard, _, b'o') => self.cast_meteor_swarm(dx, dy),
+                    (CharacterClass::Paladin, _, b'j') => self.cast_hammer_of_justice(dx, dy),
                     (_, Some(ClassPath::Bulwark), b'b') => self.cast_shield_bash(dx, dy),
                     (_, Some(ClassPath::Assassin), b's') => self.cast_shadow_strike(dx, dy),
                     (_, Some(ClassPath::Assassin), b'v') => self.cast_venom_cloud(dx, dy),
@@ -4913,6 +5050,16 @@ impl DungeonState {
             (CharacterClass::Bard, b'v') => Some("Inspire"),
             (CharacterClass::Druid, b'f') => Some("Thorn Bolt"),
             (CharacterClass::Druid, b'e') => Some("Entangle"),
+            (CharacterClass::Wizard, b'x') => Some("Disintegrate"),
+            (CharacterClass::Wizard, b'o') => Some("Meteor Swarm"),
+            (CharacterClass::Cleric, b'g') => Some("Celestial Shield"),
+            (CharacterClass::Cleric, b'w') => Some("Divine Word"),
+            (CharacterClass::Druid, b'g') => Some("Regrowth"),
+            (CharacterClass::Druid, b's') => Some("Sunbeam"),
+            (CharacterClass::Bard, b't') => Some("Heroic Ballad"),
+            (CharacterClass::Bard, b'o') => Some("Cacophony"),
+            (CharacterClass::Paladin, b'j') => Some("Hammer of Justice"),
+            (CharacterClass::Paladin, b'r') => Some("Divine Retribution"),
             _ => None,
         };
         if let Some(name) = base {
@@ -4972,7 +5119,17 @@ impl DungeonState {
             (CharacterClass::Paladin, b'b') => Some(3),
             (CharacterClass::Paladin, b's') => Some(5),
             (CharacterClass::Bard, b'd' | b'i' | b'v') => Some(1),
+            (CharacterClass::Bard, b't') => Some(7),
+            (CharacterClass::Bard, b'o') => Some(8),
             (CharacterClass::Druid, b'f' | b'e') => Some(1),
+            (CharacterClass::Druid, b'g') => Some(7),
+            (CharacterClass::Druid, b's') => Some(8),
+            (CharacterClass::Wizard, b'x') => Some(8),
+            (CharacterClass::Wizard, b'o') => Some(9),
+            (CharacterClass::Cleric, b'g') => Some(7),
+            (CharacterClass::Cleric, b'w') => Some(8),
+            (CharacterClass::Paladin, b'j') => Some(8),
+            (CharacterClass::Paladin, b'r') => Some(9),
             _ => None,
         };
         if base.is_some() {
@@ -5021,8 +5178,18 @@ impl DungeonState {
             (CharacterClass::Bard, b'd') => Some(3),
             (CharacterClass::Bard, b'i') => Some(IDENTIFY_SPELL_COST),
             (CharacterClass::Bard, b'v') => Some(4),
+            (CharacterClass::Bard, b't') => Some(6),
+            (CharacterClass::Bard, b'o') => Some(7),
             (CharacterClass::Druid, b'f') => Some(3),
             (CharacterClass::Druid, b'e') => Some(4),
+            (CharacterClass::Druid, b'g') => Some(5),
+            (CharacterClass::Druid, b's') => Some(7),
+            (CharacterClass::Wizard, b'x') => Some(8),
+            (CharacterClass::Wizard, b'o') => Some(10),
+            (CharacterClass::Cleric, b'g') => Some(6),
+            (CharacterClass::Cleric, b'w') => Some(9),
+            (CharacterClass::Paladin, b'j') => Some(7),
+            (CharacterClass::Paladin, b'r') => Some(8),
             _ => None,
         };
         if base.is_some() {
@@ -5063,11 +5230,11 @@ impl DungeonState {
 
     fn cast_prompt_text(&self) -> alloc::string::String {
         let base_letters: &[u8] = match self.class {
-            CharacterClass::Wizard => &[b'm', b'i', b'f', b's', b'z', b'b', b'd'],
-            CharacterClass::Cleric => &[b'h', b'd', b'p', b'f', b'l', b's', b't', b'b'],
-            CharacterClass::Paladin => &[b'h', b'w', b'b', b's'],
-            CharacterClass::Bard => &[b'd', b'i', b'v'],
-            CharacterClass::Druid => &[b'f', b'e'],
+            CharacterClass::Wizard => &[b'm', b'i', b'f', b's', b'z', b'b', b'd', b'x', b'o'],
+            CharacterClass::Cleric => &[b'h', b'd', b'p', b'f', b'l', b's', b't', b'b', b'g', b'w'],
+            CharacterClass::Paladin => &[b'h', b'w', b'b', b's', b'j', b'r'],
+            CharacterClass::Bard => &[b'd', b'i', b'v', b't', b'o'],
+            CharacterClass::Druid => &[b'f', b'e', b'g', b's'],
             _ => &[],
         };
         let mut entries: Vec<alloc::string::String> = Vec::new();
@@ -7140,6 +7307,518 @@ impl DungeonState {
         self.set_message(&alloc::format!(
             "Call Lightning strikes {} enemies for {} lightning damage!",
             count, first_damage
+        ));
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
+        }
+        true
+    }
+
+    fn cast_disintegrate(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard
+            || self.level < 8
+        {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 8 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let Some(monster_index) = self.visible_monster_in_direction(dx, dy, &visibility) else {
+            self.set_message("Disintegrate finds no visible target in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let mut damage = Dice::new(4, 6).roll(&mut self.rng) + self.intelligence.max(0) / 2;
+        if self.monsters[monster_index].curse_turns > 0 {
+            damage += 2;
+        }
+        self.mana -= 8;
+        self.monsters[monster_index].hp -= damage;
+        if damage > 0 {
+            self.monsters[monster_index].sleep_turns = 0;
+        }
+        let dead = self.monsters[monster_index].hp <= 0;
+        let text = if dead {
+            alloc::format!("Your disintegrate ray slays {} for {} damage.", monster_ref, damage)
+        } else {
+            alloc::format!(
+                "Your disintegrate ray strikes {} for {} damage.",
+                monster_ref, damage
+            )
+        };
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Wizard cast Disintegrate for 8 mana ({} remaining), dealt {} damage to {} (hp {}).",
+            self.mana,
+            damage,
+            monster_name,
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn cast_meteor_swarm(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Wizard || self.level < 9 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 10 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let Some(center_index) = self.visible_monster_in_direction(dx, dy, &visibility) else {
+            self.set_message("Meteor Swarm finds no visible target in that direction.");
+            return false;
+        };
+        let cx = self.monsters[center_index].x;
+        let cy = self.monsters[center_index].y;
+        let targets: Vec<usize> = self
+            .monsters
+            .iter()
+            .enumerate()
+            .filter(|(_, monster)| {
+                monster.is_alive()
+                    && !monster.friendly
+                    && (monster.x as i32 - cx as i32).abs().max((monster.y as i32 - cy as i32).abs())
+                        <= 2
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let raw = Dice::new(3, 6).roll(&mut self.rng) + self.intelligence.max(0) / 2;
+        self.mana -= 10;
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut first_damage = 0i32;
+        for (position, monster_index) in targets.iter().copied().enumerate() {
+            let kind = self.monsters[monster_index].kind;
+            let name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let (damage, multiplier, dead) =
+                self.apply_typed_spell_damage(monster_index, DamageType::Fire, raw);
+            if position == 0 {
+                first_damage = damage;
+            }
+            self.record_debug(alloc::format!(
+                "Wizard Meteor Swarm: {} fire damage (x{}) to {} (hp {}).",
+                damage,
+                multiplier,
+                name,
+                self.monsters[monster_index].hp.max(0)
+            ));
+            if dead {
+                deaths.push((mx, my, kind, name));
+            }
+        }
+        let count = targets.len();
+        self.set_message(&alloc::format!(
+            "Your meteor swarm slams {} enemies for {} fire damage!",
+            count, first_damage
+        ));
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
+        }
+        true
+    }
+
+    fn cast_celestial_shield(&mut self) -> bool {
+        if self.class != CharacterClass::Cleric || self.level < 7 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 6 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= 6;
+        self.shield_turns = 8;
+        self.divine_ward_turns = 8;
+        self.set_message("A celestial shield descends around you.");
+        self.record_debug(alloc::string::String::from(
+            "Cleric cast Celestial Shield: +7 AC for 8 turns.",
+        ));
+        true
+    }
+
+    fn cast_divine_word(&mut self) -> bool {
+        if self.class != CharacterClass::Cleric || self.level < 8 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 9 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let targets: Vec<usize> = self
+            .monsters
+            .iter()
+            .enumerate()
+            .filter(|(_, monster)| {
+                monster.is_alive()
+                    && !monster.friendly
+                    && (monster.x as i32 - px).abs().max((monster.y as i32 - py).abs()) <= 3
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if targets.is_empty() {
+            self.set_message("There are no enemies within 3 squares.");
+            return false;
+        }
+        self.mana -= 9;
+        let raw = Dice::new(2, 8).roll(&mut self.rng) + self.wisdom.max(0) / 2;
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut first_damage = 0i32;
+        for (position, monster_index) in targets.iter().copied().enumerate() {
+            let kind = self.monsters[monster_index].kind;
+            let name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let (damage, multiplier, dead) =
+                self.apply_typed_spell_damage(monster_index, DamageType::Holy, raw);
+            if position == 0 {
+                first_damage = damage;
+            }
+            if !dead {
+                self.monsters[monster_index].sleep_turns =
+                    self.monsters[monster_index].sleep_turns.max(1);
+            }
+            self.record_debug(alloc::format!(
+                "Cleric Divine Word: {} holy damage (x{}) to {} (hp {}), stunned.",
+                damage,
+                multiplier,
+                name,
+                self.monsters[monster_index].hp.max(0)
+            ));
+            if dead {
+                deaths.push((mx, my, kind, name));
+            }
+        }
+        let count = targets.len();
+        self.set_message(&alloc::format!(
+            "Your divine word sears {} enemies for {} holy damage and stuns them!",
+            count, first_damage
+        ));
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
+        }
+        true
+    }
+
+    fn cast_sunbeam(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Druid || self.level < 8 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 7 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let mut targets: Vec<usize> = Vec::new();
+        for step in 1..=6 {
+            let tx = self.px as i32 + dx * step;
+            let ty = self.py as i32 + dy * step;
+            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
+                break;
+            }
+            let ux = tx as usize;
+            let uy = ty as usize;
+            if is_opaque(self.tiles[uy * W + ux]) {
+                break;
+            }
+            if let Some(index) = self.find_monster_at(ux, uy) {
+                if !self.monsters[index].friendly {
+                    targets.push(index);
+                }
+            }
+        }
+        if targets.is_empty() {
+            self.set_message("Sunbeam finds no target in that direction.");
+            return false;
+        }
+        self.mana -= 7;
+        let raw = Dice::new(2, 8).roll(&mut self.rng) + self.wisdom.max(0) / 2;
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut first_damage = 0i32;
+        for (position, monster_index) in targets.iter().copied().enumerate() {
+            let kind = self.monsters[monster_index].kind;
+            let name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let (damage, multiplier, dead) =
+                self.apply_typed_spell_damage(monster_index, DamageType::Radiant, raw);
+            if position == 0 {
+                first_damage = damage;
+            }
+            self.record_debug(alloc::format!(
+                "Druid Sunbeam: {} radiant damage (x{}) to {} (hp {}).",
+                damage,
+                multiplier,
+                name,
+                self.monsters[monster_index].hp.max(0)
+            ));
+            if dead {
+                deaths.push((mx, my, kind, name));
+            }
+        }
+        let count = targets.len();
+        self.set_message(&alloc::format!(
+            "Your sunbeam scorches {} enemies for {} radiant damage!",
+            count, first_damage
+        ));
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
+        }
+        true
+    }
+
+    fn cast_regrowth(&mut self) -> bool {
+        if self.class != CharacterClass::Druid || self.level < 7 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 5 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        if self.hit_points >= self.max_hp() && self.poisoned_turns == 0 {
+            self.set_message("You are already at full health.");
+            return false;
+        }
+        self.mana -= 5;
+        let before = self.hit_points;
+        let heal = 15 + self.wisdom.max(0) / 2;
+        self.hit_points = (self.hit_points + heal).min(self.max_hp());
+        let restored = self.hit_points - before;
+        self.poisoned_turns = 0;
+        self.set_message(&alloc::format!(
+            "Regrowth restores {} hit points and purges poison.",
+            restored
+        ));
+        self.record_debug(alloc::format!(
+            "Druid cast Regrowth for 5 mana ({} remaining), restoring {} HP ({}/{}).",
+            self.mana,
+            restored,
+            self.hit_points,
+            self.max_hp()
+        ));
+        true
+    }
+
+    fn cast_heroic_ballad(&mut self) -> bool {
+        if self.class != CharacterClass::Bard || self.level < 7 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 6 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        self.mana -= 6;
+        self.bless_turns = self.bless_turns.max(8);
+        self.shield_turns = self.shield_turns.max(6);
+        self.set_message("A heroic ballad lifts your heart and wards you from harm.");
+        self.record_debug(alloc::string::String::from(
+            "Bard cast Heroic Ballad: Bless for 8 turns and Shield for 6 turns.",
+        ));
+        true
+    }
+
+    fn cast_cacophony(&mut self) -> bool {
+        if self.class != CharacterClass::Bard || self.level < 8 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 7 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let targets: Vec<usize> = self
+            .monsters
+            .iter()
+            .enumerate()
+            .filter(|(_, monster)| {
+                monster.is_alive()
+                    && !monster.friendly
+                    && (monster.x as i32 - px).abs().max((monster.y as i32 - py).abs()) <= 2
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if targets.is_empty() {
+            self.set_message("There are no enemies nearby for a cacophony.");
+            return false;
+        }
+        self.mana -= 7;
+        let roll = Dice::new(2, 6).roll(&mut self.rng) + self.charisma.max(0) / 2;
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut first_damage = 0i32;
+        for (position, monster_index) in targets.iter().copied().enumerate() {
+            let kind = self.monsters[monster_index].kind;
+            let name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let damage = roll + if self.monsters[monster_index].curse_turns > 0 { 2 } else { 0 };
+            if position == 0 {
+                first_damage = damage;
+            }
+            self.monsters[monster_index].hp -= damage;
+            if damage > 0 {
+                self.monsters[monster_index].sleep_turns = 0;
+            }
+            let dead = self.monsters[monster_index].hp <= 0;
+            if !dead {
+                self.monsters[monster_index].sleep_turns =
+                    self.monsters[monster_index].sleep_turns.max(1);
+            }
+            self.record_debug(alloc::format!(
+                "Bard Cacophony: {} damage to {} (hp {}).",
+                damage,
+                name,
+                self.monsters[monster_index].hp.max(0)
+            ));
+            if dead {
+                deaths.push((mx, my, kind, name));
+            }
+        }
+        let count = targets.len();
+        self.set_message(&alloc::format!(
+            "A cacophony blasts {} enemies for {} damage and staggers them!",
+            count, first_damage
+        ));
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
+        }
+        true
+    }
+
+    fn cast_hammer_of_justice(&mut self, dx: i32, dy: i32) -> bool {
+        if self.class != CharacterClass::Paladin || self.level < 8 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 7 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let visibility = self.compute_visibility();
+        let Some(monster_index) = self.visible_monster_in_direction(dx, dy, &visibility) else {
+            self.set_message("Hammer of Justice finds no visible target in that direction.");
+            return false;
+        };
+        let monster_kind = self.monsters[monster_index].kind;
+        let monster_name = self.monsters[monster_index].name();
+        let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
+        let raw = Dice::new(3, 6).roll(&mut self.rng) + self.wisdom.max(0) / 2;
+        let (damage, multiplier, dead) =
+            self.apply_typed_spell_damage(monster_index, DamageType::Holy, raw);
+        self.mana -= 7;
+        let text = Self::typed_spell_message(
+            "hammer of justice",
+            &monster_ref,
+            DamageType::Holy,
+            damage,
+            multiplier,
+            dead,
+        );
+        self.set_message(&text);
+        self.record_debug(alloc::format!(
+            "Paladin cast Hammer of Justice for 7 mana ({} remaining): {} holy damage (x{}) to {} (hp {}).",
+            self.mana,
+            damage,
+            multiplier,
+            monster_name,
+            self.monsters[monster_index].hp.max(0)
+        ));
+        if dead {
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            self.handle_monster_death(mx, my, monster_kind, monster_name);
+        }
+        true
+    }
+
+    fn cast_divine_retribution(&mut self) -> bool {
+        if self.class != CharacterClass::Paladin || self.level < 9 {
+            self.set_message("You do not know that spell.");
+            return false;
+        }
+        if self.mana < 8 {
+            self.set_message("Not enough mana.");
+            return false;
+        }
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let targets: Vec<usize> = self
+            .monsters
+            .iter()
+            .enumerate()
+            .filter(|(_, monster)| {
+                monster.is_alive()
+                    && !monster.friendly
+                    && (monster.x as i32 - px).abs().max((monster.y as i32 - py).abs()) <= 2
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if targets.is_empty() {
+            self.set_message("There are no enemies nearby for divine retribution.");
+            return false;
+        }
+        self.mana -= 8;
+        let raw = Dice::new(2, 6).roll(&mut self.rng) + self.wisdom.max(0) / 2;
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut total_dealt = 0i32;
+        let mut first_damage = 0i32;
+        for (position, monster_index) in targets.iter().copied().enumerate() {
+            let kind = self.monsters[monster_index].kind;
+            let name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let hp_before = self.monsters[monster_index].hp.max(0);
+            let (damage, multiplier, dead) =
+                self.apply_typed_spell_damage(monster_index, DamageType::Holy, raw);
+            let actual = (hp_before - self.monsters[monster_index].hp.max(0)).max(0);
+            total_dealt += actual;
+            if position == 0 {
+                first_damage = damage;
+            }
+            self.record_debug(alloc::format!(
+                "Paladin Divine Retribution: {} holy damage (x{}) to {} (hp {}).",
+                damage,
+                multiplier,
+                name,
+                self.monsters[monster_index].hp.max(0)
+            ));
+            if dead {
+                deaths.push((mx, my, kind, name));
+            }
+        }
+        let heal = if total_dealt > 0 {
+            (total_dealt / 2).max(1)
+        } else {
+            0
+        };
+        let hp_before = self.hit_points;
+        self.hit_points = (self.hit_points + heal).min(self.max_hp());
+        let restored = self.hit_points - hp_before;
+        let count = targets.len();
+        self.set_message(&alloc::format!(
+            "Divine retribution sears {} enemies for {} holy damage and restores {} hit points!",
+            count, first_damage, restored
         ));
         for (mx, my, kind, name) in deaths {
             self.handle_monster_death(mx, my, kind, name);
@@ -11384,6 +12063,61 @@ enum RoomTheme {
     LichCrypt,
     SpiderNest,
     GoblinBurrow,
+    DragonRoost,
+    WraithCrypt,
+    SpiderQueenLair,
+    OgrePit,
+    FallenChapel,
+    InfernalForge,
+    FrostCavern,
+    ManticoreAerie,
+    SphinxSanctum,
+    DeathlessTomb,
+}
+
+const HIGH_LEVEL_ROOM_THEMES: [RoomTheme; 10] = [
+    RoomTheme::DragonRoost,
+    RoomTheme::WraithCrypt,
+    RoomTheme::SpiderQueenLair,
+    RoomTheme::OgrePit,
+    RoomTheme::FallenChapel,
+    RoomTheme::InfernalForge,
+    RoomTheme::FrostCavern,
+    RoomTheme::ManticoreAerie,
+    RoomTheme::SphinxSanctum,
+    RoomTheme::DeathlessTomb,
+];
+
+fn room_theme_min_depth(theme: RoomTheme) -> Option<u32> {
+    match theme {
+        RoomTheme::DragonRoost
+        | RoomTheme::WraithCrypt
+        | RoomTheme::SpiderQueenLair
+        | RoomTheme::OgrePit => Some(8),
+        RoomTheme::FallenChapel
+        | RoomTheme::InfernalForge
+        | RoomTheme::FrostCavern => Some(9),
+        RoomTheme::ManticoreAerie
+        | RoomTheme::SphinxSanctum
+        | RoomTheme::DeathlessTomb => Some(10),
+        _ => None,
+    }
+}
+
+fn room_theme_named_monster_id(theme: RoomTheme) -> Option<u8> {
+    match theme {
+        RoomTheme::DragonRoost => Some(5),
+        RoomTheme::WraithCrypt => Some(6),
+        RoomTheme::SpiderQueenLair => Some(7),
+        RoomTheme::OgrePit => Some(8),
+        RoomTheme::FallenChapel => Some(9),
+        RoomTheme::InfernalForge => Some(10),
+        RoomTheme::FrostCavern => Some(11),
+        RoomTheme::ManticoreAerie => Some(12),
+        RoomTheme::SphinxSanctum => Some(13),
+        RoomTheme::DeathlessTomb => Some(14),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -11799,6 +12533,32 @@ fn place_monster_in_room<R: RngCore>(
     }
 }
 
+fn spawn_named_monster_in_room<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    depth: u32,
+    rng: &mut R,
+    monsters: &mut Vec<Monster>,
+    avoid: Option<(i32, i32)>,
+    named_mask: &mut u16,
+    id: u8,
+) {
+    let bit = 1u16 << (id - 1);
+    if *named_mask & bit != 0 {
+        return;
+    }
+    if let Some(def) = named_def(id) {
+        let mut monster = Monster::new(def.kind, 0, 0, depth);
+        monster.hp += def.hp_bonus;
+        monster.max_hp += def.hp_bonus;
+        monster.attack += def.attack_bonus;
+        monster.name_id = def.id;
+        if place_monster_in_room(tiles, room, rng, monsters, avoid, monster) {
+            *named_mask |= bit;
+        }
+    }
+}
+
 fn spawn_themed_room<R: RngCore>(
     tiles: &[u8],
     room: &Room,
@@ -11806,6 +12566,7 @@ fn spawn_themed_room<R: RngCore>(
     rng: &mut R,
     monsters: &mut Vec<Monster>,
     avoid: Option<(i32, i32)>,
+    named_mask: &mut u16,
 ) {
     match room.theme {
         RoomTheme::MedusaGallery => {
@@ -11875,6 +12636,22 @@ fn spawn_themed_room<R: RngCore>(
                     monsters,
                     avoid,
                     Monster::new(kind, 0, 0, depth),
+                );
+            }
+        }
+        RoomTheme::DragonRoost
+        | RoomTheme::WraithCrypt
+        | RoomTheme::SpiderQueenLair
+        | RoomTheme::OgrePit
+        | RoomTheme::FallenChapel
+        | RoomTheme::InfernalForge
+        | RoomTheme::FrostCavern
+        | RoomTheme::ManticoreAerie
+        | RoomTheme::SphinxSanctum
+        | RoomTheme::DeathlessTomb => {
+            if let Some(id) = room_theme_named_monster_id(room.theme) {
+                spawn_named_monster_in_room(
+                    tiles, room, depth, rng, monsters, avoid, named_mask, id
                 );
             }
         }
@@ -11984,7 +12761,15 @@ fn spawn_monsters<R: RngCore>(
             continue;
         }
         if room.theme != RoomTheme::Ordinary {
-            spawn_themed_room(tiles, room, depth, rng, &mut monsters, Some(spawn));
+            spawn_themed_room(
+                tiles,
+                room,
+                depth,
+                rng,
+                &mut monsters,
+                Some(spawn),
+                named_mask,
+            );
             continue;
         }
         let room_monster_chance = (55 + depth * 3).min(85);
@@ -12422,11 +13207,11 @@ fn random_potion_kind<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind {
     }
 }
 
-fn take_random_unique<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u16) -> Option<Gear> {
+fn take_random_unique<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u32) -> Option<Gear> {
     let mut candidates = [0u8; UNIQUE_ITEMS.len()];
     let mut count = 0usize;
     for def in UNIQUE_ITEMS {
-        let bit = 1u16 << (def.id - 1);
+        let bit = 1u32 << (def.id - 1);
         if def.min_depth <= depth && *mask & bit == 0 {
             candidates[count] = def.id;
             count += 1;
@@ -12436,11 +13221,11 @@ fn take_random_unique<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u16) -> Op
         return None;
     }
     let id = candidates[(rng.next_u32() as usize) % count];
-    *mask |= 1u16 << (id - 1);
+    *mask |= 1u32 << (id - 1);
     Gear::unique_gear(id)
 }
 
-fn roll_unique_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u16) -> Option<Gear> {
+fn roll_unique_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u32) -> Option<Gear> {
     if depth >= 3 && rng.next_u32() % 100 < 30 {
         take_random_unique(depth, rng, mask)
     } else {
@@ -12553,7 +13338,7 @@ fn spawn_items<R: RngCore>(
     rooms: &[Room],
     depth: u32,
     rng: &mut R,
-    unique_mask: &mut u16,
+    unique_mask: &mut u32,
     mythic_mask: &mut [u64],
 ) -> Vec<Item> {
     let mut items = Vec::new();
@@ -12725,26 +13510,39 @@ fn assign_special_rooms<R: RngCore>(
     if rooms.len() < 3 {
         return;
     }
-    let chance = (20 + depth * 3).min(55);
+    let high_level = depth >= 8;
+    let chance = if high_level {
+        100
+    } else {
+        (20 + depth * 3).min(55)
+    };
     if rng.next_u32() % 100 >= chance {
         return;
     }
 
     let mut themes: Vec<RoomTheme> = Vec::new();
-    if depth >= 2 {
-        themes.push(RoomTheme::GoblinBurrow);
-    }
-    if depth >= 3 {
-        themes.push(RoomTheme::SpiderNest);
-    }
-    if depth >= 4 {
-        if legendary_id_by_name("Medusa").is_some() {
-            themes.push(RoomTheme::MedusaGallery);
+    if high_level {
+        for theme in HIGH_LEVEL_ROOM_THEMES {
+            if room_theme_min_depth(theme).map(|min| depth >= min).unwrap_or(false) {
+                themes.push(theme);
+            }
         }
-        themes.push(RoomTheme::MinotaurMaze);
-    }
-    if depth >= 6 {
-        themes.push(RoomTheme::LichCrypt);
+    } else {
+        if depth >= 2 {
+            themes.push(RoomTheme::GoblinBurrow);
+        }
+        if depth >= 3 {
+            themes.push(RoomTheme::SpiderNest);
+        }
+        if depth >= 4 {
+            if legendary_id_by_name("Medusa").is_some() {
+                themes.push(RoomTheme::MedusaGallery);
+            }
+            themes.push(RoomTheme::MinotaurMaze);
+        }
+        if depth >= 6 {
+            themes.push(RoomTheme::LichCrypt);
+        }
     }
     if themes.is_empty() {
         return;
@@ -12759,6 +13557,16 @@ fn assign_special_rooms<R: RngCore>(
             RoomTheme::LichCrypt => (7, 5),
             RoomTheme::SpiderNest => (6, 4),
             RoomTheme::GoblinBurrow => (7, 5),
+            RoomTheme::DragonRoost => (8, 6),
+            RoomTheme::WraithCrypt => (7, 5),
+            RoomTheme::SpiderQueenLair => (7, 5),
+            RoomTheme::OgrePit => (7, 5),
+            RoomTheme::FallenChapel => (7, 5),
+            RoomTheme::InfernalForge => (7, 5),
+            RoomTheme::FrostCavern => (8, 5),
+            RoomTheme::ManticoreAerie => (7, 5),
+            RoomTheme::SphinxSanctum => (7, 5),
+            RoomTheme::DeathlessTomb => (7, 5),
             RoomTheme::Ordinary => (0, 0),
         };
         let mut candidates: Vec<usize> = Vec::new();
@@ -12782,6 +13590,25 @@ fn assign_special_rooms<R: RngCore>(
             RoomTheme::LichCrypt => decorate_lich_crypt(tiles, &rooms[index], rng),
             RoomTheme::SpiderNest => decorate_spider_nest(tiles, &rooms[index], rng),
             RoomTheme::GoblinBurrow => decorate_goblin_burrow(tiles, &rooms[index], rng),
+            RoomTheme::DragonRoost => decorate_dragon_roost(tiles, &rooms[index], rng),
+            RoomTheme::WraithCrypt | RoomTheme::DeathlessTomb => {
+                decorate_lich_crypt(tiles, &rooms[index], rng)
+            }
+            RoomTheme::SpiderQueenLair => decorate_spider_nest(tiles, &rooms[index], rng),
+            RoomTheme::OgrePit => decorate_scatter(tiles, &rooms[index], rng, 35, TILE_BONES),
+            RoomTheme::FallenChapel | RoomTheme::SphinxSanctum => {
+                decorate_medusa_gallery(tiles, &rooms[index]);
+                decorate_scatter(tiles, &rooms[index], rng, 15, TILE_BONES);
+            }
+            RoomTheme::InfernalForge => decorate_infernal_forge(tiles, &rooms[index], rng),
+            RoomTheme::FrostCavern => {
+                decorate_scatter(tiles, &rooms[index], rng, 35, TILE_WEB);
+                decorate_scatter(tiles, &rooms[index], rng, 15, TILE_BONES);
+            }
+            RoomTheme::ManticoreAerie => {
+                decorate_scatter(tiles, &rooms[index], rng, 30, TILE_BONES);
+                decorate_scatter(tiles, &rooms[index], rng, 20, TILE_WEB);
+            }
             RoomTheme::Ordinary => {}
         }
         return;
@@ -12868,6 +13695,43 @@ fn decorate_goblin_burrow<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R
             let index = (y as usize) * W + x as usize;
             if tiles[index] == TILE_ROOM && rng.next_u32() % 100 < 28 {
                 tiles[index] = TILE_BONES;
+            }
+        }
+    }
+}
+
+fn decorate_scatter<R: RngCore>(
+    tiles: &mut [u8],
+    room: &Room,
+    rng: &mut R,
+    chance: u32,
+    tile_kind: u8,
+) {
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            let index = (y as usize) * W + x as usize;
+            if tiles[index] == TILE_ROOM && rng.next_u32() % 100 < chance {
+                tiles[index] = tile_kind;
+            }
+        }
+    }
+}
+
+fn decorate_dragon_roost<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R) {
+    decorate_goblin_burrow(tiles, room, rng);
+    decorate_scatter(tiles, room, rng, 25, TILE_BONES);
+}
+
+fn decorate_infernal_forge<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R) {
+    decorate_goblin_burrow(tiles, room, rng);
+    let (cx, cy) = room.center();
+    for (dx, dy) in [(-2, 0), (2, 0), (0, -2), (0, 2)] {
+        let x = cx + dx;
+        let y = cy + dy;
+        if x > room.x1 && x < room.x2 && y > room.y1 && y < room.y2 {
+            let index = (y as usize) * W + x as usize;
+            if is_room_floor(tiles[index]) {
+                tiles[index] = TILE_CAMPFIRE;
             }
         }
     }
@@ -15552,6 +16416,199 @@ mod tests {
     }
 
     #[test]
+    fn high_level_named_monsters_spawn_in_their_custom_rooms() {
+        let mut seen_themes = [false; 10];
+        for seed in 0..400u64 {
+            let (tiles, rooms, _, _, _) = generate_level(seed, 10);
+            let mut rng = GameRng::new(seed ^ 0x7a11);
+            let mut mask = 0u16;
+            let monsters =
+                spawn_monsters(&tiles, &rooms, LevelKind::Normal, 10, &mut rng, &mut mask);
+            for room in &rooms {
+                let Some(id) = room_theme_named_monster_id(room.theme) else {
+                    continue;
+                };
+                let theme_index = HIGH_LEVEL_ROOM_THEMES
+                    .iter()
+                    .position(|theme| *theme == room.theme)
+                    .unwrap();
+                let boss = monsters
+                    .iter()
+                    .find(|monster| monster.name_id == id)
+                    .unwrap_or_else(|| panic!("room theme {:?} spawned no boss", room.theme));
+                assert!(
+                    (boss.x as i32) > room.x1
+                        && (boss.x as i32) < room.x2
+                        && (boss.y as i32) > room.y1
+                        && (boss.y as i32) < room.y2,
+                    "boss should be inside its themed room"
+                );
+                seen_themes[theme_index] = true;
+            }
+            if seen_themes.iter().all(|seen| *seen) {
+                break;
+            }
+        }
+        assert!(
+            seen_themes.iter().all(|seen| *seen),
+            "missing high-level room themes: {:?}",
+            seen_themes
+        );
+        let high_level_names = [
+            "Vaelthorn, the Ashen Wyrm",
+            "Morvath the Soul Drinker",
+            "Queen Arachnia",
+            "Thromgar the Bonebreaker",
+            "Seraphine the Fallen",
+            "Bael the Infernal",
+            "Korrath the Frostbound",
+            "Nyx the Nightmare",
+            "Aurelius the Sunward",
+            "Malakar the Deathless",
+        ];
+        for name in high_level_names {
+            assert!(
+                NAMED_MONSTERS.iter().any(|def| def.name == name),
+                "missing named monster {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn high_level_unique_items_exist_and_are_powerful() {
+        assert_eq!(UNIQUE_ITEMS.len(), 26);
+        let mut mask = 0u32;
+        let mut rng = GameRng::new(4242);
+        let mut seen = [false; UNIQUE_ITEMS.len()];
+        for _ in 0..300 {
+            if let Some(gear) = take_random_unique(10, &mut rng, &mut mask) {
+                seen[gear.unique as usize - 1] = true;
+            }
+        }
+        assert!(seen.iter().all(|seen| *seen));
+        assert_eq!(mask, (1u32 << UNIQUE_ITEMS.len()) - 1);
+        for id in 17..=26u8 {
+            let gear = Gear::unique_gear(id).unwrap();
+            assert!(gear.bonus >= 4, "{} should be at least +4", gear.name());
+            assert!(gear.name().len() > 3);
+        }
+        let voidcaller = Gear::unique_gear(17).unwrap();
+        assert_eq!(voidcaller.name(), "Voidcaller");
+        assert_eq!(voidcaller.damage_type(), DamageType::Necrotic);
+        let thunderchild = Gear::unique_gear(18).unwrap();
+        assert_eq!(thunderchild.damage_type(), DamageType::Lightning);
+        let sylvan = Gear::unique_gear(19).unwrap();
+        assert_eq!(sylvan.kind, ItemKind::Longbow);
+        let mirrorwall = Gear::unique_gear(24).unwrap();
+        assert_eq!(mirrorwall.kind, ItemKind::TowerShield);
+        assert_eq!(mirrorwall.ac_bonus(), 4);
+    }
+
+    #[test]
+    fn high_level_spells_are_learned_and_effective() {
+        // Wizard: Disintegrate and Meteor Swarm.
+        let mut wizard = spell_combat_state(351, CharacterClass::Wizard, 9);
+        push_test_monster(&mut wizard, 13, 10, MonsterKind::Ogre, 200);
+        wizard.mana = wizard.max_mana();
+        let mana_before = wizard.mana;
+        assert!(wizard.cast_disintegrate(1, 0));
+        assert_eq!(wizard.mana, mana_before - 8);
+        let damage = 200 - wizard.monsters[0].hp;
+        assert!((10..=31).contains(&damage), "disintegrate damage {damage}");
+        wizard.monsters.clear();
+        push_test_monster(&mut wizard, 13, 10, MonsterKind::Ogre, 200);
+        push_test_monster(&mut wizard, 14, 10, MonsterKind::Ogre, 200);
+        wizard.mana = wizard.max_mana();
+        assert!(wizard.cast_meteor_swarm(1, 0));
+        assert!(wizard.monsters[0].hp < 200 && wizard.monsters[1].hp < 200);
+        let msg = core::str::from_utf8(wizard.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("meteor swarm"), "{msg}");
+
+        // Cleric: Celestial Shield and Divine Word.
+        let mut cleric = spell_combat_state(352, CharacterClass::Cleric, 8);
+        cleric.mana = cleric.max_mana();
+        let mana_before = cleric.mana;
+        assert!(cleric.cast_celestial_shield());
+        assert_eq!(cleric.mana, mana_before - 6);
+        assert_eq!(cleric.shield_turns, 8);
+        assert_eq!(cleric.divine_ward_turns, 8);
+        push_test_monster(&mut cleric, 11, 10, MonsterKind::Ogre, 200);
+        push_test_monster(&mut cleric, 12, 10, MonsterKind::Ogre, 200);
+        cleric.mana = cleric.max_mana();
+        assert!(cleric.cast_divine_word());
+        assert!(cleric.monsters[0].hp < 200 && cleric.monsters[1].hp < 200);
+        assert!(cleric.monsters[0].sleep_turns >= 1);
+
+        // Druid: Regrowth and Sunbeam.
+        let mut druid = spell_combat_state(353, CharacterClass::Druid, 8);
+        druid.monsters.clear();
+        druid.equipment = [None; SLOT_COUNT];
+        druid.hit_points = 1;
+        druid.poisoned_turns = 2;
+        let max_hp = druid.max_hp();
+        let wisdom = druid.wisdom;
+        druid.mana = druid.max_mana();
+        let mana_before = druid.mana;
+        assert!(druid.cast_regrowth());
+        assert_eq!(druid.mana, mana_before - 5);
+        assert_eq!(druid.hit_points, (1 + 15 + wisdom / 2).min(max_hp));
+        assert_eq!(druid.poisoned_turns, 0);
+        push_test_monster(&mut druid, 12, 10, MonsterKind::Ogre, 200);
+        push_test_monster(&mut druid, 13, 10, MonsterKind::Ogre, 200);
+        druid.mana = druid.max_mana();
+        assert!(druid.cast_sunbeam(1, 0));
+        assert!(druid.monsters[0].hp < 200 && druid.monsters[1].hp < 200);
+        let msg = core::str::from_utf8(druid.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("sunbeam"), "{msg}");
+
+        // Bard: Heroic Ballad and Cacophony.
+        let mut bard = spell_combat_state(354, CharacterClass::Bard, 8);
+        bard.monsters.clear();
+        bard.mana = bard.max_mana();
+        assert!(bard.cast_heroic_ballad());
+        assert!(bard.bless_turns >= 8);
+        assert!(bard.shield_turns >= 6);
+        push_test_monster(&mut bard, 11, 10, MonsterKind::Ogre, 200);
+        push_test_monster(&mut bard, 12, 10, MonsterKind::Ogre, 200);
+        bard.mana = bard.max_mana();
+        assert!(bard.cast_cacophony());
+        assert!(bard.monsters[0].hp < 200 && bard.monsters[1].hp < 200);
+        assert!(bard.monsters[0].sleep_turns >= 1);
+        let msg = core::str::from_utf8(bard.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("cacophony"), "{msg}");
+
+        // Paladin: Hammer of Justice and Divine Retribution.
+        let mut paladin = spell_combat_state(355, CharacterClass::Paladin, 9);
+        push_test_monster(&mut paladin, 13, 10, MonsterKind::Ogre, 200);
+        paladin.mana = paladin.max_mana();
+        let mana_before = paladin.mana;
+        assert!(paladin.cast_hammer_of_justice(1, 0));
+        assert_eq!(paladin.mana, mana_before - 7);
+        let damage = 200 - paladin.monsters[0].hp;
+        assert!((9..=25).contains(&damage), "hammer damage {damage}");
+        paladin.monsters.clear();
+        push_test_monster(&mut paladin, 11, 10, MonsterKind::Ogre, 200);
+        push_test_monster(&mut paladin, 12, 10, MonsterKind::Ogre, 200);
+        paladin.hit_points = 1;
+        paladin.mana = paladin.max_mana();
+        assert!(paladin.cast_divine_retribution());
+        assert!(paladin.monsters[0].hp < 200 && paladin.monsters[1].hp < 200);
+        assert!(paladin.hit_points > 1);
+        let msg = core::str::from_utf8(paladin.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Divine retribution"), "{msg}");
+
+        // Spells only appear in the cast prompt at their unlock level.
+        let mut low_wizard = DungeonState::new_with_seed(356);
+        low_wizard.select_class(CharacterClass::Wizard);
+        low_wizard.level = 7;
+        let prompt = low_wizard.cast_prompt_text();
+        assert!(!prompt.contains("Disintegrate") && !prompt.contains("Meteor Swarm"));
+        low_wizard.level = 9;
+        let prompt = low_wizard.cast_prompt_text();
+        assert!(prompt.contains("Disintegrate") && prompt.contains("Meteor Swarm"));
+    }
+
+    #[test]
     fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
         let mut state = DungeonState::new_with_seed(276);
         state.select_class(CharacterClass::Wizard);
@@ -16690,7 +17747,7 @@ mod tests {
         assert_eq!(restbringer.damage_type(), DamageType::Holy);
         assert_eq!(restbringer.bonus, 2);
 
-        let mut mask = 0u16;
+        let mut mask = 0u32;
         let mut rng = GameRng::new(777);
         let mut seen = [false; UNIQUE_ITEMS.len()];
         for _ in 0..200 {
@@ -16702,7 +17759,7 @@ mod tests {
             }
         }
         assert!(seen.iter().all(|seen| *seen));
-        assert_eq!(mask, u16::MAX);
+        assert_eq!(mask, (1u32 << UNIQUE_ITEMS.len()) - 1);
         assert!(take_random_unique(10, &mut rng, &mut mask).is_none());
     }
 
@@ -16793,11 +17850,13 @@ mod tests {
         let mut mask = 0u16;
         let mut seen = [false; NAMED_MONSTERS.len()];
         let mut found = 0usize;
-        for seed in 0..200u64 {
-            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 6);
+        let depth = 10;
+        let depth_attack_bonus = (depth as i32 - 1) / 2;
+        for seed in 0..500u64 {
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, depth);
             let mut rng = GameRng::new(seed ^ 0x55aa);
             let monsters =
-                spawn_monsters(&tiles, &rooms, level_kind, 6, &mut rng, &mut mask);
+                spawn_monsters(&tiles, &rooms, level_kind, depth, &mut rng, &mut mask);
             for monster in monsters.iter().filter(|m| m.name_id > 0) {
                 let index = monster.name_id as usize - 1;
                 assert!(!seen[index], "{} spawned twice", monster.name());
@@ -16806,7 +17865,10 @@ mod tests {
                 let def = named_def(monster.name_id).unwrap();
                 assert_eq!(monster.name(), def.name);
                 assert_eq!(monster.kind, def.kind);
-                assert_eq!(monster.attack, monster.kind.def().attack + 2 + def.attack_bonus);
+                assert_eq!(
+                    monster.attack,
+                    monster.kind.def().attack + depth_attack_bonus + def.attack_bonus
+                );
             }
         }
         assert!(found >= 2);
@@ -17543,10 +18605,7 @@ mod tests {
                         assert_eq!(tiles[minotaur.y * W + minotaur.x], TILE_ROOM);
                         saw_maze_room = true;
                     }
-                    RoomTheme::Ordinary
-                    | RoomTheme::LichCrypt
-                    | RoomTheme::SpiderNest
-                    | RoomTheme::GoblinBurrow => {}
+                    _ => {}
                 }
             }
             if saw_statue_room && saw_maze_room {
@@ -18740,7 +19799,7 @@ mod tests {
         for seed in 0..500u64 {
             let (tiles, rooms, _, _, _) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0xabc);
-            let mut unique = 0u16;
+            let mut unique = 0u32;
             let mut myth = alloc::vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
             let items = spawn_items(
                 &tiles,
@@ -19255,7 +20314,7 @@ mod tests {
         for seed in 0..300u64 {
             let (tiles, rooms, _, _, _) = generate_level(seed, 4);
             let mut rng = GameRng::new(seed ^ 0x1a2b);
-            let mut unique = 0u16;
+            let mut unique = 0u32;
             let mut myth = alloc::vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
             let items = spawn_items(
                 &tiles,
