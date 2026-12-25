@@ -24,7 +24,11 @@ pub mod io;
 pub mod dungeon;
 pub mod engine;
 pub mod input;
+pub(crate) mod legendary;
 mod map;
+pub(crate) mod mythic_items;
+mod rng;
+pub mod save;
 
 use dungeon::DungeonState;
 use engine::{BTerm, GameState, TickResult, main_loop};
@@ -57,7 +61,10 @@ impl GameState for DemoState {
         render(ctx, &self.map, self.px, self.py);
         cprintln!(ctx.console_mut(), "Move: h/j/k/l, arrows, keypad 1-9   Quit: q");
 
-        match ctx.key() {
+        let Some(key) = ctx.poll_key() else {
+            return TickResult::Continue;
+        };
+        match key {
             GameKey::Quit => {
                 cprintln!(ctx.console_mut(), "\nThanks for playing!");
                 TickResult::Quit
@@ -71,7 +78,7 @@ impl GameState for DemoState {
                 }
                 TickResult::Continue
             }
-            GameKey::Options | GameKey::Char(_) => TickResult::Continue,
+            GameKey::Run { .. } | GameKey::Options | GameKey::Char(_) => TickResult::Continue,
             GameKey::Unknown => TickResult::Continue,
         }
     }
@@ -99,6 +106,10 @@ pub fn run_dungeon<C: Console + ?Sized>(console: &mut C) {
 /// able to reproduce runs by logging the seed.
 pub fn run_dungeon_with_seed<C: Console + ?Sized>(console: &mut C, seed: u64) {
     let mut state = DungeonState::new_with_seed(seed);
+    {
+        let mut ctx = BTerm::new(console);
+        state.load_persisted_options(&mut ctx);
+    }
     main_loop(console, &mut state);
 }
 

@@ -7,14 +7,62 @@
 
 use core::fmt;
 
-/// A byte-oriented, blocking console.
+/// A byte-oriented console with non-blocking input and a monotonic clock.
+///
+/// The game loop owns waiting: implementations only report whether input is
+/// available and sleep until a deadline. This keeps the same interface usable
+/// with polled early boot consoles and interrupt-driven drivers.
 pub trait Console {
     /// Write a single byte. Implementations may translate line
     /// endings if it makes sense for the underlying transport.
     fn write_byte(&mut self, byte: u8);
 
-    /// Block until a byte is available and return it.
-    fn read_byte_blocking(&mut self) -> u8;
+    /// Return one available input byte without blocking.
+    fn poll_byte(&mut self) -> Option<u8>;
+
+    /// Whether input can be read without blocking. Implementations backed by
+    /// a device FIFO should poll the device here without consuming a byte.
+    fn has_input(&mut self) -> bool {
+        false
+    }
+
+    /// Whether the implementation needs periodic calls to `wait_until` to
+    /// notice input (true for polled devices, false for interrupt-driven ones).
+    fn needs_polling(&self) -> bool {
+        true
+    }
+
+    /// Monotonic time in milliseconds. Early boot platforms without a clock
+    /// can leave this at zero.
+    fn now_ms(&mut self) -> u64 {
+        0
+    }
+
+    /// Idle until input arrives or the optional deadline (on the `now_ms`
+    /// clock) has passed. `None` means no deadline.
+    fn wait_until(&mut self, _deadline_ms: Option<u64>) {
+        core::hint::spin_loop();
+    }
+
+    /// Optional persistent save slot supplied by the platform.
+    fn save_slot(&mut self, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    /// Load the most recent valid save slot, if storage is available.
+    fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        None
+    }
+
+    /// Persist the small options blob independently from game saves.
+    fn save_options(&mut self, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    /// Load persistent options, if any have been stored.
+    fn load_options(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        None
+    }
 
     /// Convenience: write a whole string.
     fn write_str(&mut self, s: &str) {

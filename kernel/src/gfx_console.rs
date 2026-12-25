@@ -1,7 +1,7 @@
 use core::convert::Infallible;
 use core::fmt;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use spin::Mutex;
 
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{OriginDimensions, Size};
@@ -17,8 +17,12 @@ use virtio_drivers::transport::Transport;
 use virtio_drivers::transport::mmio::{MmioTransport, VirtIOHeader};
 use virtio_drivers::{BufferDirection, Hal, PhysAddr, PAGE_SIZE};
 
-const WIDTH: u32 = 640;
-const HEIGHT: u32 = 400;
+const WIDTH_8X8: u32 = 640;
+const HEIGHT_8X8: u32 = 400;
+// 80 columns x 40 rows, matching the 8x8 layout's usable grid while using
+// the larger 9x14 glyphs.
+const WIDTH_9X14: u32 = 720;
+const HEIGHT_9X14: u32 = 560;
 
 const DEFAULT_FG: Rgb888 = Rgb888::new(0xee, 0xee, 0xee);
 const DEFAULT_BG: Rgb888 = Rgb888::new(0x14, 0x14, 0x18);
@@ -39,13 +43,33 @@ const KEY_REPEAT: u32 = 2;
 const KEY_LEFTSHIFT: u16 = 42;
 const KEY_RIGHTSHIFT: u16 = 54;
 
-const DMA_POOL_SIZE: usize = 2 * 1024 * 1024;
+const DMA_POOL_SIZE: usize = 40 * 1024 * 1024;
+const DMA_BLOCKS: usize = DMA_POOL_SIZE / PAGE_SIZE;
+
+// The guest keeps the console in a fixed logical pixel canvas for each font
+// mode and scales that canvas uniformly into the physical display scanout.
+const MAX_LOGICAL_BYTES: usize =
+    (WIDTH_9X14 as usize) * (HEIGHT_9X14 as usize) * 4;
+
+#[repr(align(4096))]
+struct Align4096<T>(T);
+
+static mut LOGICAL_FB: Align4096<[u8; MAX_LOGICAL_BYTES]> =
+    Align4096([0; MAX_LOGICAL_BYTES]);
 
 #[repr(align(4096))]
 struct DmaPool([u8; DMA_POOL_SIZE]);
 
-static DMA_NEXT: AtomicUsize = AtomicUsize::new(0);
+static DMA_USED: Mutex<[bool; DMA_BLOCKS]> = Mutex::new([false; DMA_BLOCKS]);
 static mut DMA_POOL: DmaPool = DmaPool([0; DMA_POOL_SIZE]);
+
+fn dma_pool_vaddr() -> usize {
+    unsafe { core::ptr::addr_of_mut!(DMA_POOL.0) as *mut u8 as usize }
+}
+
+fn dma_pool_paddr() -> usize {
+    dma_pool_vaddr() - crate::paging::KERNEL_OFFSET
+}
 
 struct KernelHal;
 
@@ -54,18 +78,47 @@ unsafe impl Hal for KernelHal {
         pages: usize,
         _direction: BufferDirection,
     ) -> (PhysAddr, NonNull<u8>) {
-        let bytes = pages * PAGE_SIZE;
-        let start = DMA_NEXT.fetch_add(bytes, Ordering::SeqCst);
-        assert!(start + bytes <= DMA_POOL_SIZE, "virtio DMA pool exhausted");
+        assert!(pages > 0 && pages <= DMA_BLOCKS, "invalid DMA allocation");
+        let mut used = DMA_USED.lock();
+        let mut run = 0usize;
+        let mut start = None;
+        for (index, &is_used) in used.iter().enumerate() {
+            if is_used {
+                run = 0;
+            } else {
+                run += 1;
+                if run == pages {
+                    start = Some(index + 1 - pages);
+                    break;
+                }
+            }
+        }
+        let start = start.expect("virtio DMA pool exhausted");
+        for block in &mut used[start..start + pages] {
+            *block = true;
+        }
+        drop(used);
 
-        let ptr = unsafe { core::ptr::addr_of_mut!(DMA_POOL.0).cast::<u8>().add(start) };
+        let offset = start * PAGE_SIZE;
+        let bytes = pages * PAGE_SIZE;
+        let ptr = (dma_pool_vaddr() + offset) as *mut u8;
         unsafe { core::ptr::write_bytes(ptr, 0, bytes) };
         let vaddr = NonNull::new(ptr).expect("dma pointer is null");
-        let paddr = vaddr.as_ptr() as u64;
-        (paddr, vaddr)
+        ( (dma_pool_paddr() + offset) as u64, vaddr )
     }
 
-    unsafe fn dma_dealloc(_paddr: PhysAddr, _vaddr: NonNull<u8>, _pages: usize) -> i32 {
+    unsafe fn dma_dealloc(paddr: PhysAddr, _vaddr: NonNull<u8>, pages: usize) -> i32 {
+        let base = dma_pool_paddr();
+        let paddr = paddr as usize;
+        if paddr >= base && pages > 0 {
+            let start = (paddr - base) / PAGE_SIZE;
+            if start + pages <= DMA_BLOCKS {
+                let mut used = DMA_USED.lock();
+                for block in &mut used[start..start + pages] {
+                    *block = false;
+                }
+            }
+        }
         0
     }
 
@@ -74,7 +127,7 @@ unsafe impl Hal for KernelHal {
     }
 
     unsafe fn share(buffer: NonNull<[u8]>, _direction: BufferDirection) -> PhysAddr {
-        buffer.as_ptr() as *mut u8 as u64
+        (buffer.as_ptr() as *mut u8 as usize - crate::paging::KERNEL_OFFSET) as u64
     }
 
     unsafe fn unshare(_paddr: PhysAddr, _buffer: NonNull<[u8]>, _direction: BufferDirection) {}
@@ -102,11 +155,22 @@ impl fmt::Display for GraphicsInitError {
 type Gpu = VirtIOGpu<KernelHal, MmioTransport<'static>>;
 type Input = VirtIOInput<KernelHal, MmioTransport<'static>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeymapMode {
+    No,
+    En,
+}
+
 pub struct FramebufferConsole {
     gpu: Gpu,
     input: Input,
     fb_ptr: NonNull<u8>,
     fb_len: usize,
+    display_width: u32,
+    display_height: u32,
+    width: u32,
+    height: u32,
+    logical_len: usize,
     ansi_state: AnsiState,
     cursor_x: usize,
     cursor_y: usize,
@@ -120,6 +184,7 @@ pub struct FramebufferConsole {
     key_tail: usize,
     shift_down: bool,
     dirty: bool,
+    keymap: KeymapMode,
 }
 
 impl FramebufferConsole {
@@ -131,17 +196,48 @@ impl FramebufferConsole {
         let input = VirtIOInput::<KernelHal, _>::new(input_transport)
             .map_err(|_| GraphicsInitError::Driver)?;
 
-        let fb = gpu
-            .change_resolution(WIDTH, HEIGHT)
-            .map_err(|_| GraphicsInitError::Driver)?;
+        let (width, height) = Self::resolution_for(FontMode::Regular8x8);
+        let fallback = (WIDTH_8X8, HEIGHT_8X8);
+        let preferred = gpu
+            .edid_preferred_resolution()
+            .unwrap_or(fallback);
+        let mut display_width = preferred.0;
+        let mut display_height = preferred.1;
+        let max_display_pixels =
+            ((DMA_POOL_SIZE - 2 * 1024 * 1024) / 4) as u64;
+        if display_width < 320
+            || display_height < 200
+            || display_width > 8192
+            || display_height > 8192
+            || (display_width as u64) * (display_height as u64) > max_display_pixels
+        {
+            display_width = fallback.0;
+            display_height = fallback.1;
+        }
+        let (display_width, display_height, fb) = loop {
+            match gpu.change_resolution(display_width, display_height) {
+                Ok(fb) => break (display_width, display_height, fb),
+                Err(_) if (display_width, display_height) != fallback => {
+                    display_width = fallback.0;
+                    display_height = fallback.1;
+                }
+                Err(_) => return Err(GraphicsInitError::Driver),
+            }
+        };
         let fb_ptr = NonNull::new(fb.as_mut_ptr()).ok_or(GraphicsInitError::Driver)?;
         let fb_len = fb.len();
+        let logical_len = (width as usize) * (height as usize) * 4;
 
         let mut console = Self {
             gpu,
             input,
             fb_ptr,
             fb_len,
+            display_width,
+            display_height,
+            width,
+            height,
+            logical_len,
             ansi_state: AnsiState::Ground,
             cursor_x: 0,
             cursor_y: 0,
@@ -155,6 +251,7 @@ impl FramebufferConsole {
             key_tail: 0,
             shift_down: false,
             dirty: false,
+            keymap: KeymapMode::No,
         };
 
         console.clear_screen();
@@ -164,17 +261,97 @@ impl FramebufferConsole {
     }
 
     fn flush(&mut self) {
+        self.present_logical_to_display();
         let _ = self.gpu.flush();
         self.dirty = false;
     }
 
-    fn framebuffer_mut(&mut self) -> &mut [u8] {
-        unsafe { core::slice::from_raw_parts_mut(self.fb_ptr.as_ptr(), self.fb_len) }
+    fn logical_framebuffer_mut(&mut self) -> &mut [u8] {
+        unsafe {
+            let ptr = core::ptr::addr_of_mut!(LOGICAL_FB) as *mut u8;
+            core::slice::from_raw_parts_mut(ptr, self.logical_len)
+        }
+    }
+
+    fn present_logical_to_display(&mut self) {
+        let lw = self.width as usize;
+        let lh = self.height as usize;
+        let dw = self.display_width as usize;
+        let dh = self.display_height as usize;
+        if lw == 0 || lh == 0 || dw == 0 || dh == 0 || self.logical_len == 0 {
+            return;
+        }
+        let logical_ptr = core::ptr::addr_of!(LOGICAL_FB) as *const u32;
+        let display_ptr = self.fb_ptr.as_ptr() as *mut u32;
+        let logical_len = self.logical_len / 4;
+        let display_len = self.fb_len / 4;
+        let bg = self.background;
+        let bg_pixel = u32::from_ne_bytes([bg.b(), bg.g(), bg.r(), 0xff]);
+        let logical = unsafe { core::slice::from_raw_parts(logical_ptr, logical_len) };
+        let display = unsafe { core::slice::from_raw_parts_mut(display_ptr, display_len) };
+
+        // Letterbox/pillarbox any unused area with the current background.
+        display.fill(bg_pixel);
+
+        // Uniform scaling preserves the logical canvas aspect ratio inside
+        // the emulated screen resolution (which in turn matches the host
+        // physical display), so the host never has to stretch the guest.
+        let scale_fp = core::cmp::min(
+            ((dw as u64) << 16) / (lw as u64),
+            ((dh as u64) << 16) / (lh as u64),
+        )
+        .max(1);
+        let active_w = (((lw as u64) * scale_fp) >> 16) as usize;
+        let active_h = (((lh as u64) * scale_fp) >> 16) as usize;
+        if active_w == 0 || active_h == 0 {
+            return;
+        }
+        let offset_x = (dw - active_w) / 2;
+        let offset_y = (dh - active_h) / 2;
+
+        let mut src_y = 0usize;
+        let mut y_acc = 0u64;
+        let mut last_src_y = usize::MAX;
+        for dy in 0..active_h {
+            let dst_row_start = (offset_y + dy) * dw;
+            let dst_row = dst_row_start + offset_x;
+            if src_y == last_src_y && dy > 0 {
+                // Consecutive destination rows often come from the same
+                // source row when upscaling; copy the finished row instead
+                // of resampling it.
+                let previous_row_start = (offset_y + dy - 1) * dw;
+                display.copy_within(previous_row_start..previous_row_start + dw, dst_row_start);
+            } else {
+                let src_row = src_y * lw;
+                let mut src_x = 0usize;
+                let mut x_acc = 0u64;
+                for dx in 0..active_w {
+                    display[dst_row + dx] = logical[src_row + src_x];
+                    x_acc += lw as u64;
+                    while x_acc >= active_w as u64 {
+                        x_acc -= active_w as u64;
+                        src_x += 1;
+                    }
+                    if src_x >= lw {
+                        src_x = lw - 1;
+                    }
+                }
+                last_src_y = src_y;
+            }
+            y_acc += lh as u64;
+            while y_acc >= active_h as u64 {
+                y_acc -= active_h as u64;
+                src_y += 1;
+            }
+            if src_y >= lh {
+                src_y = lh - 1;
+            }
+        }
     }
 
     fn clear_screen(&mut self) {
         let bg = self.background;
-        let fb = self.framebuffer_mut();
+        let fb = self.logical_framebuffer_mut();
         for pixel in fb.chunks_exact_mut(4) {
             pixel[0] = bg.b();
             pixel[1] = bg.g();
@@ -187,12 +364,12 @@ impl FramebufferConsole {
     }
 
     fn scroll_up(&mut self) {
-        let stride = (WIDTH as usize) * 4;
+        let stride = (self.width as usize) * 4;
         let (_, cell_h) = self.cell_size();
         let row_bytes = stride * (cell_h as usize);
-        let visible_bytes = stride * (HEIGHT as usize);
+        let visible_bytes = stride * (self.height as usize);
         let bg = self.background;
-        let fb = self.framebuffer_mut();
+        let fb = self.logical_framebuffer_mut();
 
         fb.copy_within(row_bytes..visible_bytes, 0);
 
@@ -231,9 +408,9 @@ impl FramebufferConsole {
             .build();
 
         let mut surface = FramebufferSurface {
-            width: WIDTH,
-            height: HEIGHT,
-            fb: self.framebuffer_mut(),
+            width: self.width,
+            height: self.height,
+            fb: self.logical_framebuffer_mut(),
         };
 
         let mut text = [0u8; 4];
@@ -253,12 +430,11 @@ impl FramebufferConsole {
             self.shift_down = event.value != KEY_RELEASE;
             return;
         }
-
         if event.value != KEY_PRESS && event.value != KEY_REPEAT {
             return;
         }
 
-        if let Some(byte) = map_keycode(event.code, self.shift_down) {
+        if let Some(byte) = map_keycode(event.code, self.shift_down, self.keymap) {
             self.enqueue_key(byte);
         }
     }
@@ -298,12 +474,19 @@ impl FramebufferConsole {
 
     fn cols(&self) -> usize {
         let (cell_w, _) = self.cell_size();
-        (WIDTH / cell_w) as usize
+        (self.width / cell_w) as usize
     }
 
     fn rows(&self) -> usize {
         let (_, cell_h) = self.cell_size();
-        (HEIGHT / cell_h) as usize
+        (self.height / cell_h) as usize
+    }
+
+    fn resolution_for(mode: FontMode) -> (u32, u32) {
+        match mode {
+            FontMode::Regular9x14 => (WIDTH_9X14, HEIGHT_9X14),
+            FontMode::Regular8x8 | FontMode::Bold8x8 => (WIDTH_8X8, HEIGHT_8X8),
+        }
     }
 
     fn cell_size(&self) -> (u32, u32) {
@@ -322,12 +505,17 @@ impl FramebufferConsole {
     }
 
     fn set_font_mode(&mut self, mode: FontMode) {
-        if self.font_mode != mode {
-            self.font_mode = mode;
-            self.cursor_x = 0;
-            self.cursor_y = 0;
-            self.clear_screen();
+        if self.font_mode == mode {
+            return;
         }
+        let (width, height) = Self::resolution_for(mode);
+        self.width = width;
+        self.height = height;
+        self.logical_len = (width as usize) * (height as usize) * 4;
+        self.font_mode = mode;
+        self.cursor_x = 0;
+        self.cursor_y = 0;
+        self.clear_screen();
     }
 
     fn apply_sgr(&mut self, params: &[u16; 4], count: usize) {
@@ -370,6 +558,14 @@ impl FramebufferConsole {
         };
         self.set_font_mode(mode);
     }
+    fn apply_keymap_command(&mut self, params: &[u16; 4], count: usize) {
+        let index = get_param(params, count, 0, 0);
+        self.keymap = if index == 1 {
+            KeymapMode::En
+        } else {
+            KeymapMode::No
+        };
+    }
 }
 
 impl game::io::Console for FramebufferConsole {
@@ -377,18 +573,45 @@ impl game::io::Console for FramebufferConsole {
         self.feed_ansi(byte);
     }
 
-    fn read_byte_blocking(&mut self) -> u8 {
+    fn poll_byte(&mut self) -> Option<u8> {
+        self.poll_input();
+        self.dequeue_key()
+    }
+
+    fn has_input(&mut self) -> bool {
+        self.poll_input();
+        self.key_head != self.key_tail
+    }
+
+    fn needs_polling(&self) -> bool {
+        true
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        crate::timer::now_ms()
+    }
+
+    fn wait_until(&mut self, deadline_ms: Option<u64>) {
         if self.dirty {
             self.flush();
         }
+        crate::timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
+    }
 
-        loop {
-            self.poll_input();
-            if let Some(key) = self.dequeue_key() {
-                return key;
-            }
-            core::hint::spin_loop();
-        }
+    fn save_slot(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_save(bytes)
+    }
+
+    fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_save()
+    }
+
+    fn save_options(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_options(bytes)
+    }
+
+    fn load_options(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_options()
     }
 }
 
@@ -493,6 +716,7 @@ impl FramebufferConsole {
             }
             b'm' => self.apply_sgr(params, count),
             b'z' => self.apply_font_command(params, count),
+            b'k' => self.apply_keymap_command(params, count),
             _ => {}
         }
     }
@@ -532,7 +756,7 @@ fn sgr_color(code: u16) -> Option<Rgb888> {
         30 => Rgb888::new(0x00, 0x00, 0x00),
         31 => Rgb888::new(0xcc, 0x44, 0x44),
         32 => Rgb888::new(0x55, 0xbb, 0x55),
-        33 => Rgb888::new(0xdd, 0xbb, 0x44),
+        33 => Rgb888::new(0xcc, 0x99, 0x55), // light brown
         34 => Rgb888::new(0x55, 0x88, 0xdd),
         35 => Rgb888::new(0xbb, 0x66, 0xcc),
         36 => Rgb888::new(0x44, 0xbb, 0xbb),
@@ -562,18 +786,19 @@ fn get_param(params: &[u16; 4], count: usize, index: usize, default: u16) -> u16
     }
 }
 
-fn map_keycode(code: u16, shift: bool) -> Option<u8> {
+fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
+    let us = keymap == KeymapMode::En;
     let key = match code {
         2 => if shift { b'!' } else { b'1' },
-        3 => if shift { b'@' } else { b'2' },
+        3 => if shift { if us { b'@' } else { b'"' } } else { b'2' },
         4 => if shift { b'#' } else { b'3' },
         5 => if shift { b'$' } else { b'4' },
         6 => if shift { b'%' } else { b'5' },
-        7 => if shift { b'^' } else { b'6' },
-        8 => if shift { b'&' } else { b'7' },
-        9 => if shift { b'*' } else { b'8' },
-        10 => if shift { b'(' } else { b'9' },
-        11 => if shift { b')' } else { b'0' },
+        7 => if shift { if us { b'^' } else { b'&' } } else { b'6' },
+        8 => if shift { if us { b'&' } else { b'/' } } else { b'7' },
+        9 => if shift { if us { b'*' } else { b'(' } } else { b'8' },
+        10 => if shift { if us { b'(' } else { b')' } } else { b'9' },
+        11 => if shift { if us { b')' } else { b'=' } } else { b'0' },
         16 => if shift { b'Q' } else { b'q' },
         17 => if shift { b'W' } else { b'w' },
         18 => if shift { b'E' } else { b'e' },
@@ -600,14 +825,76 @@ fn map_keycode(code: u16, shift: bool) -> Option<u8> {
         48 => if shift { b'B' } else { b'b' },
         49 => if shift { b'N' } else { b'n' },
         50 => if shift { b'M' } else { b'm' },
-        28 => b'\n',
+        // Punctuation used by the game and by NetHack-style commands.
+        12 => if us {
+            if shift { b'_' } else { b'-' }
+        } else if shift {
+            b'?'
+        } else {
+            b'+'
+        },
+        13 => if us {
+            if shift { b'+' } else { b'=' }
+        } else if shift {
+            b'`'
+        } else {
+            b'\\'
+        },
+        26 => if shift { b'{' } else { b'[' },
+        27 => if shift { b'}' } else { b']' },
+        39 => if shift { b':' } else { b';' },
+        40 => if shift { b'"' } else { b'\'' },
+        // Grave/ISO key. QEMU's Cocoa backend may report the Norwegian
+        // < / > key as either the ISO keycode (86) or grave (41), so the
+        // Norwegian layout maps both to < / >.
+        41 => if us {
+            if shift { b'~' } else { b'`' }
+        } else if shift {
+            b'>'
+        } else {
+            b'<'
+        },
+        43 => if shift { b'|' } else { b'\\' },
+        51 => if us {
+            if shift { b'<' } else { b',' }
+        } else if shift {
+            b';'
+        } else {
+            b','
+        },
+        52 => if us {
+            if shift { b'>' } else { b'.' }
+        } else if shift {
+            b':'
+        } else {
+            b'.'
+        },
+        53 => if us {
+            if shift { b'?' } else { b'/' }
+        } else if shift {
+            b'_'
+        } else {
+            b'-'
+        },
+        // ISO key between left Shift and Z: < / > on a Norwegian layout.
+        86 => if us {
+            if shift { b'|' } else { b'\\' }
+        } else if shift {
+            b'>'
+        } else {
+            b'<'
+        },
+        28 | 96 => b'\n', // Return and keypad Enter
+        1 => 0x1b, // Escape
+        14 => 0x08, // Backspace, used while editing extended commands.
         57 => b' ',
 
-        // Arrow keys (Linux evdev KEY_LEFT/UP/RIGHT/DOWN).
-        105 => b'h',
-        103 => b'k',
-        106 => b'l',
-        108 => b'j',
+        // Arrow keys (Linux evdev KEY_LEFT/UP/RIGHT/DOWN). Shift+arrow is
+        // passed as a distinct control byte for the autorun command.
+        105 => if shift { 0x11 } else { b'h' },
+        103 => if shift { 0x13 } else { b'k' },
+        106 => if shift { 0x12 } else { b'l' },
+        108 => if shift { 0x14 } else { b'j' },
 
         // Numpad digits with NumLock on (KEY_KP1..KEY_KP9).
         79 => b'1',
@@ -627,6 +914,17 @@ fn map_keycode(code: u16, shift: bool) -> Option<u8> {
         104 => b'9', // PageUp
         _ => return None,
     };
+    // The game's byte-oriented console supports ASCII plus backspace;
+    // ignore symbols outside that range (e.g. the currency sign on the
+    // Norwegian number row).
+    if !(key == 0x08
+        || key == 0x1b
+        || key == b'\n'
+        || (0x11..=0x14).contains(&key)
+        || (0x20..=0x7e).contains(&key))
+    {
+        return None;
+    }
     Some(key)
 }
 

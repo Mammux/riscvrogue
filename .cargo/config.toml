@@ -17,28 +17,13 @@ rustflags = [
     "-C", "force-frame-pointers=yes",
 ]
 #
-# Notes on the runner:
+# The runner script creates a persistent disk image on first use, launches
+# QEMU in a normal Cocoa window with the physical display resolution exposed
+# through VirtIO GPU EDID, and attaches VirtIO GPU, keyboard, and block
+# devices. The kernel scales its logical console canvas inside the guest.
+# Serial output + monitor stay on stdio.
 #
-# - We now run with a graphical display and VirtIO GPU/input devices.
-# - The game renders into a framebuffer (virtio-gpu) and reads keys
-#   from virtio-input. SBI UART is retained only for debug output.
-# - Stdio remains attached to the QEMU monitor + serial mux so we can
-#   still use `Ctrl-A x` to quit from terminal sessions.
-#
-runner = [
-    "qemu-system-riscv64",
-    "-machine", "virt",
-    "-cpu", "rv64",
-    "-smp", "1",
-    "-m", "128M",
-    "-bios", "default",
-    "-device", "virtio-gpu-device",
-    "-device", "virtio-keyboard-device",
-    "-chardev", "stdio,id=char0,mux=on,signal=off",
-    "-serial", "chardev:char0",
-    "-mon", "chardev=char0,mode=readline",
-    "-kernel",
-]
+runner = ["scripts/run-qemu.sh"]
 
 # Unstable features used by the kernel build.
 # `build-std` lets us rebuild `core`/`alloc` with our panic strategy.

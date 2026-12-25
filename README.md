@@ -2,213 +2,980 @@
 
 A minimal, bare-metal operating system for **RISC-V 64** written in **Rust**,
 whose one and only job is to host a small **text-mode roguelike** — also
-written in Rust. The project's initial target is the QEMU `virt` machine; the
-long-term goal is to boot the same kernel on real RISC-V hardware (e.g. a
-VisionFive 2, a Milk-V Duo/Mars, or a SiFive HiFive board) with as few
-platform-specific changes as possible.
+written in Rust. The project targets the QEMU `virt` machine. Real-board
+bring-up remains future work, but the kernel now discovers its platform from
+the device tree and isolates board-specific addresses behind drivers.
 
-> Status: **early prototype.** The kernel boots, initializes a VirtIO GPU
-> framebuffer and VirtIO keyboard device, then runs the roguelike in QEMU's
-> graphical window. SBI serial is kept as a debug/fallback console.
+> Status: **playable prototype.** The kernel boots in S-mode on OpenSBI,
+> parses the device tree, enables Sv39 paging in the higher half, handles
+> timer and PLIC external interrupts, drives a VirtIO GPU + keyboard or an
+> NS16550 UART, and can persist saves on a VirtIO block device.
 
-## Goals
+## What is implemented
 
-- **Just enough OS to host a game.** No general-purpose userspace, no POSIX.
-  The kernel gives the game a `Console` (bytes in, bytes out), a heap, a
-  deterministic RNG, and a notion of time. That's it.
-- **Rust all the way down.** Kernel, drivers, and game share a single Cargo
-  workspace and a common set of abstractions.
-- **Portable between QEMU and real boards.** Board-specific code is isolated
-  behind traits; bringing up a new board should mean writing a new UART
-  driver and a new memory map, not rewriting the kernel.
-- **Lean on the ecosystem.** Existing, well-maintained crates (`riscv`,
-  `sbi-rt`, `linked_list_allocator`, `spin`, `rand_xoshiro`, …) are preferred
-  over hand-rolled equivalents unless there is a clear reason not to.
+- **Runtime:** trap entry/exit, timer interrupts through the SBI timer
+  extension, a monotonic millisecond clock, and a non-blocking game loop with
+  idle `wfi` waits. Secondary harts are parked before touching shared state.
+- **Device tree:** a bounded FDT parser discovers RAM, timebase frequency,
+  PLIC/UART addresses, and UART interrupt routing.
+- **Console and input:** NS16550 UART output plus interrupt-driven receive via
+  the PLIC. VirtIO GPU framebuffer and VirtIO keyboard remain available; the
+  UART is the fallback console. The kernel renders a fixed logical canvas
+  (640x400 for 8x8 fonts, 720x560 for the 80x40 9x14 layout) and uniformly
+  scales it inside the guest into a scanout sized to the host physical
+  display, preserving aspect ratio with letterboxing. Input bytes and key
+  events feed the same console interface.
+- **Memory:** physical frame allocation from discovered RAM, a higher-half
+  kernel (`0xffffffff80200000`, loaded at `0x80200000`), Sv39 page tables with
+  W^X kernel mappings, non-executable data/heap, and guard pages around the
+  kernel stack. Device DMA uses the low identity map.
+- **Game:** seeded procedural dungeons, field-of-view and explored tiles,
+  turn-based monster AI, multiple monster kinds, items, gold, healing
+  potions, level-scaled randomized gear (specific materials and types),
+  jewelry and magic items, loot for head/ear/ring/hand/armor/glove/trouser/
+  boot slots, turn-based equipment swapping, goblin drops, stronger
+  monsters and new monster types at depth, stairs, options, and a versioned
+  checksummed save codec.
+- **Storage:** a VirtIO block driver with two alternating raw save slots,
+  sequence numbers, and checksums. No filesystem is required.
+- **Tests:** host unit tests for game rules and save encoding, plus a headless
+  QEMU boot-and-quit smoke test.
 
 ## Non-goals (for now)
 
-- Multi-user / multi-process support.
-- Loading ELF binaries from disk. The game is linked into the kernel image.
-- A full filesystem or TCP/IP stack.
-- Security boundaries between the game and the kernel.
+- Multi-user / multi-process support and U-mode isolation. The game remains
+  linked into the kernel; it does not have a separate address space.
+- Loading ELF binaries from disk.
+- A general-purpose filesystem, networking, or POSIX layer.
 
 ## Repository layout
 
 ```
 riscvrogue/
-├── Cargo.toml            # Cargo workspace root
-├── rust-toolchain.toml   # pins nightly + adds the riscv64 target
-├── .cargo/config.toml    # default build target, linker args, QEMU runner
-├── kernel/               # bare-metal S-mode kernel
-│   ├── Cargo.toml
-│   ├── linker.ld         # memory map for the QEMU `virt` machine
+├── Cargo.toml
+├── rust-toolchain.toml
+├── .cargo/config.toml
+├── .github/workflows/ci.yml
+├── scripts/
+│   ├── test-host.sh        # host-side game/save tests
+│   └── smoke-qemu.sh       # headless boot + quit check
+├── kernel/
+│   ├── linker.ld           # high-half VMA, low physical load addresses
 │   └── src/
-│       ├── main.rs       # _start shim + kmain + panic handler
-│       ├── sbi.rs        # thin wrappers over OpenSBI
-│       ├── console.rs    # SBI-backed Console implementation
-│       └── gfx_console.rs# VirtIO GPU+input framebuffer Console
-└── game/                 # no_std roguelike library
-    ├── Cargo.toml
-    └── src/
-   ├── lib.rs        # demo game + exports (`prelude`)
-   ├── engine.rs     # bracket-like API (`BTerm`, `GameState`, loop)
-   ├── input.rs      # key decoding into game actions
-        ├── io.rs         # `Console` trait (the kernel/game contract)
-        └── map.rs        # demo map
+│       ├── main.rs         # boot paging stub + kmain + panic handler
+│       ├── fdt.rs          # device-tree discovery
+│       ├── trap.rs         # trap entry/dispatch
+│       ├── timer.rs        # SBI timer + `time` CSR clock
+│       ├── plic.rs         # PLIC S-mode context
+│       ├── uart.rs         # interrupt-driven NS16550 driver
+│       ├── gfx_console.rs  # VirtIO GPU + keyboard framebuffer console
+│       ├── storage.rs      # VirtIO block + two-slot save store
+│       ├── paging.rs       # frame allocator + Sv39 W^X mappings
+│       ├── console.rs      # early SBI console
+│       └── sbi.rs          # SBI helpers
+└── game/
+    ├── src/
+    │   ├── lib.rs
+    │   ├── engine.rs       # BTerm, GameState, event/deadline loop
+    │   ├── dungeon.rs      # world, turns, combat, items, levels
+    │   ├── save.rs         # versioned checksummed save codec
+    │   ├── rng.rs          # serializable deterministic RNG
+    │   ├── input.rs
+    │   ├── io.rs           # Console trait and output macros
+    │   └── map.rs
+    └── Cargo.toml
 ```
 
-## `game` API style
+## Building and running
 
-The `game` crate now exposes a tiny **bracket-like** API while staying
-`no_std`:
+Prerequisites: a recent Rust nightly (pinned by `rust-toolchain.toml`) and
+`qemu-system-riscv64`.
 
-- `game::engine::BTerm` – console context (`cls`, `print`, `put_char`, `key`).
-- `game::engine::GameState` – trait with `tick(&mut self, &mut BTerm)`.
-- `game::engine::main_loop` – runs a `GameState` until `TickResult::Quit`.
-- `game::dungeon::DungeonState` – procedural rooms-and-corridors sample state.
-- `game::prelude` – convenient re-exports for new game states.
-
-The current walking demo is implemented through this API, so you can replace
-`DemoState` with your own state machine incrementally.
-
-There are now two entrypoints from the `game` crate:
-
-- `game::run` – original fixed demo map.
-- `game::run_dungeon` – procedural dungeon sample state.
-- `game::run_dungeon_with_seed` – same dungeon mode with explicit RNG seed.
-
-The kernel currently calls `game::run_dungeon_with_seed` by default, using a
-boot-time hardware counter mixed with `hartid`/`dtb` for per-boot variation.
-
-## How it boots
-
-1. QEMU loads **OpenSBI** (its default `-bios`) at `0x8000_0000`.
-2. OpenSBI sets up M-mode, drops to S-mode, and jumps to our kernel at
-   `0x8020_0000` — the address baked into [`kernel/linker.ld`](kernel/linker.ld).
-3. The assembly shim in `kernel/src/main.rs` (`_start`) points `sp` at the
-   boot stack reserved by the linker script and calls `kmain`.
-4. `kmain` zeroes `.bss`, initialises the heap with
-   [`linked_list_allocator`](https://crates.io/crates/linked_list_allocator),
-   prints a banner on SBI serial, then probes VirtIO-MMIO for GPU + keyboard.
-5. If VirtIO init succeeds, `game::run` receives a framebuffer-backed
-   `Console`: ANSI bytes are interpreted by a tiny in-kernel parser and drawn
-   via `embedded-graphics` + IBM437 glyphs into a `640x400` ARGB framebuffer.
-6. Keyboard input is read from `virtio-input` evdev events and translated to
-   ASCII for the game loop.
-7. If VirtIO init fails, the kernel falls back to the SBI serial console.
-8. When the player quits, the kernel asks OpenSBI to shut the machine down
-   via the System Reset extension.
-
-## Crates used
-
-| Crate | Why |
-| ----- | --- |
-| [`sbi-rt`](https://crates.io/crates/sbi-rt) | Talk to OpenSBI (console, shutdown, timers). |
-| [`riscv`](https://crates.io/crates/riscv) | Safe wrappers around RISC-V CSRs and instructions (used as traps/timers are added). |
-| [`linked_list_allocator`](https://crates.io/crates/linked_list_allocator) | Kernel heap. |
-| [`spin`](https://crates.io/crates/spin) | `no_std` mutexes / lazy statics. |
-| [`virtio-drivers`](https://crates.io/crates/virtio-drivers) | VirtIO MMIO transports + GPU/input drivers. |
-| [`embedded-graphics`](https://crates.io/crates/embedded-graphics) | Rendering text glyphs into the framebuffer. |
-| [`ibm437`](https://crates.io/crates/ibm437) | 8x8 CP437 bitmap font used by the text console. |
-| [`rand_core`](https://crates.io/crates/rand_core) + [`rand_xoshiro`](https://crates.io/crates/rand_xoshiro) | Deterministic PRNG for dungeon generation. |
-
-More will be added as the kernel grows (`fdt` for device-tree parsing,
-`uart_16550` or a custom driver for real UARTs, interrupt/PLIC support,
-paging, etc.).
-
-## Prerequisites
-
-- A recent **Rust nightly** (managed automatically by
-  [`rust-toolchain.toml`](rust-toolchain.toml)). `rustup` will install it on
-  first build.
-- **QEMU** with RISC-V support: `qemu-system-riscv64` on your `PATH`.
-  - Windows: grab it from <https://www.qemu.org/download/#windows> or install
-    via `choco install qemu` / `scoop install qemu`.
-  - macOS: `brew install qemu`.
-  - Linux: your distro's `qemu-system-misc` / `qemu-system-riscv64` package.
-
-No external cross-compiler is required — everything goes through `rustc` and
-LLVM's built-in RISC-V backend.
-
-## Build & run
-
-From the workspace root:
-
-```powershell
-# Build kernel + game for riscv64gc-unknown-none-elf
+```sh
 cargo build -p kernel
-
-# Build and launch in QEMU (uses the runner in .cargo/config.toml)
 cargo run -p kernel
 ```
 
-You should see:
+The default QEMU runner opens a normal graphical window with VirtIO GPU and
+VirtIO keyboard. It detects the host physical display resolution (macOS
+`system_profiler`, overridable with `RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
+passes it to the VirtIO GPU as its preferred EDID mode. The guest queries that
+mode, uses it as the emulated screen resolution, and scales its logical text
+canvas internally with aspect-preserving letterboxing instead of relying on
+QEMU full-screen stretching. Without those devices the kernel falls back to
+the UART console on the serial port.
 
-- A QEMU graphical window that renders the roguelike map.
-- SBI debug lines in the launching terminal, similar to:
+### Persistent saves
 
+`cargo run -p kernel` uses `scripts/run-qemu.sh`, which creates an 8 MiB raw
+disk at `target/riscvrogue-disk.img` on first run and attaches it as a VirtIO
+block device. Press `S` to save and `L` to load; saves survive reboot. Delete
+that image to reset the save slots.
+
+The kernel writes the smaller sequence-number slot and commits its header
+after the payload. On boot it chooses the newest slot whose checksum matches.
+When launching QEMU manually without a block device, `S` reports that storage
+is unavailable.
+
+## Controls
+
+Commands follow Hack/NetHack conventions where they overlap with the
+features implemented by the game:
+
+- `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
+  diagonals). Walk into a monster to attack it.
+- Shift+arrow: run in that direction. In a room the character runs straight
+  until a wall, door, or tunnel opening. In tunnels it follows corridors
+  around corners and stops at a junction with multiple cardinal exits,
+  when arriving at a door from the tunnel side, when arriving on stairs down,
+  before a monster, or when a monster comes into view. Leaving a room through
+  its door continues running along the tunnel beyond; other room exits do not
+  stop a straight run across the room. Terrain passed during the run is
+  revealed normally. Autorun aborts as soon as a new hunger stage is reached
+  (such as becoming Hungry), while already being hungry or starving does not
+  spam repeated hunger messages during the run.
+- `,`: pick up the item or gold under the player. If several things share the
+  square, a right-side chooser lists them with letters; press the letter of
+  the item to take (Esc cancels).
+- `:`: describe what is on the current square without taking a turn (items,
+  gold, and stairs down when present).
+- `/`: enter look mode, placing a yellow `X` cursor on the map. Move the
+  cursor with movement keys, arrows, or numpad to read a description of the
+  terrain, monster, or items under it; unexplored squares show as darkness.
+  `Esc`, `Enter`, `Space`, or `/` closes look mode. Looking never takes a turn.
+- `i`: toggle the inventory/equipment overlay on the right side. Gear and
+  the potion stack keep the same inventory letter across pickups, drops of
+  other items, equipping, and unequipping; a letter is only freed when that
+  item (or the last potion in the stack) is dropped.
+- `w` or `W`, then an item letter: equip carried gear.
+- `T`, then an equipment letter: unequip gear.
+- `e`, then a food letter: eat one food item from that stack. While choosing,
+  the inventory overlay grays out items that cannot be eaten.
+- `q`, then a potion letter: quaff a healing, cure poison, or cure disease
+  potion. While choosing, the inventory overlay grays out items that cannot be
+  quaffed.
+- `r`, then a scroll letter: read a spell scroll. If it is an Identify
+  scroll, choose a second item letter to identify another unidentified scroll
+  or gear item. `Esc` cancels the target prompt.
+- `f`, then a movement direction: fire your equipped ranged weapon in that
+  direction. `Esc` cancels the firing prompt.
+- `c` (Wizard, Paladin, Cleric, or a character with a path): choose a spell
+  or path ability from the prompt. Wizards choose `m` then a movement
+  direction for Magic Missile or `i` for Identify; Paladins and Clerics choose
+  `h` for Heal; Clerics choose `d` for Cure Disease or `p` for Cure Poison;
+  Clerics (level 3+) and Paladins (level 5+) choose `s` then a direction for
+  Smite. `Esc` cancels spell and target prompts. Whenever an Identify target is
+  requested, the inventory overlay opens and lists all carried and equipped
+  items with their letters.
+- `d`, then an item letter: drop carried gear, one potion, one scroll, or one
+  food item from its stack. Potions, scrolls, and food stack by type, each with
+  its own sticky inventory letter.
+- `.`: wait one turn.
+- `>` while standing on stairs: descend to the next level. `#down` or
+  `#descend` are keyboard-layout-independent aliases (useful on Norwegian
+  keyboards, where `>` needs Shift).
+- `S` / `L`: save / load through the platform save slot.
+- `O`: show the options overlay on the right side (`F` font,
+  `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
+  auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
+  or item symbols such as `!$`; press Enter to apply. Changed options are
+  stored on disk separately from game saves and reloaded on the next boot.
+- `?`: show the help overlay listing all commands. Command hints are kept
+  out of the status area so the map and status line stay compact.
+- `D`: toggle a full-screen debug view with detailed stats (AC components,
+  to-hit, damage breakdown per hand), equipped gear, and a wrapped action log
+  of recent rolls, hit/miss calculations, damage, monster attacks, pickups,
+  equipment changes, potions, and descents. `D` or Esc closes it.
+- `Esc`: close inventory, options, and help overlays and cancel prompts.
+- Extended commands start with `#` and run on Enter. Unambiguous prefixes
+  work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
+  also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
+  `#examine` opens the inventory prompt; enter an item letter to see a clean
+  prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
+  effect, typed AC modifiers, soak values, and lore for unique and legendary
+  items. `#monster` lists monsters
+  you have encountered (tracked in the save); choose a letter to read a prose
+  description of the creature and its special abilities, such as poison,
+  regeneration, ranged attacks, life drain, immunities, or weaknesses. Basic
+  stat blocks (HP, AC, attack, damage, and XP) are omitted. Examining or
+  looking up lore takes no turn. Ctrl-C also asks for confirmation.
+- The bottom status area uses separate lines for vitals (HP/MP, AC, class and
+  level, XP, depth/turn, gold, potions) and for the six ability scores in full
+  labels (`STR`, `DEX`, `CON`, `INT`, `WIS`, `CHA`), keeping the scores readable
+  instead of compressing them into one long line. Below that, an extra red line
+  appears whenever the player is affected: `Status: Overweight`,
+  `Status: Poisoned (N turns)`, and/or `Status: Diseased`. The final line always
+  ends with a `? Help` hint for opening the controls overlay.
+- Toggling the inventory, options, or help overlays does not clear or reset
+  the current message display. Starting an extended command with `#` closes
+  any open inventory, options, or help overlay first.
+
+Status messages appear at the top of the screen. Consecutive messages flow
+together word-by-word and wrap at 78 columns without forcing a new line at each
+message boundary. If a turn produces more than three display lines, the rest
+wait behind `--more--` and any key pages through them without breaking words.
+Once a long message has been paged through, later silent moves do not restart
+it from the top. Monster hit
+messages use creature verbs such as `The rat bites you.`
+
+## Doors
+
+Each door is generated 50% open or 50% closed. Closed doors block movement
+and line of sight but become visible when bordering a visible floor tile.
+Walking into a closed door opens it without moving the player into the doorway,
+consuming the turn. Open doors are transparent and can be entered on a later
+turn. In text mode doors are
+`+` (closed) and `-` (open); in graphical tile mode closed doors use `+` and
+open doors use the square tile. Both are drawn in light brown when color is
+enabled.
+
+## Lighting and vision
+
+There is no innate light radius. The player starts with a lantern in the
+left hand; a lantern only illuminates while it is equipped in a hand. If it is
+put in the pack or swapped out, the surrounding area goes dark. A lantern
+provides 5 squares of light, while a Ring or Earring of Light adds 3 squares
+and other light-bearing items add their listed bonus.
+
+Rooms are generated either lit or dark. Lit room floor squares are revealed as
+soon as the player has line of sight to them, regardless of distance. Dark
+room squares, corridors, and caves require line of sight and must also be
+within the player's light radius. Walls bordering a visible floor square are
+revealed normally.
+
+Some magical weapons also shed their own light: a radiant mace adds 1 square to
+the bearer's light radius, and burning weapons held by the player or lying on
+the ground illuminate the squares around them. Fire creatures such as fire imps
+and ifrits and campfires also light their surroundings. Campfires have a 3-square radius; burning
+items and creatures have a 2-square radius. These lights still respect walls.
+
+## Encumbrance
+
+Every item has a weight. Carried inventory, equipped/worn gear, potions (each
+potion in a stack counts), and gold (100 coins per unit, rounding partial
+hundreds up) all contribute to the player's total carried weight. Maximum
+weight without penalty is `STR × 2`.
+
+Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
+overweight, with an additional 0.1 for each full additional multiple of the
+maximum weight (capped at 0.5). The bottom status line shows `Overweight`
+alongside poison and disease, and the inventory overlay lists current weight
+and capacity.
+
+## Attributes and their effects
+
+The HUD tracks all six classic D&D ability scores, and the HP portion turns
+yellow at 50% or below and red at 25% or below:
+
+| Attribute | Game effect |
+| --- | --- |
+| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`STR × 2`); magic items and gloves can add to STR. |
+| Dexterity (DEX) | Adds the D&D ability modifier (`floor((DEX-10)/2)`): 8–9 gives −1, 10–11 gives 0, 12–13 gives +1, and so on. The positive bonus is capped by armor weight. |
+| Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
+| Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
+| Wisdom (WIS) | Healing potions restore `8 + WIS/2` HP; Paladins also gain damage and AC from WIS. |
+| Charisma (CHA) | Increases the chance that monsters drop loot. |
+
+## Weapons, armor, and hit chance
+
+Damage depends on the wielded weapon (right hand first, then left hand, or
+unarmed) and the ability that weapon uses:
+
+| Weapon | Damage die | Ability |
+| --- | --- | --- |
+| Unarmed | d2 | STR |
+| Rusty dagger | d4 | DEX |
+| Rapier | d6 | DEX |
+| Short sword | d6 | STR |
+| Iron longsword | d8 | STR |
+| Goblin sword | d8 | STR |
+| Flaming longsword | d8 | STR, fire damage |
+| Frost longsword | d8 | STR, cold damage |
+| Warhammer | d8 | STR, bludgeoning |
+| Battleaxe | d10 | STR, slashing |
+| Flail | d8 | STR, bludgeoning |
+| Radiant mace | d8 | STR, radiant, +1 light radius |
+| Holy blade | d10 | STR, holy |
+| Unholy blade | d10 | STR, unholy |
+| Necrotic scythe | d10 | STR, necrotic, x3 critical |
+| Spear | d8 | STR, piercing |
+| Trident | d10 | STR, piercing |
+| Claymore | d12 | STR, slashing |
+| Steel longsword | d10 | STR |
+| Silvered sword | d10 | STR |
+| Scythe | d10 | STR |
+| Runed longsword | d12 | STR |
+| Short bow | d6 | DEX, piercing, ideal 2–4 |
+| Bow | d8 | DEX, piercing, ideal 3–5 |
+| Longbow | d10 | DEX, piercing, ideal 4–6 |
+| Crossbow | d10 | DEX, piercing, ideal 2–6 |
+| Siege ballista | 2d8 | DEX, piercing, ideal 4–8, minimum range 3 |
+
+Each hit rolls the weapon's damage die and adds the weapon's magical bonus and
+the weapon's ability contribution (`ability / 3`). Warriors use `STR / 2`,
+Rogues use `DEX / 2` with finesse weapons, and Paladins add `WIS / 10` to any
+weapon. Character level adds `(level - 1) / 2` damage.
+
+A natural 1 on a d20 attack roll is always a miss, and a natural 20 is always
+a hit (for both the player and monsters). If the player's total attack roll
+exceeds the target's AC by 10 or more, the hit is critical: weapon damage is
+doubled, or tripled for a scythe. Critical hits are announced in the combat
+messages and detailed in the debug log.
+
+Ranged weapons use their ideal range band for full accuracy and damage.
+Outside the ideal band but inside the weapon's usable range, shots take a −2
+to-hit penalty and deal half damage (minimum 1). Outside the usable range, or
+inside a siege weapon's minimum range (the siege ballista cannot fire at 1 or
+2 spaces), the shot is ineffective. Ranged weapons cannot be used as melee
+weapons; equip a melee weapon in the other hand if needed. Goblin and orc
+archers have ideal range 3–5 (maximum 6 and 7 respectively); they use melee
+when adjacent, shoot with poor-range penalties closer or farther than ideal,
+and advance when beyond maximum range.
+
+Damage has one of ten types: slashing, piercing, bludgeoning, fire, cold,
+poison, holy, unholy, necrotic, or radiant. Daggers, rapiers, and short swords
+deal piercing damage; most swords and claws deal slashing; the warhammer deals
+bludgeoning; unarmed attacks deal bludgeoning. Elemental and aligned weapons
+use their own type (fire, cold, holy, unholy, radiant, necrotic).
+
+Monsters can be immune (0 damage) or vulnerable (double damage): frost trolls
+are immune to cold and vulnerable to fire; fire imps are immune to fire and
+unholy and vulnerable to cold and holy; skeletons are immune to poison and
+necrotic and vulnerable to bludgeoning, holy, and radiant (and still absorb
+2 from slashing/piercing); wraiths are immune to poison, necrotic, and unholy
+and vulnerable to holy and radiant. Immunities and vulnerabilities are
+reported in combat messages and the debug log.
+
+Wielding weapons in both hands gives two attacks per round. If both weapons
+are light (rusty dagger, rapier, goblin sword) both attacks are at full
+damage; otherwise both attacks take a 25% damage penalty. Attack messages are
+kept short but name the weapon and whether it was an offhand attack, for
+example `Your iron longsword slashes the goblin.` or `Your offhand rusty
+dagger stabs the rat.` Unarmed attacks use `You punch ...`.
+
+Body armor, shields, and sturdier head, hand, leg, and foot gear give AC;
+sturdier gear gives more (`padded 1`, `leather 2`, `goblin 3`, `chain 4`,
+`plate 6`, `runic 7`). Hats, gloves, boots, and trousers had their base AC
+reduced by 1 (minimum 0): leather cap, cloth/leather gloves, cloth/leather
+trousers, and soft/leather/elven/swiftness boots give 0 base AC; iron helmet
+and helm of insight give 1, great helm 2, gauntlets of strength 1, studded
+trousers 1, and iron boots 1. Magic armor adds its `+1` to `+5` enhancement on
+top of its base AC. Armor Class starts at 10, adds equipped AC, and adds the
+D&D Dexterity modifier (8–9 = −1, 10–11 = 0, 12–13 = +1, and so on). The
+positive Dexterity bonus is capped by the heaviest armor worn: light armor
+caps it at +5, medium armor at +2, and heavy armor at +0. Paladins add another
+`WIS / 10` to AC. Monsters hit when `d20 + attack >= AC`, so higher AC makes
+attacks miss more often. There is no separate flat damage reduction.
+
+Gear also changes defense by damage type. Examples: chain mail gives +2 AC
+against slashing and −2 against bludgeoning and soaks 1 slashing; plate gives
++2 slashing/+1 piercing and −2 bludgeoning with 1 soak against slashing and
+piercing; runic armor gives +2 AC against fire/cold, −1 against unholy, and
+soaks 1 fire/cold/necrotic. Padded armor is warm against cold (+1 AC, soak 1)
+but weak to fire (−1 AC); leather armor is +1 against bludgeoning and −1
+against fire; wooden shields resist piercing but are weak to fire; steel
+shields resist slashing/piercing but are weak to bludgeoning. Scale mail
+(AC 4) adds +1 slashing / −1 piercing and soaks 1 slashing; tower shields
+(AC 3) add +2 piercing / +1 slashing / −2 bludgeoning and soak 1 piercing;
+great helms (AC 2) add +1 slashing / −1 piercing; robes give AC 1 and are
+warm against cold (+1 AC, soak 1) but weak to fire (−1 AC); robes give AC 1
+with the same cold warmth and fire weakness. Each item's net AC contribution
+for a damage type is floored at 0, so a type penalty on a zero-AC item never
+turns into a negative armor contribution. The debug overlay lists every active
+typed AC modifier and soak value.
+
+Any weapon or non-jewelry armor can spawn magical, with an enhancement from
+`+1` to `+5`. Jewelry never receives a random enhancement; its one listed
+effect is its identity. Found weapons, armor, and jewelry start unidentified:
+their generic enhancement is hidden and they show only their base name (for
+example `rapier`). Obvious magical abilities are never hidden, so a
+`flaming longsword` still shows that name. Using an Identify scroll on one
+item reveals its enhancement, showing `rapier +2` for magical gear or
+`longsword +0` for a mundane item, so unidentified items are never confused
+with known mundane `+0` gear. Identification applies only to that individual
+item; another `rapier +2` found later is unidentified again.
+
+An unidentified weapon's enhancement does not apply to attack rolls or damage,
+and unidentified armor still grants its ordinary base AC but not its hidden
+magical enhancement. Jewelry effects continue to work while the jewelry is
+unidentified. Identifying the item
+activates its bonus. Enchanting worn armor or a wielded weapon with a scroll
+also reveals its resulting bonus. Weapons add their active bonus to attack
+rolls and damage; armor adds it to AC. Deeper dungeon levels make magical gear
+more likely and allow larger bonuses. Player attacks also roll
+`d20 + weapon bonus` against the monster's AC, and a miss is reported with the
+weapon name.
+
+## Speed and turn order
+
+Every actor has a speed from 0.1 to 9.9; the player starts at 1.0. Each time
+the player acts, every monster adds its speed to an action accumulator and
+acts each time the accumulator reaches the player's current speed. For
+example, a 1.2-speed rat facing a 1.0-speed player acts once per round and
+keeps a 0.2 remainder; after five player actions its remainder reaches 1.0
+and it gets a second action that round. Faster players therefore reduce how
+often monsters act.
+
+Monster base speeds include bat 1.6, rat 1.2, wraith 1.1, goblins/orcs/archers
+1.0, skeletons 0.9, and ogres/trolls 0.8. Two rare items can increase the
+player's speed by 0.2 each: **Boots of Swiftness** (depth 6+) and the jewelry
+**Ring of Haste** (depth 7+).
+
+## Potions
+
+Potions are found on dungeon floors from depth 1 onward. Healing potions are
+common; potions of cure poison begin appearing at depth 2 and potions of cure
+disease at depth 3. Each potion type stacks separately and keeps its own
+inventory letter. Quaffing a cure removes the matching condition (or is simply
+consumed if you are not affected).
+
+## Scrolls and spells
+
+Spell scrolls are consumable items (`?`) found as rare floor loot and monster
+drops. Identify scrolls are the most common; Enchant Armor and Enchant Weapon
+scrolls are uncommon, while Destroy Armor and Destroy Weapon scrolls are rarer
+still. Scrolls of the same spell stack like potions in a single inventory slot
+with a sticky letter.
+
+At the start of each new game, the five scroll spells are assigned distinct
+gibberish aliases at random from a fixed pool (for example `scroll labeled AB
+RACA DABRA` and `scroll labeled KAZAM ZOT BAM`). The random alias mapping is
+stored in the save file. Until the player reads a scroll of a spell for the
+first time, that spell's scrolls show only its gibberish alias, including in
+pickup, ground, inventory, and examination text. Reading the first scroll
+identifies that spell for the rest of the run.
+
+- **Identify** — after its own identity is revealed (if it was still unknown),
+  prompts for the inventory letter of another unidentified item and reveals
+  its identity. It can target unidentified scrolls (revealing that spell for
+  the rest of the run) or an individual unidentified weapon, armor, or jewelry
+  item (revealing its `+N` bonus, including `+0`, for that item only).
+- **Enchant Armor** — raises the magical bonus of one random worn armor piece
+  (body armor, shield, helmet, gloves, trousers, or boots) by 1. Once its
+  bonus exceeds +3, each further enchantment has an increasing chance to
+  destroy the armor as it cannot contain the magic: 30% at +4, 60% at +5,
+  90% at +6, and 100% at +7. Destroyed armor loses any attribute bonuses it
+  granted.
+- **Destroy Armor** — destroys one random worn armor piece, also removing any
+  attribute bonuses it granted.
+- **Enchant Weapon** — raises the magical bonus of one random wielded weapon
+  by 1, with the same escalating destruction chance above +3. Destroyed
+  weapons lose any attribute bonuses they granted.
+- **Destroy Weapon** — destroys one random wielded weapon, also removing any
+  attribute bonuses it granted.
+
+Reading a scroll consumes it and takes a turn. Unidentified labels stay
+gibberish until that specific spell has been read at least once.
+
+## Food and hunger
+
+Several foods are found on dungeon floors: food rations, loaves of bread,
+wheels of cheese, red apples, and strips of jerky. Goblinoids sometimes drop
+prepared meals when killed, while edible creatures such as rats, bats, snakes,
+wolves, giant spiders, griffins, manticores, taniwha, and bunyips have a 25%
+chance to leave raw meat. Food stacks by type with sticky inventory letters and weighs 1 per item.
+
+The player starts **well-fed** with 600 satiety. Every turn consumes 2 satiety:
+
+| Satiety | Stage |
+| --- | --- |
+| 401–600 | Well Fed |
+| 251–400 | Normal |
+| 101–250 | Hungry |
+| 1–100 | Very Hungry |
+| 0 or less | Starving |
+
+Hungry, Very Hungry, and Starving appear in the bottom status line alongside
+poison, disease, and overweight. Once starving, the player takes 1 damage every
+2 turns until eating enough food; starvation can kill the character.
+
+Eating (`e` then the food letter) consumes one portion and restores satiety:
+food ration 400, wheel of cheese 300, loaf of bread 250, strip of jerky 200,
+raw meat 200, red apple 120 (capped at the 600 maximum). Mythological foods
+(fruits, plants, herbs, and similar edible mythological objects such as the
+Golden apple, Peaches of Immortality, Manna, Mandrake, and Teonanacatl) are
+stored as food with the `%` symbol, are eaten with `e`, restore 250 satiety,
+and retain any healing or curing effect. Mythological drinks and potions
+remain potions quaffed with `q`; trying the wrong command explains which key
+to use.
+
+## Unique items
+
+Each playthrough can spawn at most one copy of each named artifact. The game
+tracks which uniques have appeared in the save, whether they are on the
+ground, carried, equipped, or dropped. Unique items can appear as rare floor
+loot or monster drops on deeper levels:
+
+- **Restbringer** — a steel longsword +2 that deals holy damage.
+- **Frostfang** — a rapier +2 that deals cold damage.
+- **Emberbrand** — an iron longsword +2 that deals fire damage.
+- **Grimhold** — a warhammer +2 that deals unholy damage.
+- **Nightreaver** — a scythe +2 that deals necrotic damage (×3 critical).
+- **Dawnbreaker** — a warhammer +3 that deals radiant damage.
+- **Aegis of Dawn** — a tower shield +2 with the tower shield's piercing
+  resistance and bludgeoning weakness.
+- **Wyrmscale** — scale mail +3 with the scale mail's typed defenses.
+- **Excalibur** — a steel longsword +3 dealing holy damage (British legend).
+- **Gungnir** — a spear +3 with piercing damage (Norse myth).
+- **Mjolnir** — a warhammer +3 dealing radiant storm damage (Norse myth).
+- **Kusanagi** — a steel longsword +3 dealing slashing damage (Japanese myth).
+- **Gae Bolg** — a spear +3 with piercing damage (Irish myth).
+- **Nandaka** — a holy blade +3 dealing holy damage (Hindu tradition).
+- **Sekhem** — a battleaxe +3 dealing radiant damage (ancient Egypt).
+- **Macuahuitl** — a battleaxe +3 dealing slashing damage (Mesoamerica).
+- **Voidcaller** — a runed longsword +4 dealing necrotic damage (depth 9+).
+- **Thunderchild** — a warhammer +4 dealing lightning damage (depth 9+).
+- **Sylvan Fang** — a longbow +4 with piercing damage (depth 9+).
+- **Mooncleaver** — a claymore +4 dealing cold damage (depth 9+).
+- **Sunfire** — a radiant mace +4 dealing radiant damage (depth 9+).
+- **Doomspike** — a spear +4 dealing unholy damage (depth 9+).
+- **Titanhide** — runic armor +4 (depth 10+).
+- **Mirrorwall** — a tower shield +4 (depth 10+).
+- **Stormweave** — robes +4 (depth 10+).
+- **Dragonsoul** — plate armor +4 (depth 10+).
+
+Unique items have gold-colored map symbols and display under their artifact
+name in inventory and combat messages.
+
+## Mythological objects
+
+In addition to the handcrafted artifacts above, the game includes **889
+mythological objects** compiled from names listed on Wikipedia's [List of
+mythological objects](https://en.wikipedia.org/wiki/List_of_mythological_objects).
+Each entry has an original description and is mapped to the closest existing
+item archetype with category-appropriate mechanics:
+
+- Swords, axes, spears, bows, clubs, polearms, shields, and other weapons map
+  to suitable weapon kinds, with bonus, depth, and optional elemental or
+  alignment damage derived from the object's motifs.
+- Armor, helmets, shields, gauntlets, boots, cloaks, crowns, rings, amulets,
+  and gemstones map to matching equipment slots and may add attribute bonuses,
+  light radius, or speed.
+- Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
+  to healing, poison-curing, or disease-curing potions. Their names and lore
+  are preserved when picked up, dropped, and examined.
+- Objects such as ships, bridges, books, instruments, and world trees are
+  represented by appropriate relic gear that grants related stats or effects.
+
+Mythological objects begin appearing as rare floor loot at depth 2 and as
+monster drops. Each object is tracked in the save and spawns at most once per
+playthrough. Names that duplicate a handcrafted unique artifact (such as
+Excalibur, Gungnir, Mjolnir, and Nandaka) remain in the catalogue, while the
+handcrafted artifact takes precedence for spawning.
+
+## Custom monster rooms and levels
+
+A level may include a themed room guarded by specific creatures. Themed rooms
+replace the room's ordinary monster spawn with their guardians (Medusa is a
+legendary creature and still counts as encountered for `#monster`):
+
+- **Goblin burrow** (depth 2+) — a campfire and bone-strewn room defended by a
+  goblinoid warband.
+- **Spider nest** (depth 3+) — a web-covered room (`~` webs, `%` remains)
+  guarded by several giant spiders.
+- **Medusa's statue gallery** (depth 4+) — a room laid out with rows of gray
+  `&` statues. The statues block movement and line of sight, and Medusa guards
+  the room.
+- **Minotaur's maze** (depth 4+) — a room containing a randomized depth-first
+  maze. Every door is carved through to the maze corridors, and a minotaur
+  guards the interior.
+- **High-level themed rooms** (depth 8+) — one guaranteed themed boss room is
+  assigned per level at depth 8+: Dragon Roost (Vaelthorn, the Ashen Wyrm),
+  Wraith Crypt (Morvath the Soul Drinker), Spider Queen Lair (Queen Arachnia),
+  Ogre Pit (Thromgar the Bonebreaker), Fallen Chapel (Seraphine the Fallen),
+  Infernal Forge (Bael the Infernal), Frost Cavern (Korrath the Frostbound),
+  Manticore Aerie (Nyx the Nightmare), Sphinx Sanctum (Aurelius the Sunward),
+  and Deathless Tomb (Malakar the Deathless). Each room has matching terrain
+  decoration and contains its powerful named boss.
+- **Lich crypt** (depth 6+) — a bone-strewn chamber (`%`) with a grid of
+  gravestones (`|`) that block movement and line of sight, guarded by a lich.
+
+Some levels are also themed for a specific monster type:
+
+- **Goblin camp** (depth 2–8) — a full cave level with a small entrance
+  chamber leading into a large irregular cavern with stone pillars, campfires
+  (`^`), and bones (`%`). It is populated by a large goblinoid warband
+  (goblins, archers, hobgoblins, orcs, and bugbears, scaling with depth), led
+  by Gorgor the Cleaver at depth 3+ if he has not already appeared.
+- **Spider hollow** (depth 3–7) — a large webbed cavern filled with giant
+  spiders and scattered prey remains.
+
+Themed rooms and levels are generated deterministically from the level seed.
+
+## Monsters
+
+Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
+goblins, hobgoblins, orcs, bugbears, ogres, trolls, wraiths, goblin archers,
+and orc archers can be found. A monster blocked by an ally can sidestep or
+move diagonally to get around it and reach the player. Special abilities
+include:
+
+- **Trolls and frost trolls** regenerate 2 HP at the end of every turn while
+  below maximum HP. Frost trolls deal cold damage, are immune to cold, and
+  are vulnerable to fire. Fire imps deal fire damage, are immune to fire,
+  and are vulnerable to cold.
+- **Goblinoids** (goblins, hobgoblins, orcs, bugbears, and their archers)
+  spawn in warbands; the chance of a group and its size increase with depth.
+- **Goblin and orc archers** make ranged attacks with d6/d8 damage while the
+  player is in range and line of sight. Their ideal range is 3–5 spaces
+  (maximum 6 for goblins and 7 for orcs); outside ideal range they shoot with
+  a −2 hit penalty and half damage. Adjacent archers switch to melee, and
+  beyond maximum range or without line of sight they advance toward the
+  player.
+- **Wraiths** drain life, healing themselves by the damage they inflict.
+- **Snakes** add 2 poison damage to a successful bite and poison the player
+  for 6 turns (1 damage per turn).
+- **Skeletons** absorb 2 points from each physical hit.
+- A broad roster of mythic creatures also appears from depth 4 onward:
+  sphinx, griffin, kitsune, jiangshi, rakshasa, oni, dullahan, banshee,
+  wendigo, draugr, ifrit, manticore, feathered serpent, taniwha, bunyip, and
+  rusalka. Each has its own damage type, resistances or weaknesses, and a
+  one-sentence description visible via `#monster`.
+- **714 additional legendary creatures** are generated from the linked names
+  on Wikipedia's [List of legendary creatures by
+  type](https://en.wikipedia.org/wiki/List_of_legendary_creatures_by_type) and
+  mapped to a suitable existing monster archetype, depth, glyph, color, and
+  original one-sentence description. They begin appearing at depth 3. The
+  `#monster` chooser pages through encountered entries in groups of 18 using
+  `<` and `>` (letters `a`–`r` choose the current page's entries).
+- Bats sometimes appear in small groups and have a 40% chance to inflict
+
+### Named monsters
+
+Each playthrough can contain at most one of each named enemy (tracked in the
+save). They use bright gold glyphs and their own names in combat messages:
+
+- **Mirefang** — a dire bat with extra health and attack.
+- **Gorgor the Cleaver** — a bugbear warband leader.
+- **Frostmaw** — an elite frost troll with cold immunity, fire vulnerability,
+  and regeneration.
+- **Saint Pell the Unyielding** — a powerful holy-smiting zealot.
+- **Vaelthorn, the Ashen Wyrm** — a depth 8+ dragon whelp with fire breath
+  and massive health.
+- **Morvath the Soul Drinker** — a depth 8+ life-draining wraith.
+- **Queen Arachnia** — a depth 8+ venomous giant spider brood-mother.
+- **Thromgar the Bonebreaker** — a depth 8+ ogre brute.
+- **Seraphine the Fallen** — a depth 9+ holy-smiting zealot.
+- **Bael the Infernal** — a depth 9+ ifrit of smokeless flame.
+- **Korrath the Frostbound** — a depth 9+ regenerating frost troll.
+- **Nyx the Nightmare** — a depth 10+ venomous manticore.
+- **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
+- **Malakar the Deathless** — a depth 10+ necrotic lich.
+
+## Natural regeneration
+
+Natural regeneration is based on Constitution: a creature regains 1 HP every
+`clamp(50 / CON, 1, 20)` turns while below maximum HP. CON 10 therefore heals
+1 HP every 5 turns, CON 20 every 2 turns, and CON 5 every 10 turns. Disease
+lowers the player's effective CON by 2 and, like poison, completely prevents
+the player from regenerating until cured. Most monsters use CON 10; trolls and
+frost trolls have CON 18 and heal every 2 turns; skeletons, wraiths, liches,
+and other undead do not regenerate.
+
+## Classes and character levels
+
+A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
+`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
+scores are rolled slightly randomly: the class's primary stat (STR for
+Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
+Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand. Some
+equipment grants bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of
+Strength +2 STR, and Elven Boots +1 DEX.
+
+Jewelry is never generated as plain or `+N` magical gear. Every ring and
+earring has exactly one fixed effect:
+
+| Jewelry | Effect |
+| --- | --- |
+| Earring/Ring of Protection | +1 AC |
+| Earring/Ring of Dexterity | +1 DEX |
+| Earring of Charisma | +1 CHA |
+| Ring of Fortitude | +1 CON |
+| Ring of Strength | +2 STR, −1 DEX |
+| Ring of Insight | +2 INT, −1 CON |
+| Ring of Wisdom | +1 WIS |
+| Ring of Presence | +2 CHA, −1 INT |
+| Earring/Ring of Light | +3 light radius |
+| Ring of Haste | +0.2 speed |
+
+Every character starts at level 1 and gains XP from kills. Reaching
+`20 * level²` total XP advances the next level (20, 80, 180, …). Each level
+adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
+
+- **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
+- **Rogue:** Finesse weapons gain `DEX / 2` damage; all classes use the
+  standard D&D Dexterity modifier for AC.
+- **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, all
+  incoming holy damage is halved (after gear soak), and Wisdom fuels a small
+  mana pool for Heal, Divine Ward, Bless, and (at level 5) Smite.
+- **Cleric:** Wisdom fuels a full mana pool for Heal, Cure Disease, Cure
+  Poison, Sacred Flame, Light, Turn Undead, Bless, and (at level 3) Smite.
+- **Wizard:** Intelligence determines the size of their mana pool and mana
+  regeneration. Wizards can cast Magic Missile, Identify, Firebolt, Shield,
+  Sleep, Blink, and Drain Life; other classes cannot cast class spells (they
+  can still use scrolls).
+- **Ranger:** Dexterity sharpens ranged weapons and finesse weapons
+  (`DEX / 2`), and Rangers gain `+2` to ranged attack rolls and damage. They
+  have no mana pool but their paths grant cooldown-based abilities.
+- **Bard:** Charisma controls a full mana pool (`CHA * 2`, +4 per level/depth)
+  and mana regeneration (`60 / CHA`). Base spells: Dissonant Whisper, Identify,
+  and Inspire.
+- **Druid:** Wisdom controls a full mana pool (`WIS * 2`, +4 per level/depth)
+  and mana regeneration (`60 / WIS`). Base spells: Thorn Bolt and Entangle.
+
+### Mana and class spells
+
+Wizards, Clerics, Druids, and Bards have full mana pools, while Paladins have
+a small one: Wizards use `INT * 2`, Clerics and Druids use `WIS * 2`, Bards
+use `CHA * 2`, and Paladins use `WIS`; full casters add 4 per level/depth above
+1, while Paladins add 2. Current mana
+is shown as `MP cur/max` next to HP in the HUD for all three classes, and is
+saved with the game. Gaining a level adds 4 maximum/current mana for Wizards
+and Clerics or 2 for Paladins (clamped to the maximum). Descending does not
+refill mana.
+
+Spellcasters slowly regenerate 1 mana while below maximum: Wizards regain 1
+mana every `clamp(60 / INT, 2, 15)` turns, Clerics and Druids regain 1 mana
+every `clamp(60 / WIS, 2, 15)` turns, Bards regain 1 mana every
+`clamp(60 / CHA, 2, 15)` turns, and Paladins regain 1 mana every
+`clamp(90 / WIS, 3, 20)` turns. Higher casting ability makes regeneration
+faster. Non-casting classes have no mana pool.
+
+Press `c` to cast a class spell. Spells with a listed level requirement are
+hidden from the cast prompt until that class level is reached.
+
+### Wizard spells
+
+- **Magic Missile** (`c`, `m`, then a direction; level 1+) costs 3 mana. It
+  automatically hits the first visible monster along that direction (walls
+  block it) for `1d4 + wizard level` damage. It bypasses armor soak and
+  damage-type resistances. A killing Magic Missile uses the normal XP, loot,
+  and monster-drop path.
+- **Identify** (`c`, then `i`; level 1+) costs 4 mana and uses the same target
+  prompt as an Identify scroll, revealing an unidentified scroll or one
+  unidentified gear item. Cancelling the target prompt still spends the mana.
+- **Firebolt** (`c`, `f`, then a direction; level 1+) costs 2 mana and hits the
+  first visible monster along the direction for `1d6 + wizard level / 2` fire
+  damage. Fire immunity negates it and fire vulnerability doubles it.
+- **Shield** (`c`, then `s`; level 2+) costs 4 mana and grants `+4 AC` for 4
+  turns.
+- **Sleep** (`c`, `z`, then a direction; level 3+) costs 5 mana and puts the
+  first visible monster in that direction to sleep for `3 + wizard level / 2`
+  turns. A sleeping monster skips its actions and wakes immediately when
+  damaged.
+- **Blink** (`c`, `b`, then a direction; level 4+) costs 5 mana and teleports
+  up to 6 squares in that direction, stopping before walls or monsters. If
+  there is nowhere to move, the spell fizzles without spending mana or a turn.
+- **Drain Life** (`c`, `d`, then a direction; level 5+) costs 6 mana and hits
+  an adjacent enemy for `2d6 + wizard level` necrotic damage, healing the
+  Wizard for half the actual damage dealt (minimum 1 if any damage was dealt).
+  Necrotic immunity negates it and necrotic vulnerability doubles it.
+
+### Cleric spells
+
+- **Heal** (`c`, then `h`; level 1+) costs 4 mana and restores `8 + WIS / 2`
+  hit points (capped at maximum HP). Casting at full health is refused without
+  spending mana or a turn.
+- **Cure Disease** (`c`, then `d`; level 1+) costs 3 mana and cures disease.
+  Casting while healthy is refused without spending mana or a turn.
+- **Cure Poison** (`c`, then `p`; level 1+) costs 3 mana and removes poison.
+  Casting while not poisoned is refused without spending mana or a turn.
+- **Sacred Flame** (`c`, `f`, then a direction; level 1+) costs 3 mana and hits
+  the first visible monster along the direction for `1d8 + WIS / 2` radiant
+  damage. Radiant immunity negates it and radiant vulnerability doubles it.
+- **Light** (`c`, then `l`; level 2+) costs 2 mana and grants `+5` light radius
+  for 30 turns, revealing dark squares temporarily.
+- **Smite** (`c`, `s`, then a direction; level 3+) costs 4 mana and hits an
+  adjacent enemy in that direction for `2d6 + cleric level` holy damage.
+- **Turn Undead** (`c`, then `t`; level 3+) costs 5 mana. All living undead
+  within 3 squares in line of sight take `2d6` holy damage (doubled by
+  undead vulnerability to holy) and lose their next action. It is refused
+  without spending mana or a turn if no undead are nearby.
+- **Bless** (`c`, then `b`; level 4+) costs 5 mana and grants `+2` to attack
+  rolls and damage for 5 turns.
+
+### Paladin spells
+
+- **Heal** (`c`, then `h`; level 1+) uses the same rules and cost as the
+  Cleric's Heal.
+- **Divine Ward** (`c`, then `w`; level 2+) costs 4 mana and grants `+3 AC` for
+  5 turns.
+- **Bless** (`c`, then `b`; level 3+) costs 5 mana and grants `+2` to attack
+  rolls and damage for 5 turns (shared with the Cleric's level 4 version).
+- **Smite** (`c`, then `s`, then a direction; level 5+) costs 4 mana and hits
+  an adjacent enemy in that direction for `1d6 + paladin level / 2` holy
+  damage, weaker than the Cleric's Smite.
+
+### Bard spells
+
+- **Dissonant Whisper** (`c`, `d`, then a direction; level 1+) costs 3 mana and
+  strikes the first visible target for `1d6 + CHA / 2` direct damage.
+- **Identify** (`c`, then `i`; level 1+) costs 4 mana and works like the
+  Wizard's Identify spell.
+- **Inspire** (`c`, then `v`; level 1+) costs 4 mana and grants `+2` to attack
+  and damage for 5 turns (7 turns for Minstrels).
+
+### Druid spells
+
+- **Thorn Bolt** (`c`, `f`, then a direction; level 1+) costs 3 mana and deals
+  `1d8 + WIS / 2` piercing damage to the first visible target.
+- **Entangle** (`c`, `e`, then a direction; level 1+) costs 4 mana and roots
+  the first visible target for `2 + level / 5` turns; rooted monsters skip
+  their actions and wake when damaged.
+
+Timed buff durations count down at the end of each turn after monsters act,
+so a buff protects the caster during the turn it is cast. The debug overlay
+`D` lists current mana and active buff durations.
+
+## Class paths (level 10)
+
+When a character reaches level 10, a path-selection screen appears. Press `F`
+for the first path or `G` for the second. The chosen path replaces the class
+name in the HUD/death/debug screens (with a short HUD label such as `BER` or
+`NEC`) and is stored in the save file. Base class spells remain available and
+path spells/abilities are added to the `c` cast menu (path abilities for
+non-spellcasters use a short shared cooldown instead of mana).
+
+| Class | First path (`F`) | Second path (`G`) |
+| --- | --- | --- |
+| Warrior | **Berserker** | **Bulwark** |
+| Rogue | **Assassin** | **Shadowdancer** |
+| Paladin | **Crusader** | **Warden** |
+| Wizard | **Arcanist** | **Necromancer** |
+| Cleric | **Bishop** | **Exorcist** |
+| Ranger | **Hunter** | **Beastmaster** |
+| Bard | **Minstrel** | **Swordsinger** |
+| Druid | **Shapeshifter** | **Grove Warden** |
+
+- **Berserker**: Bloodlust heals on kills; ignores dual-wield penalties and
+  gains `+2` damage while below half HP. `c r` Rage grants `+2` attack/damage
+  and `+0.2` speed for 5 turns.
+- **Bulwark**: shield mastery gives `+2 AC` and reduces physical damage by 1
+  while wielding a shield. `c b` + direction Shield Bash deals light damage
+  and stuns; `c v` Bulwark Stance grants `+3 AC` for 5 turns.
+- **Assassin**: Sneak Attack adds damage against full-HP or sleeping targets,
+  and Toxic Blades add poison damage. `c s` + direction Shadow Strike dashes
+  up to 4 squares and strikes; `c v` + direction Venom Cloud deals poison
+  damage around a target.
+- **Shadowdancer**: Fleet Footed gives `+0.1` speed and Evasion reduces
+  incoming damage while wearing light/medium armor. `c x` Smoke Bomb makes
+  nearby enemies lose their next action; `c m` Mirror Image grants `+4 AC`
+  for 5 turns.
+- **Crusader**: Smite costs 3 mana, deals `+2` damage, and splashes half
+  damage onto one adjacent enemy. `c e` Consecrate burns adjacent enemies for
+  2 holy damage each turn for 5 turns.
+- **Warden**: Heal restores `+4` HP, Divine Ward grants `+5 AC` for 7 turns,
+  `c a` Aegis grants `+4 AC` for 5 turns, and `c e` Sanctuary grants `+2 AC`
+  plus an enemy accuracy penalty for 5 turns.
+- **Arcanist**: Arcane Focus adds `+2` damage to Firebolt and Magic Missile.
+  `c q` + direction Fireball hits a radius-1 area for `3d6 + level/2` fire
+  damage; `c l` Chain Lightning hits a target and up to two nearby enemies
+  with lightning; `c g` Greater Shield grants `+7 AC` for 6 turns; `c h`
+  Haste grants `+0.2` speed for 5 turns.
+- **Necromancer**: Soul Harvest restores 1 mana on kills; Grave Resilience
+  halves incoming necrotic and poison damage. `c c` + direction Curse weakens
+  and marks a target; `c a` Bone Armor grants `+3 AC` for 6 turns; `c r`
+  Animate Dead raises a nearby corpse as a temporary undead ally.
+- **Bishop**: Heal costs 3 mana, restores `+4` HP, and cures poison/disease;
+  Radiant Aura adds `+2` light radius and reduces undead accuracy. `c m` Mass
+  Heal restores `20 + WIS/2` HP and cures ailments for 7 mana; `c y`
+  Sanctuary grants `+2 AC` and an enemy accuracy penalty for 5 turns.
+- **Exorcist**: Sacred Flame, Smite, and Turn Undead are stronger against
+  undead. `c q` + direction Holy Fire scorches a line for `2d6 + WIS/2` holy
+  damage; `c x` + direction Banish deals heavy holy damage, especially to
+  undead.
+- **Hunter**: Keen Eye adds `+2` to ranged attack/damage. `c m` + direction
+  Hunter's Mark marks a target; `c s` + direction Aimed Shot deals
+  `1d10 + DEX/2 + level/2` piercing damage.
+- **Beastmaster**: Pack Tactics strengthens your companion. `c c` Call
+  Companion summons a wolf ally (10-turn cooldown); `c h` Mend Beast heals it.
+- **Minstrel**: Inspiring Tune extends Inspire to 7 turns. `c h` Soothing Song
+  heals `8 + CHA/2`; `c y` + direction Lullaby puts a target to sleep.
+- **Swordsinger**: Finesse Flourish adds `+2` damage with finesse weapons.
+  `c f` + direction Blade Flourish strikes an adjacent enemy for weapon damage
+  plus `CHA/2`; `c s` + direction Sonic Slash deals `2d6 + CHA/2` damage.
+- **Shapeshifter**: `c w` Wild Shape grants `+2 AC` and `+2` attack/damage for
+  8 turns; `c r` + direction Rend deals `2d6 + WIS/2` slashing damage to an
+  adjacent enemy.
+- **Grove Warden**: Nature's Ward grants `+1 AC`; `c b` Barkskin grants `+4 AC`
+  for 6 turns; `c q` + direction Call Lightning deals lightning damage to a
+  target and an adjacent enemy.
+
+Casting does not consume a turn if no valid target is found, no unidentified
+item exists, the caster is already at full health, the condition is already
+cured, the spell is not yet learned, the spell is unknown to that class, a
+buff spell has no valid target (such as Turn Undead with no undead nearby or
+Blink with nowhere to go), or mana is insufficient.
+
+## High-level spells (levels 7–9)
+
+- **Disintegrate** (Wizard: `c`, `x`, direction; level 8) — 8 mana,
+  `4d6 + INT/2` direct damage.
+- **Meteor Swarm** (Wizard: `c`, `o`, direction; level 9) — 10 mana,
+  `3d6 + INT/2` fire damage to all enemies within 2 squares of the target.
+- **Celestial Shield** (Cleric: `c`, `g`; level 7) — 6 mana, +7 AC for 8
+  turns.
+- **Divine Word** (Cleric: `c`, `w`; level 8) — 9 mana, `2d8 + WIS/2` holy
+  damage and a one-action stun to enemies within 3 squares.
+- **Regrowth** (Druid: `c`, `g`; level 7) — 5 mana, restores `15 + WIS/2` HP
+  and cures poison.
+- **Sunbeam** (Druid: `c`, `s`, direction; level 8) — 7 mana, `2d8 + WIS/2`
+  radiant damage along a line.
+- **Heroic Ballad** (Bard: `c`, `t`; level 7) — 6 mana, grants Bless for 8
+  turns and Shield for 6 turns.
+- **Cacophony** (Bard: `c`, `o`; level 8) — 7 mana, `2d6 + CHA/2` direct
+  damage and a stun to enemies within 2 squares.
+- **Hammer of Justice** (Paladin: `c`, `j`, direction; level 8) — 7 mana,
+  `3d6 + WIS/2` holy damage to a visible target.
+- **Divine Retribution** (Paladin: `c`, `r`; level 9) — 8 mana, `2d6 + WIS/2`
+  holy damage to enemies within 2 squares and heals half the actual damage
+  dealt.
+
+## Testing
+
+```sh
+./scripts/test-host.sh   # game rules + save codec on the host toolchain
+./scripts/smoke-qemu.sh  # boots headless QEMU and verifies a clean quit
 ```
-[riscvrogue] kernel booted
-[riscvrogue]   hartid = 0
-[riscvrogue]   dtb    = 0x...
-[riscvrogue] framebuffer console online
-[riscvrogue] starting game...
-```
 
-Controls:
+The QEMU script checks that paging, device-tree parsing, UART, and shutdown
+all completed.
 
-- Click the QEMU window once so it captures keyboard focus.
-- `h` / `j` / `k` / `l` **or arrow keys** — cardinal movement.
-- Numeric keypad movement is enabled, including diagonals:
-   - `7`/`9` = up-left/up-right, `1`/`3` = down-left/down-right
-   - `8`/`2` = up/down, `4`/`6` = left/right
-- `O` — open/close in-game options menu.
-   - `F` cycles fonts (`IBM437 8x8 regular`, `IBM437 8x8 bold`, `IBM437 9x14 regular`).
-   - `G` toggles graphical tiles for walls/corridors/floors.
-   - `C` toggles color on/off.
-- `q` — quit. The kernel then powers the VM off via SBI.
+## Boot overview
 
-To exit QEMU at any time use `Ctrl-A` then `x`. To toggle into the QEMU
-monitor use `Ctrl-A` then `c` (and the same shortcut to toggle back).
-
-> Input now comes from `virtio-keyboard-device` in the QEMU window, not from
-> host terminal stdin. The terminal serial console remains for logs, monitor,
-> and panic output.
-
-## Debugging with GDB
-
-```powershell
-# Terminal 1: launch QEMU paused, waiting for a debugger on :1234
-qemu-system-riscv64 -machine virt -cpu rv64 -smp 1 -m 128M -nographic `
-   -bios default -device virtio-gpu-device -device virtio-keyboard-device `
-   -serial mon:stdio -s -S `
-    -kernel target/riscv64gc-unknown-none-elf/debug/kernel
-
-# Terminal 2:
-riscv64-unknown-elf-gdb target/riscv64gc-unknown-none-elf/debug/kernel `
-    -ex "target remote :1234" -ex "break kmain" -ex "continue"
-```
-
-`rust-gdb` works too if you have a RISC-V-aware GDB behind it.
+1. OpenSBI loads the ELF at physical `0x80200000` and enters `_start` in
+   S-mode with `a0 = hartid`, `a1 = dtb`.
+2. Secondary harts park immediately. The boot hart builds a coarse Sv39 table
+   (low MMIO identity, low RAM identity, high kernel alias), enables paging,
+   and jumps to `kmain` at its high virtual address.
+3. `kmain` discovers RAM and devices from the FDT, builds detailed W^X page
+   tables from the frame allocator, and enables timer and external interrupts.
+4. The UART driver takes over serial I/O. VirtIO GPU/keyboard and block
+   storage are probed; the game runs until `q`, then SBI powers the machine
+   off.
 
 ## Roadmap
 
-Rough order of planned work:
+Completed on QEMU `virt`:
 
-1. **Traps & timers.** Install a real trap vector, handle illegal-instruction
-   and timer interrupts, and expose a monotonic clock to the game.
-2. **Real UART driver.** Replace the SBI legacy console with a direct
-   `uart_16550` (or board-specific) driver. Add input interrupts instead of
-   polling.
-3. **Device tree.** Parse the FDT that OpenSBI hands us in `a1` so the
-   kernel can discover memory, UART, and PLIC addresses at runtime.
-4. **Paging.** Turn on Sv39, map the kernel into the higher half, and give
-   the game its own address space.
-5. **Better game.** Procedurally generated dungeons, monsters, items, line
-   of sight, save files (once we have any kind of storage).
-6. **Real hardware bring-up.** Start with something well-documented like a
-   VisionFive 2 or HiFive Unmatched: new memory map, new UART, confirm
-   OpenSBI is still our firmware target.
+- [x] Traps, timer interrupts, and a monotonic clock.
+- [x] Non-blocking game loop and input events.
+- [x] Device-tree discovery of memory, timer, UART, and PLIC.
+- [x] Real NS16550 UART output and interrupt-driven input.
+- [x] Sv39 paging, higher-half kernel, W^X mappings, guard pages, and frame
+      allocation.
+- [x] Save-game codec and crash-safe raw storage on VirtIO block.
+- [x] Expanded game: turns, monsters, items, levels, and persistence.
+
+Still planned:
+
+- [ ] **Real hardware bring-up.** Pick one well-documented board (for example
+      VisionFive 2 or HiFive Unmatched), add a board memory map and UART,
+      and confirm OpenSBI as the firmware target. Graphical output via a
+      board framebuffer and removable storage are separate follow-ups.
+- [ ] Optional U-mode isolation for the game. This would require a syscall
+      ABI and copy-in/copy-out and is intentionally outside the current
+      single-address-space design.
 
 ## License
 
