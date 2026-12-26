@@ -11,6 +11,17 @@ kernel = os.path.join(root, "target/riscv64gc-unknown-none-elf/debug/kernel")
 tmp = tempfile.mkdtemp(prefix="riscvrogue-smoke-")
 monitor_path = os.path.join(tmp, "monitor.sock")
 log_path = os.path.join(tmp, "serial.log")
+use_unix_monitor = hasattr(socket, "AF_UNIX")
+if use_unix_monitor:
+    monitor_arg = f"unix:{monitor_path},server=on,wait=off"
+else:
+    # Windows Python builds may not expose Unix sockets; fall back to a
+    # loopback TCP monitor so the smoke test runs there too.
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    monitor_port = probe.getsockname()[1]
+    probe.close()
+    monitor_arg = f"tcp:127.0.0.1:{monitor_port},server=on,wait=off"
 
 qemu = subprocess.Popen(
     [
@@ -23,7 +34,7 @@ qemu = subprocess.Popen(
         "-display", "none",
         "-device", "virtio-gpu-device",
         "-device", "virtio-keyboard-device",
-        "-monitor", f"unix:{monitor_path},server=on,wait=off",
+        "-monitor", monitor_arg,
         "-serial", f"file:{log_path}",
         "-kernel", kernel,
     ],
@@ -62,10 +73,15 @@ def fail(message):
 if not wait_for_log(b"starting game"):
     fail("game did not start")
 
-monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+if use_unix_monitor:
+    monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    monitor_address = monitor_path
+else:
+    monitor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    monitor_address = ("127.0.0.1", monitor_port)
 for _ in range(100):
     try:
-        monitor.connect(monitor_path)
+        monitor.connect(monitor_address)
         break
     except OSError:
         if qemu.poll() is not None:
