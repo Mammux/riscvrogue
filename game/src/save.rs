@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 31;
+const VERSION: u16 = 32;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -57,6 +57,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.speed);
     payload.push(state.class as u8);
     payload.push(state.class_path.map(|path| path as u8).unwrap_or(0));
+    payload.push(state.god as u8);
+    push_u16(&mut payload, state.pray_cooldown);
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
@@ -281,6 +283,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         Some(path)
     };
+    let god = God::from_u8(r.u8()?)?;
+    let pray_cooldown = r.u16()?;
     let level = r.u32()?;
     if level == 0 {
         return None;
@@ -551,6 +555,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         speed,
         class,
         class_path,
+        god,
+        pray_cooldown,
         level,
         choosing_class: false,
         choosing_path: class_path.is_none() && level >= 10,
@@ -821,6 +827,8 @@ mod tests {
         state.light_spell_turns = 4;
         state.path_buff_turns = 5;
         state.path_cooldown = 3;
+        state.god = God::Duskfather;
+        state.pray_cooldown = 123;
         state.monsters.clear();
         state.monsters.push(Monster {
             x: 5,
@@ -846,6 +854,8 @@ mod tests {
         assert_eq!(loaded.light_spell_turns, 4);
         assert_eq!(loaded.path_buff_turns, 5);
         assert_eq!(loaded.path_cooldown, 3);
+        assert_eq!(loaded.god, God::Duskfather);
+        assert_eq!(loaded.pray_cooldown, 123);
         assert_eq!(loaded.monsters[0].sleep_turns, 7);
         assert_eq!(loaded.monsters[0].curse_turns, 4);
         assert!(loaded.monsters[0].friendly);

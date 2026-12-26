@@ -2409,6 +2409,7 @@ const DIVINE_WARD_COST: i32 = 4;
 const SHIELD_DURATION: u8 = 4;
 const BLESS_DURATION: u8 = 5;
 const DIVINE_WARD_DURATION: u8 = 5;
+const PRAY_COOLDOWN_TURNS: u16 = 500;
 const LIGHT_SPELL_DURATION: u8 = 30;
 const BLINK_DISTANCE: i32 = 6;
 const TURN_UNDEAD_RADIUS: i32 = 3;
@@ -2535,6 +2536,37 @@ pub(crate) enum EncounteredMonster {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum God {
+    Dawnmother = 0,
+    Duskfather = 1,
+}
+
+impl God {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Dawnmother),
+            1 => Some(Self::Duskfather),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Dawnmother => "Dawnmother",
+            Self::Duskfather => "Duskfather",
+        }
+    }
+
+    fn prayer_help(self) -> &'static str {
+        match self {
+            Self::Dawnmother => "heals half max HP, cures ailments, grants Bless",
+            Self::Duskfather => "grants Shield and Bless for 6 turns",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum HungerStage {
     WellFed,
     Normal,
@@ -2593,6 +2625,8 @@ pub struct DungeonState {
     pub(crate) named_mask: u16,
     pub(crate) class: CharacterClass,
     pub(crate) class_path: Option<ClassPath>,
+    pub(crate) god: God,
+    pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
     pub(crate) choosing_path: bool,
@@ -2659,6 +2693,11 @@ impl DungeonState {
         equipment[GearSlot::LeftHand.index()] = Some(starter_lantern);
         let mut scroll_label_rng = GameRng::new(seed ^ 0x5C40_11A5_7EED);
         let scroll_labels = randomize_scroll_labels(&mut scroll_label_rng);
+        let god = if (seed.rotate_left(17) ^ seed) & 1 == 0 {
+            God::Dawnmother
+        } else {
+            God::Duskfather
+        };
 
         Self {
             tiles,
@@ -2684,6 +2723,8 @@ impl DungeonState {
             speed: 10,
             class: CharacterClass::Warrior,
             class_path: None,
+            god,
+            pray_cooldown: 0,
             level: 1,
             choosing_class: true,
             choosing_path: false,
@@ -8718,9 +8759,11 @@ impl DungeonState {
             }
         }
         self.choosing_class = false;
-        let mut msg = alloc::string::String::from("You begin as a ");
-        msg.push_str(class.label());
-        msg.push('.');
+        let msg = alloc::format!(
+            "You begin as a {} and follow the {}.",
+            class.label(),
+            self.god.label()
+        );
         self.replace_message(&msg);
     }
 
@@ -9046,6 +9089,7 @@ impl DungeonState {
                 "Options: O   Help: ?",
                 "Debug: D   Examine: #examine",
                 "Monster lore: #monster Enter",
+                "Pray: #pray Enter",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -9636,6 +9680,61 @@ impl DungeonState {
         }
     }
 
+    fn pray(&mut self) -> bool {
+        if self.pray_cooldown > 0 {
+            let msg = alloc::format!(
+                "{} is silent for now ({} turns remaining).",
+                self.god.label(),
+                self.pray_cooldown
+            );
+            self.replace_message(&msg);
+            return false;
+        }
+        let god = self.god;
+        match god {
+            God::Dawnmother => {
+                let before = self.hit_points;
+                let heal = (self.max_hp() / 2).max(12);
+                self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                let restored = self.hit_points - before;
+                let cured = self.poisoned_turns > 0 || self.diseased;
+                self.poisoned_turns = 0;
+                self.diseased = false;
+                self.bless_turns = self.bless_turns.max(5);
+                let mut msg = if restored > 0 {
+                    alloc::format!(
+                        "The Dawnmother answers your prayer, restoring {} hit points.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from("The Dawnmother answers your prayer.")
+                };
+                if cured {
+                    msg.push_str(" Your ailments fade.");
+                }
+                msg.push_str(" You feel blessed.");
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Dawnmother restored {} HP, cured ailments: {}, and granted Bless for 5 turns.",
+                    restored,
+                    cured
+                ));
+            }
+            God::Duskfather => {
+                self.shield_turns = self.shield_turns.max(6);
+                self.bless_turns = self.bless_turns.max(6);
+                self.set_message(
+                    "The Duskfather answers your prayer, shrouding you in shadow and guiding your strikes.",
+                );
+                self.record_debug(alloc::string::String::from(
+                    "Prayer to Duskfather granted Shield and Bless for 6 turns.",
+                ));
+            }
+        }
+        self.pray_cooldown = PRAY_COOLDOWN_TURNS;
+        true
+    }
+
     fn command_char(key: GameKey) -> Option<u8> {
         match key {
             GameKey::Char(ch) => Some(ch),
@@ -9682,7 +9781,14 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 5] = [b"#quit", b"#down", b"#descend", b"#examine", b"#monster"];
+        const COMMANDS: [&[u8]; 6] = [
+            b"#quit",
+            b"#down",
+            b"#descend",
+            b"#examine",
+            b"#monster",
+            b"#pray",
+        ];
 
         let Some(ch) = Self::command_char(key) else {
             self.command_buf.clear();
@@ -9737,6 +9843,11 @@ impl DungeonState {
                             self.replace_message("Which monster? [a-r]  < > change page");
                         }
                     }
+                    b"#pray" => {
+                        if self.pray() {
+                            self.end_turn();
+                        }
+                    }
                     _ => self.replace_message("Unknown command."),
                 }
             }
@@ -9778,6 +9889,17 @@ impl DungeonState {
             self.level
         );
         ctx.reset_style();
+        crate::cprint!(
+            ctx.console_mut(),
+            " Patron: {}  Prayer ready in {} turns\n",
+            self.god.label(),
+            self.pray_cooldown
+        );
+        crate::cprint!(
+            ctx.console_mut(),
+            " Prayer: {}\n",
+            self.god.prayer_help()
+        );
         crate::cprint!(
             ctx.console_mut(),
             " HP {}/{}  AC {}  XP {}/{}  Gold {}  Depth {}  Turns {}\n",
@@ -11247,6 +11369,9 @@ impl DungeonState {
 
     fn end_turn(&mut self) {
         self.turn += 1;
+        if self.pray_cooldown > 0 {
+            self.pray_cooldown -= 1;
+        }
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
             if !self.monsters[index].is_alive() {
@@ -14661,6 +14786,70 @@ mod tests {
         let last = state.messages.last().unwrap();
         assert_eq!(last.as_slice(), b"Ambiguous command.");
         assert!(!state.confirm_quit);
+    }
+
+    #[test]
+    fn gods_prayer_help_and_long_cooldown_work() {
+        let mut saw_dawnmother = false;
+        let mut saw_duskfather = false;
+        for seed in 0..32u64 {
+            let state = DungeonState::new_with_seed(seed);
+            assert_eq!(state.pray_cooldown, 0);
+            match state.god {
+                God::Dawnmother => saw_dawnmother = true,
+                God::Duskfather => saw_duskfather = true,
+            }
+        }
+        assert!(saw_dawnmother && saw_duskfather);
+
+        let mut state = DungeonState::new_with_seed(1);
+        state.god = God::Dawnmother;
+        state.hit_points = 1;
+        state.poisoned_turns = 4;
+        state.diseased = true;
+        state.bless_turns = 0;
+        assert!(state.pray());
+        let expected_hp = (1 + (state.max_hp() / 2).max(12)).min(state.max_hp());
+        assert_eq!(state.hit_points, expected_hp);
+        assert_eq!(state.poisoned_turns, 0);
+        assert!(!state.diseased);
+        assert_eq!(state.bless_turns, 5);
+        assert_eq!(state.pray_cooldown, PRAY_COOLDOWN_TURNS);
+        assert!(PRAY_COOLDOWN_TURNS >= 300);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Dawnmother"), "{msg}");
+        assert!(msg.contains("blessed"), "{msg}");
+
+        state.hit_points = 1;
+        assert!(!state.pray());
+        assert_eq!(state.hit_points, 1);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("silent") && msg.contains("turns remaining"), "{msg}");
+
+        state.monsters.clear();
+        state.pray_cooldown = 3;
+        state.end_turn();
+        assert_eq!(state.pray_cooldown, 2);
+        state.end_turn();
+        state.end_turn();
+        assert_eq!(state.pray_cooldown, 0);
+
+        let mut dusk = DungeonState::new_with_seed(2);
+        dusk.god = God::Duskfather;
+        dusk.monsters.clear();
+        dusk.shield_turns = 0;
+        dusk.bless_turns = 0;
+        dusk.turn = 0;
+        for ch in b"#pray" {
+            dusk.handle_command_key(GameKey::Char(*ch));
+        }
+        dusk.handle_command_key(GameKey::Char(b'\n'));
+        assert_eq!(dusk.turn, 1);
+        assert_eq!(dusk.shield_turns, 5);
+        assert_eq!(dusk.bless_turns, 5);
+        assert_eq!(dusk.pray_cooldown, PRAY_COOLDOWN_TURNS - 1);
+        let msg = core::str::from_utf8(dusk.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Duskfather"), "{msg}");
     }
 
     #[test]

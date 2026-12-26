@@ -37,7 +37,7 @@ use io::Console;
 use map::Map;
 
 pub mod prelude {
-    pub use crate::dungeon::DungeonState;
+    pub use crate::dungeon::{DungeonState, God};
     pub use crate::engine::{BTerm, GameState, TickResult, main_loop};
     pub use crate::input::GameKey;
 }

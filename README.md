@@ -189,7 +189,8 @@ features implemented by the game:
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
-  also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
+  also descends, `#ex` examines an item, and `#pr` calls on your god. `#d`
+  alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see a clean
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
   effect, typed AC modifiers, soak values, and lore for unique and legendary
@@ -846,6 +847,20 @@ hidden from the cast prompt until that class level is reached.
 Timed buff durations count down at the end of each turn after monsters act,
 so a buff protects the caster during the turn it is cast. The debug overlay
 `D` lists current mana and active buff durations.
+
+## Gods and prayer
+
+Every character follows one of two patron gods, assigned at character creation
+from the run seed:
+
+- **Dawnmother** — `#pray` restores half your maximum health (at least 12 HP),
+  cures poison and disease, and grants Bless for 5 turns.
+- **Duskfather** — `#pray` grants Shield and Bless for 6 turns.
+
+`#pray` is an extended command and consumes a turn. After a successful prayer,
+your god falls silent for a long 500-turn cooldown before answering again.
+The remaining cooldown is tracked in the save file and shown in the debug
+overlay (`D`) along with your patron and prayer effect.
 
 ## Class paths (level 10)
 
