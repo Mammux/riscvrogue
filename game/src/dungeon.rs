@@ -2337,7 +2337,7 @@ impl Monster {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Item {
     pub(crate) x: usize,
     pub(crate) y: usize,
@@ -2347,6 +2347,13 @@ pub(crate) struct Item {
     pub(crate) unique: u8,
     pub(crate) myth_id: u16,
     pub(crate) bonus_known: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Chest {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) contents: Vec<Item>,
 }
 
 impl Item {
@@ -2431,6 +2438,9 @@ const TILE_ROOM: u8 = b'.';
 const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
 const TILE_DOOR_OPEN: u8 = b'\'';
+const TILE_HIDDEN_DOOR: u8 = 0x01;
+const TILE_CHEST: u8 = b'"';
+const SEARCH_RADIUS: i32 = 2;
 const TILE_STAIRS: u8 = b'>';
 const TILE_STATUE: u8 = b'&';
 const TILE_BONES: u8 = b'%';
@@ -2644,6 +2654,8 @@ pub struct DungeonState {
     pub(crate) turn: u64,
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
+    pub(crate) hidden_items: Vec<Item>,
+    pub(crate) chests: Vec<Chest>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
@@ -2690,7 +2702,7 @@ impl DungeonState {
 
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
-        let (tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
+        let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
         let monsters =
@@ -2698,6 +2710,17 @@ impl DungeonState {
         let mut unique_mask = 0u32;
         let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         let items = spawn_items(&tiles, &rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
+        let mut extras_rng = GameRng::new(seed ^ 0x6A09_E667_F3BC_C909);
+        let mut occupied: Vec<(usize, usize)> = items
+            .iter()
+            .map(|item| (item.x, item.y))
+            .chain(monsters.iter().map(|monster| (monster.x, monster.y)))
+            .collect();
+        occupied.push((px as usize, py as usize));
+        let hidden_items =
+            spawn_hidden_items(&tiles, &rooms, 1, &mut extras_rng, &occupied);
+        occupied.extend(hidden_items.iter().map(|item| (item.x, item.y)));
+        let chests = spawn_chests(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
         let mut equipment = [None; SLOT_COUNT];
         let mut starter_lantern = Gear::new(ItemKind::Lantern);
         starter_lantern.letter = b'a';
@@ -2742,6 +2765,8 @@ impl DungeonState {
             turn: 0,
             rng,
             items,
+            hidden_items,
+            chests,
             unique_mask,
             mythic_mask,
             named_mask,
@@ -3378,6 +3403,7 @@ impl DungeonState {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
                 TILE_DOOR => "You are standing at a closed door.",
                 TILE_DOOR_OPEN => "You are standing in an open doorway.",
+                TILE_CHEST => "You are standing beside a chest.",
                 TILE_CORRIDOR => "You are standing in a corridor.",
                 TILE_BONES => "You are standing among old bones.",
                 TILE_WEB => "You are standing in sticky spider webs.",
@@ -3491,12 +3517,13 @@ impl DungeonState {
 
     fn terrain_look_text(tile: u8) -> &'static str {
         match tile {
-            TILE_WALL => "A rough stone wall.",
+            TILE_WALL | TILE_HIDDEN_DOOR => "A rough stone wall.",
             TILE_ROCK => "Solid unworked rock.",
             TILE_ROOM => "An open dungeon floor.",
             TILE_CORRIDOR => "A narrow corridor.",
             TILE_DOOR => "A closed door.",
             TILE_DOOR_OPEN => "An open doorway.",
+            TILE_CHEST => "A sturdy wooden chest.",
             TILE_STAIRS => "A staircase leading down.",
             TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
             TILE_BONES => "Old bones scattered across the floor.",
@@ -8266,7 +8293,7 @@ impl DungeonState {
     fn descend(&mut self) {
         self.depth += 1;
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
-        let (tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
+        let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
         let mut named_mask = self.named_mask;
@@ -8284,6 +8311,24 @@ impl DungeonState {
         self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
         self.unique_mask = unique_mask;
         self.mythic_mask = mythic_mask;
+        let mut extras_rng = GameRng::new(self.seed ^ 0x6A09_E667_F3BC_C909);
+        let mut occupied: Vec<(usize, usize)> = self
+            .items
+            .iter()
+            .map(|item| (item.x, item.y))
+            .chain(self.monsters.iter().map(|monster| (monster.x, monster.y)))
+            .collect();
+        occupied.push((px as usize, py as usize));
+        self.hidden_items =
+            spawn_hidden_items(&tiles, &rooms, self.depth, &mut extras_rng, &occupied);
+        occupied.extend(self.hidden_items.iter().map(|item| (item.x, item.y)));
+        self.chests = spawn_chests(
+            &mut tiles,
+            &rooms,
+            self.depth,
+            &mut extras_rng,
+            &occupied,
+        );
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
@@ -9087,6 +9132,7 @@ impl DungeonState {
                 "Move: hjkl/yubn/arrows/1-9",
                 "Run: Shift+arrows",
                 "Get: ,    Look: : or /",
+                "Search: s   Loot: #loot Enter",
                 "Inventory: i",
                 "Equip: w then letter",
                 "Unequip: T then letter",
@@ -9397,13 +9443,14 @@ impl DungeonState {
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
         if self.options.graphical_tiles {
             match tile {
-                TILE_WALL => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
+                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
                 TILE_ROOM => {
                     let color = if self.options.color && !visible { 32 } else { 92 };
                     self.draw_tile(ctx, 0xFA, color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
+                TILE_CHEST => self.draw_tile(ctx, b'"', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
@@ -9419,13 +9466,14 @@ impl DungeonState {
             }
         } else {
             match tile {
-                TILE_WALL => self.draw_tile(ctx, b'#', 37),
+                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, b'#', 37),
                 TILE_ROOM => {
                     let color = if self.options.color && !visible { 32 } else { 92 };
                     self.draw_tile(ctx, b'.', color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
+                TILE_CHEST => self.draw_tile(ctx, b'"', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
@@ -9656,7 +9704,7 @@ impl DungeonState {
         }
         matches!(
             self.tiles[(y as usize) * W + (x as usize)],
-            TILE_WALL | TILE_DOOR | TILE_DOOR_OPEN
+            TILE_WALL | TILE_DOOR | TILE_DOOR_OPEN | TILE_HIDDEN_DOOR
         )
     }
 
@@ -9689,6 +9737,123 @@ impl DungeonState {
                 self.set_message("There are no stairs here.");
             }
         }
+    }
+
+    fn search(&mut self) {
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let mut found_items: Vec<alloc::string::String> = Vec::new();
+        let mut remaining = Vec::new();
+        let hidden_items = core::mem::take(&mut self.hidden_items);
+        for item in hidden_items {
+            let dx = (item.x as i32 - px).abs();
+            let dy = (item.y as i32 - py).abs();
+            if dx.max(dy) <= SEARCH_RADIUS {
+                found_items.push(self.pickup_item_label(&item));
+                self.items.push(item);
+            } else {
+                remaining.push(item);
+            }
+        }
+        self.hidden_items = remaining;
+
+        let mut found_doors = 0usize;
+        let min_x = (px - SEARCH_RADIUS).max(0);
+        let max_x = (px + SEARCH_RADIUS).min(W as i32 - 1);
+        let min_y = (py - SEARCH_RADIUS).max(0);
+        let max_y = (py + SEARCH_RADIUS).min(H as i32 - 1);
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let index = (y as usize) * W + x as usize;
+                if self.tiles[index] == TILE_HIDDEN_DOOR {
+                    self.tiles[index] = TILE_DOOR;
+                    self.explored[index] = true;
+                    found_doors += 1;
+                }
+            }
+        }
+
+        let mut msg = alloc::string::String::from("You search the area.");
+        if !found_items.is_empty() {
+            msg.push_str(&alloc::format!(
+                " You discover {} hidden item{}: ",
+                found_items.len(),
+                if found_items.len() == 1 { "" } else { "s" }
+            ));
+            for (index, label) in found_items.iter().enumerate() {
+                if index > 0 {
+                    msg.push_str(", ");
+                }
+                msg.push_str(label);
+            }
+            msg.push('.');
+        }
+        if found_doors > 0 {
+            msg.push_str(&alloc::format!(
+                " You discover {} hidden door{}.",
+                found_doors,
+                if found_doors == 1 { "" } else { "s" }
+            ));
+        }
+        if found_items.is_empty() && found_doors == 0 {
+            msg.push_str(" You find nothing hidden.");
+        }
+        self.set_message(&msg);
+        self.record_debug(alloc::format!(
+            "Search found {} hidden item(s) and {} hidden door(s).",
+            found_items.len(),
+            found_doors
+        ));
+    }
+
+    fn loot_chest(&mut self) -> bool {
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let mut best: Option<(usize, i32)> = None;
+        for (index, chest) in self.chests.iter().enumerate() {
+            let distance = (chest.x as i32 - px)
+                .abs()
+                .max((chest.y as i32 - py).abs());
+            if distance <= 1 && best.map(|(_, d)| distance < d).unwrap_or(true) {
+                best = Some((index, distance));
+            }
+        }
+        let Some((index, _)) = best else {
+            self.replace_message("There is no chest here to loot.");
+            return false;
+        };
+        let chest = self.chests.remove(index);
+        let (cx, cy) = (chest.x, chest.y);
+        if self.tiles[cy * W + cx] == TILE_CHEST {
+            self.tiles[cy * W + cx] = TILE_ROOM;
+        }
+        let mut found: Vec<alloc::string::String> = Vec::new();
+        for mut item in chest.contents {
+            item.x = cx;
+            item.y = cy;
+            found.push(self.pickup_item_label(&item));
+            self.items.push(item);
+        }
+        if found.is_empty() {
+            self.set_message("The chest is empty.");
+        } else {
+            let mut msg = alloc::string::String::from("You loot the chest and find ");
+            for (index, label) in found.iter().enumerate() {
+                if index > 0 {
+                    msg.push_str(", ");
+                }
+                msg.push_str(label);
+            }
+            msg.push('.');
+            self.set_message(&msg);
+        }
+        self.record_debug(alloc::format!(
+            "Player looted a chest at ({}, {}) with {} item(s).",
+            cx,
+            cy,
+            found.len()
+        ));
+        true
     }
 
     fn biggest_prayer_problem(&self) -> Option<PrayerProblem> {
@@ -9904,13 +10069,14 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 6] = [
+        const COMMANDS: [&[u8]; 7] = [
             b"#quit",
             b"#down",
             b"#descend",
             b"#examine",
             b"#monster",
             b"#pray",
+            b"#loot",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -9968,6 +10134,11 @@ impl DungeonState {
                     }
                     b"#pray" => {
                         if self.pray() {
+                            self.end_turn();
+                        }
+                    }
+                    b"#loot" => {
+                        if self.loot_chest() {
                             self.end_turn();
                         }
                     }
@@ -11991,6 +12162,10 @@ impl GameState for DungeonState {
                         self.record_debug(alloc::string::String::from("Player waited one turn."));
                         self.end_turn();
                     }
+                    GameKey::Char(b's') => {
+                        self.search();
+                        self.end_turn();
+                    }
                     GameKey::Char(b'>') => {
                         self.try_descend();
                     }
@@ -12705,8 +12880,7 @@ fn generate_cavern_base<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> 
     }
 
     // Connect the entrance chamber to the cavern with a doorway and tunnel.
-    let open_door = rng.next_u32() % 2 == 0;
-    set_door_tile(tiles, 14, 15, open_door);
+    set_door_tile(tiles, 14, 15, rng);
     carve_h_tunnel(tiles, 15, 23, 15);
     vec![entrance, camp]
 }
@@ -13369,6 +13543,128 @@ fn place_item<R: RngCore>(
         }
     }
     false
+}
+
+fn find_free_floor_spot<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    occupied: &[(usize, usize)],
+    rng: &mut R,
+) -> Option<(usize, usize)> {
+    let blocked = |x: usize, y: usize| occupied.iter().any(|&(ox, oy)| ox == x && oy == y);
+    for _ in 0..16 {
+        let x = rand_range_i32(rng, room.x1 + 1, room.x2);
+        let y = rand_range_i32(rng, room.y1 + 1, room.y2);
+        if x < 0 || y < 0 {
+            continue;
+        }
+        let (x, y) = (x as usize, y as usize);
+        if is_room_floor(tiles[y * W + x]) && !blocked(x, y) {
+            return Some((x, y));
+        }
+    }
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            let (x, y) = (x as usize, y as usize);
+            if is_room_floor(tiles[y * W + x]) && !blocked(x, y) {
+                return Some((x, y));
+            }
+        }
+    }
+    None
+}
+
+fn place_blocked_item<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    occupied: &[(usize, usize)],
+    rng: &mut R,
+    mut item: Item,
+) -> Option<Item> {
+    let (x, y) = find_free_floor_spot(tiles, room, occupied, rng)?;
+    item.x = x;
+    item.y = y;
+    Some(item)
+}
+
+fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
+    let roll = rng.next_u32() % 100;
+    let (kind, amount, bonus, bonus_known) = if roll < 40 {
+        let gear = random_magic_gear(depth, rng);
+        (gear.kind, 0, gear.bonus, gear.bonus_known)
+    } else if roll < 65 {
+        let amount = (3 + rng.next_u32() % (15 + depth * 5)) as u16;
+        (ItemKind::Gold, amount, 0, false)
+    } else if roll < 80 {
+        (random_potion_kind(depth, rng), 0, 0, false)
+    } else if roll < 92 {
+        (random_food_kind(rng), 0, 0, false)
+    } else {
+        let kind = scroll_kind_for_roll(rng.next_u32() % 100).unwrap_or(ItemKind::Potion);
+        (kind, 0, 0, false)
+    };
+    Item {
+        x: 0,
+        y: 0,
+        kind,
+        amount,
+        bonus,
+        unique: 0,
+        myth_id: 0,
+        bonus_known,
+    }
+}
+
+fn spawn_hidden_items<R: RngCore>(
+    tiles: &[u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) -> Vec<Item> {
+    let mut hidden = Vec::new();
+    if rooms.len() <= 1 {
+        return hidden;
+    }
+    let count = 1 + (rng.next_u32() % 2) as usize;
+    for _ in 0..count {
+        let room = &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)];
+        let item = random_loot_item(depth, rng);
+        if let Some(placed) = place_blocked_item(tiles, room, occupied, rng, item) {
+            hidden.push(placed);
+        }
+    }
+    hidden
+}
+
+fn spawn_chests<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) -> Vec<Chest> {
+    let mut chests = Vec::new();
+    if rooms.len() <= 1 {
+        return chests;
+    }
+    let room_count = rooms.len() - 1;
+    let start = (rng.next_u32() as usize) % room_count;
+    for offset in 0..room_count {
+        let room = &rooms[1 + (start + offset) % room_count];
+        let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
+            continue;
+        };
+        let count = 1 + (rng.next_u32() % 3) as usize;
+        let mut contents = Vec::with_capacity(count);
+        for _ in 0..count {
+            contents.push(random_loot_item(depth, rng));
+        }
+        tiles[y * W + x] = TILE_CHEST;
+        chests.push(Chest { x, y, contents });
+        break;
+    }
+    chests
 }
 
 const GEAR_LOOT: [ItemKind; 70] = [
@@ -14466,10 +14762,8 @@ fn carve_room_link<R: RngCore>(tiles: &mut [u8], a: &Room, b: &Room, rng: &mut R
     let a_door = a.random_door_towards(b, rng);
     let b_door = b.random_door_towards(a, rng);
 
-    let a_open = rng.next_u32() % 2 == 0;
-    let b_open = rng.next_u32() % 2 == 0;
-    set_door_tile(tiles, a_door.wall_x, a_door.wall_y, a_open);
-    set_door_tile(tiles, b_door.wall_x, b_door.wall_y, b_open);
+    set_door_tile(tiles, a_door.wall_x, a_door.wall_y, rng);
+    set_door_tile(tiles, b_door.wall_x, b_door.wall_y, rng);
 
     // Corridor starts just outside each room wall (single contact with room),
     // then moves outward before turning to avoid wall-hugging runs.
@@ -14593,13 +14887,21 @@ fn set_corridor_floor(tiles: &mut [u8], x: i32, y: i32) {
     }
 }
 
-fn set_door_tile(tiles: &mut [u8], x: i32, y: i32, open: bool) {
+fn set_door_tile<R: RngCore>(tiles: &mut [u8], x: i32, y: i32, rng: &mut R) {
     if x <= 0 || y <= 0 || x >= (W as i32 - 1) || y >= (H as i32 - 1) {
         return;
     }
     let index = (y as usize) * W + (x as usize);
     if tiles[index] == TILE_ROCK || tiles[index] == TILE_WALL {
-        tiles[index] = if open { TILE_DOOR_OPEN } else { TILE_DOOR };
+        let hidden = rng.next_u32() % 10 == 0;
+        let open = rng.next_u32() % 2 == 0;
+        tiles[index] = if hidden {
+            TILE_HIDDEN_DOOR
+        } else if open {
+            TILE_DOOR_OPEN
+        } else {
+            TILE_DOOR
+        };
     }
 }
 
@@ -14637,7 +14939,7 @@ fn bresenham_line(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
 fn is_opaque(tile: u8) -> bool {
     matches!(
         tile,
-        TILE_WALL | TILE_ROCK | TILE_DOOR | TILE_STATUE | TILE_GRAVE
+        TILE_WALL | TILE_HIDDEN_DOOR | TILE_ROCK | TILE_DOOR | TILE_STATUE | TILE_GRAVE
     )
 }
 
@@ -19091,6 +19393,155 @@ mod tests {
         }
         assert!(open > 0, "expected some generated open doors");
         assert!(closed > 0, "expected some generated closed doors");
+    }
+
+    #[test]
+    fn about_a_tenth_of_generated_doors_are_hidden() {
+        let mut open = 0usize;
+        let mut closed = 0usize;
+        let mut hidden = 0usize;
+        for seed in 0..120u64 {
+            for depth in 1..=4u32 {
+                let (tiles, _, _, _, _) = generate_level(seed, depth);
+                open += tiles.iter().filter(|tile| **tile == TILE_DOOR_OPEN).count();
+                closed += tiles.iter().filter(|tile| **tile == TILE_DOOR).count();
+                hidden += tiles.iter().filter(|tile| **tile == TILE_HIDDEN_DOOR).count();
+            }
+        }
+        let total = open + closed + hidden;
+        assert!(hidden > 0, "expected hidden doors to generate");
+        assert!(
+            hidden * 100 >= total * 5 && hidden * 100 <= total * 16,
+            "hidden doors {hidden} should be roughly a tenth of {total} doors"
+        );
+    }
+
+    #[test]
+    fn search_discovers_nearby_hidden_items_and_doors() {
+        let mut state = DungeonState::new_with_seed(15);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.chests.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.explored = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.tiles[10 * W + 11] = TILE_HIDDEN_DOOR;
+        state.hidden_items = vec![
+            Item {
+                x: 11,
+                y: 10,
+                kind: ItemKind::Gold,
+                amount: 12,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+            },
+            Item {
+                x: 15,
+                y: 10,
+                kind: ItemKind::Potion,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+            },
+        ];
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"s");
+        assert_eq!(state.turn, turn_before + 1);
+        assert_eq!(state.tiles[10 * W + 11], TILE_DOOR);
+        assert_eq!(state.hidden_items.len(), 1);
+        assert!(state
+            .items
+            .iter()
+            .any(|item| item.kind == ItemKind::Gold && item.amount == 12));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("hidden item"), "{msg}");
+        assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn chests_spawn_with_one_to_three_items_and_can_be_looted() {
+        for seed in 0..40u64 {
+            let state = DungeonState::new_with_seed(seed);
+            assert_eq!(state.chests.len(), 1, "seed {seed}");
+            let chest = &state.chests[0];
+            assert!((1..=3).contains(&chest.contents.len()));
+            assert_eq!(state.tiles[chest.y * W + chest.x], TILE_CHEST);
+        }
+
+        let mut state = DungeonState::new_with_seed(16);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.hidden_items.clear();
+        state.chests.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        let chest_x = 11;
+        let chest_y = 10;
+        state.tiles[chest_y * W + chest_x] = TILE_CHEST;
+        state.chests.push(Chest {
+            x: chest_x,
+            y: chest_y,
+            contents: vec![
+                Item {
+                    x: 0,
+                    y: 0,
+                    kind: ItemKind::Gold,
+                    amount: 17,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    bonus_known: false,
+                },
+                Item {
+                    x: 0,
+                    y: 0,
+                    kind: ItemKind::Potion,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    bonus_known: false,
+                },
+            ],
+        });
+        let turn_before = state.turn;
+        for ch in b"#loot" {
+            state.handle_command_key(GameKey::Char(*ch));
+        }
+        state.handle_command_key(GameKey::Char(b'\n'));
+        assert_eq!(state.turn, turn_before + 1);
+        assert!(state.chests.is_empty());
+        assert_eq!(state.tiles[chest_y * W + chest_x], TILE_ROOM);
+        assert!(state
+            .items
+            .iter()
+            .any(|item| item.x == chest_x && item.y == chest_y && item.kind == ItemKind::Gold));
+        assert!(state
+            .items
+            .iter()
+            .any(|item| item.x == chest_x && item.y == chest_y && item.kind == ItemKind::Potion));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("loot") && msg.contains("17 gold"), "{msg}");
+
+        // Looting without a nearby chest is refused and does not take a turn.
+        let mut empty = DungeonState::new_with_seed(17);
+        empty.monsters.clear();
+        empty.chests.clear();
+        let turn_before = empty.turn;
+        assert!(!empty.loot_chest());
+        assert_eq!(empty.turn, turn_before);
+        let msg = core::str::from_utf8(empty.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no chest"), "{msg}");
     }
 
     #[test]

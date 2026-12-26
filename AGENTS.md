@@ -41,7 +41,7 @@ compiler warnings.
   monsters, AI, combat, classes/paths, spells, UI rendering, save-facing fields,
   and most tests.
 - `game/src/save.rs` — versioned/checksummed save codec (`VERSION` currently
-  32) + options codec + save round-trip tests.
+  33) + options codec + save round-trip tests.
 - `game/src/legendary.rs` — generated 714 legendary creatures; descriptions are
   intentionally source-neutral (`"A legendary spider."`, etc.).
 - `game/src/mythic_items.rs` — 889 generated mythological objects.

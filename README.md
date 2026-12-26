@@ -170,10 +170,14 @@ features implemented by the game:
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
+- `s`: search the nearby area (radius 2) for hidden items and hidden doors.
+  Searching consumes one turn.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
   keyboards, where `>` needs Shift).
+- `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
+  are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
 - `O`: show the options overlay on the right side (`F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
@@ -189,8 +193,8 @@ features implemented by the game:
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
-  also descends, `#ex` examines an item, and `#pr` calls on your god. `#d`
-  alone reports ambiguity.
+  also descends, `#ex` examines an item, `#pr` calls on your god, and `#lo`
+  loots a chest. `#d` alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see a clean
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
   effect, typed AC modifiers, soak values, and lore for unique and legendary
@@ -221,14 +225,24 @@ messages use creature verbs such as `The rat bites you.`
 
 ## Doors
 
-Each door is generated 50% open or 50% closed. Closed doors block movement
-and line of sight but become visible when bordering a visible floor tile.
-Walking into a closed door opens it without moving the player into the doorway,
+Each door is generated roughly 50% open and 50% closed, and about one in ten
+doors is instead a hidden door that looks like an ordinary wall until found
+with `s`. Closed and hidden doors block movement and line of sight; closed
+doors become visible when bordering a visible floor tile. Walking into a
+closed door opens it without moving the player into the doorway,
 consuming the turn. Open doors are transparent and can be entered on a later
 turn. In text mode doors are
 `+` (closed) and `-` (open); in graphical tile mode closed doors use `+` and
 open doors use the square tile. Both are drawn in light brown when color is
 enabled.
+
+## Hidden items and chests
+
+Each level contains one or two hidden items and a chest (`"`) hidden among the
+rooms. Hidden items are invisible and cannot be picked up until discovered
+with `s`, which reveals hidden items and hidden doors within two tiles. The
+chest contains one to three random items; stand on or next to it and press
+`#loot` to open it, dropping its contents onto the now-empty floor tile.
 
 ## Lighting and vision
 
