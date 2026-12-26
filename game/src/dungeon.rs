@@ -2412,6 +2412,7 @@ const DIVINE_WARD_DURATION: u8 = 5;
 const PRAY_COOLDOWN_BASE: i32 = 500;
 const PRAY_COOLDOWN_JITTER: i32 = 150;
 const PRAY_EARLY_PENALTY_TURNS: u16 = 100;
+const PRAY_PROBLEM_HELP_CHANCE: u32 = 30;
 const LIGHT_SPELL_DURATION: u8 = 30;
 const BLINK_DISTANCE: i32 = 6;
 const TURN_UNDEAD_RADIUS: i32 = 3;
@@ -2566,6 +2567,14 @@ impl God {
             Self::Duskfather => "grants Shield and Bless for 6 turns",
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PrayerProblem {
+    Hunger,
+    Poison,
+    Disease,
+    LowHealth,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -9682,6 +9691,83 @@ impl DungeonState {
         }
     }
 
+    fn biggest_prayer_problem(&self) -> Option<PrayerProblem> {
+        let mut best: Option<(i32, PrayerProblem)> = None;
+        let mut consider = |score: i32, problem: PrayerProblem| {
+            if score > 0 && best.map(|(best_score, _)| score > best_score).unwrap_or(true) {
+                best = Some((score, problem));
+            }
+        };
+        let hunger_score = match self.hunger_stage() {
+            HungerStage::Starving => 90,
+            HungerStage::VeryHungry => 70,
+            HungerStage::Hungry => 40,
+            HungerStage::Normal | HungerStage::WellFed => 0,
+        };
+        consider(hunger_score, PrayerProblem::Hunger);
+        if self.poisoned_turns > 0 {
+            consider(45 + self.poisoned_turns.min(30) as i32, PrayerProblem::Poison);
+        }
+        if self.diseased {
+            consider(60, PrayerProblem::Disease);
+        }
+        let max_hp = self.max_hp().max(1);
+        let missing = (max_hp - self.hit_points.clamp(0, max_hp)).max(0);
+        if missing > 0 {
+            consider(missing * 100 / max_hp, PrayerProblem::LowHealth);
+        }
+        best.map(|(_, problem)| problem)
+    }
+
+    fn apply_prayer_problem_help(&mut self, problem: PrayerProblem) -> bool {
+        let god = self.god.label();
+        match problem {
+            PrayerProblem::Hunger => {
+                if self.satiety >= MAX_SATIETY {
+                    return false;
+                }
+                self.satiety = MAX_SATIETY;
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} grants you a sustaining boon.",
+                    god
+                ));
+            }
+            PrayerProblem::Poison => {
+                if self.poisoned_turns == 0 {
+                    return false;
+                }
+                self.poisoned_turns = 0;
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} purges the poison from your veins.",
+                    god
+                ));
+            }
+            PrayerProblem::Disease => {
+                if !self.diseased {
+                    return false;
+                }
+                self.diseased = false;
+                self.hit_points = self.hit_points.min(self.max_hp());
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} cleanses your disease.",
+                    god
+                ));
+            }
+            PrayerProblem::LowHealth => {
+                let max_hp = self.max_hp();
+                if self.hit_points >= max_hp {
+                    return false;
+                }
+                self.hit_points = max_hp;
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} mends your wounds completely.",
+                    god
+                ));
+            }
+        }
+        true
+    }
+
     fn roll_pray_cooldown(&mut self) -> u16 {
         let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
         let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
@@ -9750,6 +9836,22 @@ impl DungeonState {
                 self.record_debug(alloc::string::String::from(
                     "Prayer to Duskfather granted Shield and Bless for 6 turns.",
                 ));
+            }
+        }
+        if let Some(problem) = self.biggest_prayer_problem() {
+            if self.rng.next_u32() % 100 < PRAY_PROBLEM_HELP_CHANCE {
+                if self.apply_prayer_problem_help(problem) {
+                    self.record_debug(alloc::format!(
+                        "{} also chose to help with your {}.",
+                        self.god.label(),
+                        match problem {
+                            PrayerProblem::Hunger => "hunger",
+                            PrayerProblem::Poison => "poison",
+                            PrayerProblem::Disease => "disease",
+                            PrayerProblem::LowHealth => "low health",
+                        }
+                    ));
+                }
             }
         }
         self.pray_cooldown = self.roll_pray_cooldown();
@@ -14823,8 +14925,17 @@ mod tests {
         }
         assert!(saw_dawnmother && saw_duskfather);
 
+        let mut fail_seed = 0u64;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 100 >= PRAY_PROBLEM_HELP_CHANCE {
+                fail_seed = seed;
+                break;
+            }
+        }
         let mut state = DungeonState::new_with_seed(1);
         state.god = God::Dawnmother;
+        state.rng = GameRng::new(fail_seed);
         state.hit_points = 1;
         state.poisoned_turns = 4;
         state.diseased = true;
@@ -14907,6 +15018,101 @@ mod tests {
         assert!((300..=700).contains(&dusk.pray_cooldown));
         let msg = core::str::from_utf8(dusk.messages.last().unwrap()).unwrap();
         assert!(msg.contains("Duskfather"), "{msg}");
+    }
+
+    #[test]
+    fn prayer_may_help_with_the_biggest_problem() {
+        let mut success_seed = None;
+        let mut fail_seed = None;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            let roll = rng.next_u32() % 100;
+            if roll < PRAY_PROBLEM_HELP_CHANCE {
+                if success_seed.is_none() {
+                    success_seed = Some(seed);
+                }
+            } else if fail_seed.is_none() {
+                fail_seed = Some(seed);
+            }
+            if success_seed.is_some() && fail_seed.is_some() {
+                break;
+            }
+        }
+        let success_seed = success_seed.unwrap();
+        let fail_seed = fail_seed.unwrap();
+
+        // A failed chance roll leaves the problem in place.
+        let mut failed = DungeonState::new_with_seed(10);
+        failed.god = God::Duskfather;
+        failed.monsters.clear();
+        failed.hit_points = failed.max_hp();
+        failed.poisoned_turns = 0;
+        failed.diseased = false;
+        failed.satiety = 50;
+        failed.rng = GameRng::new(fail_seed);
+        assert_eq!(failed.biggest_prayer_problem(), Some(PrayerProblem::Hunger));
+        assert!(failed.pray());
+        assert_eq!(failed.satiety, 50);
+
+        // Hunger: a successful roll grants a sustaining boon.
+        let mut hungry = failed;
+        hungry.pray_cooldown = 0;
+        hungry.rng = GameRng::new(success_seed);
+        assert!(hungry.pray());
+        assert_eq!(hungry.satiety, MAX_SATIETY);
+        let msg = core::str::from_utf8(hungry.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("sustaining boon"), "{msg}");
+
+        // Low health: heals fully after the normal prayer effect.
+        let mut hurt = DungeonState::new_with_seed(11);
+        hurt.god = God::Duskfather;
+        hurt.monsters.clear();
+        hurt.hit_points = 1;
+        hurt.poisoned_turns = 0;
+        hurt.diseased = false;
+        hurt.satiety = MAX_SATIETY;
+        hurt.rng = GameRng::new(success_seed);
+        assert_eq!(hurt.biggest_prayer_problem(), Some(PrayerProblem::LowHealth));
+        assert!(hurt.pray());
+        assert_eq!(hurt.hit_points, hurt.max_hp());
+        let msg = core::str::from_utf8(hurt.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("wounds"), "{msg}");
+
+        // Poison: purged.
+        let mut poisoned = DungeonState::new_with_seed(12);
+        poisoned.god = God::Duskfather;
+        poisoned.monsters.clear();
+        poisoned.hit_points = poisoned.max_hp();
+        poisoned.poisoned_turns = 5;
+        poisoned.diseased = false;
+        poisoned.satiety = MAX_SATIETY;
+        poisoned.rng = GameRng::new(success_seed);
+        assert_eq!(
+            poisoned.biggest_prayer_problem(),
+            Some(PrayerProblem::Poison)
+        );
+        assert!(poisoned.pray());
+        assert_eq!(poisoned.poisoned_turns, 0);
+        let msg = core::str::from_utf8(poisoned.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("poison"), "{msg}");
+
+        // Disease: cleansed.
+        let mut diseased = DungeonState::new_with_seed(13);
+        diseased.god = God::Duskfather;
+        diseased.monsters.clear();
+        diseased.hit_points = diseased.max_hp();
+        diseased.poisoned_turns = 0;
+        diseased.diseased = true;
+        diseased.satiety = MAX_SATIETY;
+        diseased.rng = GameRng::new(success_seed);
+        assert_eq!(
+            diseased.biggest_prayer_problem(),
+            Some(PrayerProblem::Disease)
+        );
+        assert!(diseased.pray());
+        assert!(!diseased.diseased);
+        let msg = core::str::from_utf8(diseased.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("disease"), "{msg}");
     }
 
     #[test]
