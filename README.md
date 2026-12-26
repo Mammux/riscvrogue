@@ -241,7 +241,8 @@ enabled.
 Each level contains one or two hidden items and a chest (`(`) hidden among the
 rooms. Hidden items are invisible and cannot be picked up until discovered
 with `s`, which reveals hidden items and hidden doors within two tiles. The
-chest contains one to three random items; stand on or next to it and press
+ring of seeking grants a 10% chance each turn to perform that search for free.
+The chest contains one to three random items; stand on or next to it and press
 `#loot` to open it, dropping its contents onto the now-empty floor tile.
 
 ## Lighting and vision
@@ -724,12 +725,13 @@ earring has exactly one fixed effect:
 | Ring of Presence | +2 CHA, −1 INT |
 | Ring of the Sage | +1 INT, +1 WIS, −1 STR |
 | Ring of Vigor | +1 STR, +1 CON, −1 DEX |
+| Ring of Seeking | 10% chance each turn to search nearby for free |
 | Earring/Ring of Light | +3 light radius |
 | Ring of Haste | +0.2 speed |
 
 Newer jewelry unlocks gradually from depth 3 through depth 6: earrings of
-fortitude, insight, wisdom, strength, and warding; rings of focus and warding;
-and the trade-off rings of the Sage and Vigor.
+fortitude, insight, wisdom, strength, and warding; rings of focus, warding, and
+seeking; and the trade-off rings of the Sage and Vigor.
 
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level

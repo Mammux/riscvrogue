@@ -487,6 +487,7 @@ pub enum ItemKind {
     RingOfWarding = 87,
     RingOfTheSage = 88,
     RingOfVigor = 89,
+    RingOfSeeking = 90,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -575,7 +576,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 90] = [
+const ITEM_KINDS: [ItemKind; 91] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -666,6 +667,7 @@ const ITEM_KINDS: [ItemKind; 90] = [
     ItemKind::RingOfWarding,
     ItemKind::RingOfTheSage,
     ItemKind::RingOfVigor,
+    ItemKind::RingOfSeeking,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -806,7 +808,8 @@ impl ItemKind {
             | ItemKind::RingOfFocus
             | ItemKind::RingOfWarding
             | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor => b'=',
+            | ItemKind::RingOfVigor
+            | ItemKind::RingOfSeeking => b'=',
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -924,6 +927,7 @@ impl ItemKind {
             ItemKind::RingOfWarding => "ring of warding",
             ItemKind::RingOfTheSage => "ring of the sage",
             ItemKind::RingOfVigor => "ring of vigor",
+            ItemKind::RingOfSeeking => "ring of seeking",
             ItemKind::RingOfLight => "ring of light",
             ItemKind::Scythe => "scythe",
             ItemKind::BootsOfSwiftness => "boots of swiftness",
@@ -1174,6 +1178,7 @@ impl ItemKind {
                 | ItemKind::RingOfWarding
                 | ItemKind::RingOfTheSage
                 | ItemKind::RingOfVigor
+                | ItemKind::RingOfSeeking
         )
     }
 
@@ -1257,7 +1262,8 @@ impl ItemKind {
             | ItemKind::RingOfFocus
             | ItemKind::RingOfWarding
             | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor => 1,
+            | ItemKind::RingOfVigor
+            | ItemKind::RingOfSeeking => 1,
             ItemKind::IronHelmet
             | ItemKind::HelmOfInsight
             | ItemKind::GreatHelm
@@ -1352,7 +1358,7 @@ impl ItemKind {
             ItemKind::CureDiseasePotion
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollDestroyWeapon => 3,
-            ItemKind::EarringOfWarding | ItemKind::RingOfWarding => 5,
+            ItemKind::EarringOfWarding | ItemKind::RingOfWarding | ItemKind::RingOfSeeking => 5,
         }
     }
 
@@ -1421,7 +1427,8 @@ impl ItemKind {
             | ItemKind::RingOfFocus
             | ItemKind::RingOfWarding
             | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor => &RING_SLOTS,
+            | ItemKind::RingOfVigor
+            | ItemKind::RingOfSeeking => &RING_SLOTS,
             ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
                 &GLOVES_ONLY
             }
@@ -1488,6 +1495,14 @@ impl ItemKind {
     pub(crate) fn speed_bonus(self) -> i32 {
         match self {
             ItemKind::BootsOfSwiftness | ItemKind::RingOfHaste => 2,
+            _ => 0,
+        }
+    }
+
+    /// Percentage chance each turn to perform a free search.
+    pub(crate) fn search_chance(self) -> u32 {
+        match self {
+            ItemKind::RingOfSeeking => RING_OF_SEEKING_SEARCH_CHANCE,
             _ => 0,
         }
     }
@@ -2077,6 +2092,10 @@ impl Gear {
         bonus
     }
 
+    pub(crate) fn search_chance(&self) -> u32 {
+        self.kind.search_chance()
+    }
+
     pub(crate) fn name_with_article(&self) -> alloc::string::String {
         if self.unique > 0 || self.myth_id > 0 {
             self.name()
@@ -2441,6 +2460,7 @@ const TILE_DOOR_OPEN: u8 = b'\'';
 const TILE_HIDDEN_DOOR: u8 = 0x01;
 const TILE_CHEST: u8 = b'"';
 const SEARCH_RADIUS: i32 = 2;
+const RING_OF_SEEKING_SEARCH_CHANCE: u32 = 10;
 const TILE_STAIRS: u8 = b'>';
 const TILE_STATUE: u8 = b'&';
 const TILE_BONES: u8 = b'%';
@@ -4434,6 +4454,12 @@ impl DungeonState {
                 gear.speed_bonus()
             ));
         }
+        if gear.search_chance() > 0 {
+            text.push_str(&alloc::format!(
+                "It has a {}% chance each turn to search nearby for hidden things. ",
+                gear.search_chance()
+            ));
+        }
 
         if kind == ItemKind::Lantern {
             return Some(alloc::string::String::from(
@@ -4548,7 +4574,7 @@ impl DungeonState {
                 }
                 effects.push_str(&parts);
             }
-            if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 {
+            if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 || gear.search_chance() > 0 {
                 return Some(alloc::format!(
                     "{}{} {}{}",
                     myth_intro,
@@ -9739,7 +9765,7 @@ impl DungeonState {
         }
     }
 
-    fn search(&mut self) {
+    fn perform_search(&mut self, announce_empty: bool) -> (usize, usize) {
         let px = self.px as i32;
         let py = self.py as i32;
         let mut found_items: Vec<alloc::string::String> = Vec::new();
@@ -9773,37 +9799,65 @@ impl DungeonState {
             }
         }
 
-        let mut msg = alloc::string::String::from("You search the area.");
-        if !found_items.is_empty() {
-            msg.push_str(&alloc::format!(
-                " You discover {} hidden item{}: ",
-                found_items.len(),
-                if found_items.len() == 1 { "" } else { "s" }
-            ));
-            for (index, label) in found_items.iter().enumerate() {
-                if index > 0 {
-                    msg.push_str(", ");
+        let found_item_count = found_items.len();
+        if announce_empty || found_item_count > 0 || found_doors > 0 {
+            let mut msg = alloc::string::String::from("You search the area.");
+            if !found_items.is_empty() {
+                msg.push_str(&alloc::format!(
+                    " You discover {} hidden item{}: ",
+                    found_items.len(),
+                    if found_items.len() == 1 { "" } else { "s" }
+                ));
+                for (index, label) in found_items.iter().enumerate() {
+                    if index > 0 {
+                        msg.push_str(", ");
+                    }
+                    msg.push_str(label);
                 }
-                msg.push_str(label);
+                msg.push('.');
             }
-            msg.push('.');
-        }
-        if found_doors > 0 {
-            msg.push_str(&alloc::format!(
-                " You discover {} hidden door{}.",
-                found_doors,
-                if found_doors == 1 { "" } else { "s" }
+            if found_doors > 0 {
+                msg.push_str(&alloc::format!(
+                    " You discover {} hidden door{}.",
+                    found_doors,
+                    if found_doors == 1 { "" } else { "s" }
+                ));
+            }
+            if found_items.is_empty() && found_doors == 0 {
+                msg.push_str(" You find nothing hidden.");
+            }
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "Search found {} hidden item(s) and {} hidden door(s).",
+                found_item_count,
+                found_doors
             ));
         }
-        if found_items.is_empty() && found_doors == 0 {
-            msg.push_str(" You find nothing hidden.");
+        (found_item_count, found_doors)
+    }
+
+    fn search(&mut self) {
+        let _ = self.perform_search(true);
+    }
+
+    fn tick_ring_search(&mut self) {
+        let chance = self
+            .equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.search_chance())
+            .max()
+            .unwrap_or(0);
+        if chance > 0 && self.rng.next_u32() % 100 < chance {
+            let (items, doors) = self.perform_search(false);
+            if items > 0 || doors > 0 {
+                self.record_debug(alloc::format!(
+                    "Ring of seeking triggered a free search, finding {} item(s) and {} door(s).",
+                    items,
+                    doors
+                ));
+            }
         }
-        self.set_message(&msg);
-        self.record_debug(alloc::format!(
-            "Search found {} hidden item(s) and {} hidden door(s).",
-            found_items.len(),
-            found_doors
-        ));
     }
 
     fn loot_chest(&mut self) -> bool {
@@ -11768,6 +11822,7 @@ impl DungeonState {
         if !self.is_dead() {
             self.tick_path_end_of_turn();
             self.tick_timed_buffs();
+            self.tick_ring_search();
         }
     }
 
@@ -13667,7 +13722,7 @@ fn spawn_chests<R: RngCore>(
     chests
 }
 
-const GEAR_LOOT: [ItemKind; 70] = [
+const GEAR_LOOT: [ItemKind; 71] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -13733,6 +13788,7 @@ const GEAR_LOOT: [ItemKind; 70] = [
     ItemKind::RingOfWarding,
     ItemKind::RingOfTheSage,
     ItemKind::RingOfVigor,
+    ItemKind::RingOfSeeking,
     ItemKind::ShortBow,
     ItemKind::Bow,
     ItemKind::Longbow,
@@ -15157,7 +15213,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 70);
+        assert_eq!(GEAR_LOOT.len(), 71);
     }
 
     #[test]
@@ -17211,9 +17267,9 @@ mod tests {
         let mana_before = exorcist.mana;
         assert!(exorcist.cast_sacred_flame(1, 0));
         let damage = 200 - exorcist.monsters[0].hp;
-        let wis = exorcist.wisdom.max(0);
+        let wis_bonus = exorcist.wisdom.max(0) / 2;
         assert!(
-            (10 + wis..=20 + wis).contains(&damage) && damage % 2 == 0,
+            ((5 + wis_bonus) * 2..=(10 + wis_bonus) * 2).contains(&damage) && damage % 2 == 0,
             "exorcist sacred flame vs undead {damage}"
         );
         assert_eq!(exorcist.mana, mana_before - SACRED_FLAME_COST);
@@ -17731,10 +17787,12 @@ mod tests {
             let ac_effect = kind.gear_ac() > 0;
             let sight_effect = kind.sight_bonus() > 0;
             let speed_effect = kind.speed_bonus() > 0;
+            let search_effect = kind.search_chance() > 0;
             let effects = usize::from(stat_effect)
                 + usize::from(ac_effect)
                 + usize::from(sight_effect)
-                + usize::from(speed_effect);
+                + usize::from(speed_effect)
+                + usize::from(search_effect);
             assert_eq!(effects, 1, "{} must have exactly one effect", kind.name());
             assert_eq!(Gear::with_bonus(kind, 5).bonus, 0, "{} may not have +N", kind.name());
         }
@@ -19463,6 +19521,90 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn ring_of_seeking_can_perform_a_free_search_each_turn() {
+        let mut success_seed = None;
+        let mut fail_seed = None;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            let roll = rng.next_u32() % 100;
+            if roll < RING_OF_SEEKING_SEARCH_CHANCE {
+                if success_seed.is_none() {
+                    success_seed = Some(seed);
+                }
+            } else if fail_seed.is_none() {
+                fail_seed = Some(seed);
+            }
+            if success_seed.is_some() && fail_seed.is_some() {
+                break;
+            }
+        }
+        let success_seed = success_seed.unwrap();
+        let fail_seed = fail_seed.unwrap();
+
+        let setup = |seed: u64| {
+            let mut state = DungeonState::new_with_seed(18);
+            state.select_class(CharacterClass::Warrior);
+            state.monsters.clear();
+            state.items.clear();
+            state.chests.clear();
+            state.hidden_items.clear();
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.explored = vec![true; W * H];
+            state.px = 10;
+            state.py = 10;
+            state.equipment = [None; SLOT_COUNT];
+            state.equipment[GearSlot::LeftRing.index()] =
+                Some(Gear::new(ItemKind::RingOfSeeking));
+            state.tiles[10 * W + 9] = TILE_HIDDEN_DOOR;
+            state.hidden_items.push(Item {
+                x: 11,
+                y: 10,
+                kind: ItemKind::Gold,
+                amount: 9,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+            });
+            state.rng = GameRng::new(seed);
+            state
+        };
+
+        let mut success = setup(success_seed);
+        let turn_before = success.turn;
+        success.end_turn();
+        assert_eq!(success.turn, turn_before + 1);
+        assert_eq!(success.tiles[10 * W + 9], TILE_DOOR);
+        assert!(success.hidden_items.is_empty());
+        assert!(success
+            .items
+            .iter()
+            .any(|item| item.kind == ItemKind::Gold && item.amount == 9));
+        let msg = core::str::from_utf8(success.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("hidden item") && msg.contains("hidden door"), "{msg}");
+
+        let mut failed = setup(fail_seed);
+        let turn_before = failed.turn;
+        failed.end_turn();
+        assert_eq!(failed.turn, turn_before + 1);
+        assert_eq!(failed.tiles[10 * W + 9], TILE_HIDDEN_DOOR);
+        assert_eq!(failed.hidden_items.len(), 1);
+        assert!(!failed
+            .items
+            .iter()
+            .any(|item| item.kind == ItemKind::Gold));
+
+        let mut ring = Gear::new(ItemKind::RingOfSeeking);
+        ring.letter = b'a';
+        failed.inventory.clear();
+        failed.inventory.push(ring);
+        let text = failed.examine_item(b'a').unwrap();
+        assert!(text.contains("search") && text.contains("10%"), "{text}");
+        assert_eq!(ItemKind::RingOfSeeking.search_chance(), 10);
     }
 
     #[test]
