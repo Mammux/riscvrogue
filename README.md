@@ -586,7 +586,8 @@ legendary creature and still counts as encountered for `#monster`):
   Infernal Forge (Bael the Infernal), Frost Cavern (Korrath the Frostbound),
   Manticore Aerie (Nyx the Nightmare), Sphinx Sanctum (Aurelius the Sunward),
   and Deathless Tomb (Malakar the Deathless). Each room has matching terrain
-  decoration and contains its powerful named boss.
+  decoration and contains its powerful named boss, or a pair of elite guards
+  of that kind if the boss has already been defeated.
 - **Lich crypt** (depth 6+) — a bone-strewn chamber (`%`) with a grid of
   gravestones (`|`) that block movement and line of sight, guarded by a lich.
 
@@ -626,11 +627,15 @@ include:
 - **Snakes** add 2 poison damage to a successful bite and poison the player
   for 6 turns (1 damage per turn).
 - **Skeletons** absorb 2 points from each physical hit.
-- A broad roster of mythic creatures also appears from depth 4 onward:
-  sphinx, griffin, kitsune, jiangshi, rakshasa, oni, dullahan, banshee,
-  wendigo, draugr, ifrit, manticore, feathered serpent, taniwha, bunyip, and
-  rusalka. Each has its own damage type, resistances or weaknesses, and a
-  one-sentence description visible via `#monster`.
+- Ordinary monster spawns are depth-banded: depths 5-6 favor ogres, trolls,
+  wraiths, zealots, and minotaurs; depths 7-8 begin adding dragon whelps and
+  liches; depths 9+ mostly phase out basic goblinoids in favor of elite
+  monsters. A broad roster of mythic creatures is also gated by depth: sphinx,
+  griffin, kitsune, banshee, bunyip, and rusalka from depth 4; jiangshi,
+  rakshasa, oni, dullahan, wendigo, draugr, and manticore from depth 6; and
+  feathered serpent, taniwha, and ifrit from depth 8. Each has its own damage
+  type, resistances or weaknesses, and a one-sentence description visible via
+  `#monster`.
 - **714 additional legendary creatures** are generated from the linked names
   on Wikipedia's [List of legendary creatures by
   type](https://en.wikipedia.org/wiki/List_of_legendary_creatures_by_type) and
@@ -643,7 +648,8 @@ include:
 ### Named monsters
 
 Each playthrough can contain at most one of each named enemy (tracked in the
-save). They use bright gold glyphs and their own names in combat messages:
+save), and at most one named enemy spawns on any single level. They use bright
+gold glyphs and their own names in combat messages:
 
 - **Mirefang** — a dire bat with extra health and attack.
 - **Gorgor the Cleaver** — a bugbear warband leader.

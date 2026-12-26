@@ -12418,28 +12418,45 @@ fn generate_spider_hollow<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room
     }
     rooms
 }
-const MYTHIC_MONSTERS: [MonsterKind; 16] = [
-    MonsterKind::Sphinx,
-    MonsterKind::Griffin,
-    MonsterKind::Kitsune,
-    MonsterKind::Jiangshi,
-    MonsterKind::Rakshasa,
-    MonsterKind::Oni,
-    MonsterKind::Dullahan,
-    MonsterKind::Banshee,
-    MonsterKind::Wendigo,
-    MonsterKind::Draugr,
-    MonsterKind::Ifrit,
-    MonsterKind::Manticore,
-    MonsterKind::FeatheredSerpent,
-    MonsterKind::Taniwha,
-    MonsterKind::Bunyip,
-    MonsterKind::Rusalka,
+const MYTHIC_MONSTERS: [(MonsterKind, u32); 16] = [
+    (MonsterKind::Sphinx, 4),
+    (MonsterKind::Griffin, 4),
+    (MonsterKind::Kitsune, 4),
+    (MonsterKind::Banshee, 4),
+    (MonsterKind::Bunyip, 4),
+    (MonsterKind::Rusalka, 4),
+    (MonsterKind::Jiangshi, 6),
+    (MonsterKind::Rakshasa, 6),
+    (MonsterKind::Oni, 6),
+    (MonsterKind::Dullahan, 6),
+    (MonsterKind::Wendigo, 6),
+    (MonsterKind::Draugr, 6),
+    (MonsterKind::Manticore, 6),
+    (MonsterKind::FeatheredSerpent, 8),
+    (MonsterKind::Taniwha, 8),
+    (MonsterKind::Ifrit, 8),
 ];
+
+fn choose_mythic_monster<R: RngCore>(depth: u32, rng: &mut R) -> Option<MonsterKind> {
+    let mut candidates = [MonsterKind::Rat; MYTHIC_MONSTERS.len()];
+    let mut count = 0usize;
+    for &(kind, min_depth) in MYTHIC_MONSTERS.iter() {
+        if depth >= min_depth {
+            candidates[count] = kind;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some(candidates[(rng.next_u32() as usize) % count])
+}
 
 fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
     if depth >= 4 && rng.next_u32() % 100 < (depth * 4).min(35) {
-        return MYTHIC_MONSTERS[(rng.next_u32() as usize) % MYTHIC_MONSTERS.len()];
+        if let Some(kind) = choose_mythic_monster(depth, rng) {
+            return kind;
+        }
     }
     let roll = rng.next_u32() % 100;
     match depth {
@@ -12486,22 +12503,58 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
             else if roll < 95 { MonsterKind::Minotaur }
             else { MonsterKind::Troll }
         }
-        _ => {
-            if roll < 7 { MonsterKind::Goblin }
-            else if roll < 13 { MonsterKind::GoblinArcher }
-            else if roll < 21 { MonsterKind::Hobgoblin }
-            else if roll < 30 { MonsterKind::Orc }
-            else if roll < 38 { MonsterKind::OrcArcher }
-            else if roll < 46 { MonsterKind::Bugbear }
-            else if roll < 54 { MonsterKind::Ogre }
-            else if roll < 62 { MonsterKind::Skeleton }
-            else if roll < 69 { MonsterKind::Troll }
-            else if roll < 76 { MonsterKind::Wraith }
-            else if roll < 81 { MonsterKind::FrostTroll }
-            else if roll < 85 { MonsterKind::FireImp }
+        5..=6 => {
+            if roll < 5 { MonsterKind::Goblin }
+            else if roll < 10 { MonsterKind::GoblinArcher }
+            else if roll < 16 { MonsterKind::Hobgoblin }
+            else if roll < 24 { MonsterKind::Orc }
+            else if roll < 31 { MonsterKind::OrcArcher }
+            else if roll < 38 { MonsterKind::Bugbear }
+            else if roll < 48 { MonsterKind::Ogre }
+            else if roll < 57 { MonsterKind::Skeleton }
+            else if roll < 65 { MonsterKind::Troll }
+            else if roll < 72 { MonsterKind::Wraith }
+            else if roll < 78 { MonsterKind::FrostTroll }
+            else if roll < 83 { MonsterKind::FireImp }
             else if roll < 89 { MonsterKind::Zealot }
-            else if roll < 93 { MonsterKind::Minotaur }
-            else if roll < 96 { MonsterKind::DragonWhelp }
+            else if roll < 95 { MonsterKind::Minotaur }
+            else { MonsterKind::GiantSpider }
+        }
+        7..=8 => {
+            if roll < 3 { MonsterKind::Goblin }
+            else if roll < 6 { MonsterKind::GoblinArcher }
+            else if roll < 10 { MonsterKind::Hobgoblin }
+            else if roll < 15 { MonsterKind::Orc }
+            else if roll < 19 { MonsterKind::OrcArcher }
+            else if roll < 24 { MonsterKind::Bugbear }
+            else if roll < 32 { MonsterKind::Ogre }
+            else if roll < 40 { MonsterKind::Skeleton }
+            else if roll < 48 { MonsterKind::Troll }
+            else if roll < 57 { MonsterKind::Wraith }
+            else if roll < 65 { MonsterKind::FrostTroll }
+            else if roll < 70 { MonsterKind::FireImp }
+            else if roll < 78 { MonsterKind::Zealot }
+            else if roll < 84 { MonsterKind::Minotaur }
+            else if roll < 90 { MonsterKind::DragonWhelp }
+            else if roll < 95 { MonsterKind::Lich }
+            else { MonsterKind::GiantSpider }
+        }
+        _ => {
+            if roll < 1 { MonsterKind::Goblin }
+            else if roll < 2 { MonsterKind::GoblinArcher }
+            else if roll < 4 { MonsterKind::Hobgoblin }
+            else if roll < 7 { MonsterKind::Orc }
+            else if roll < 9 { MonsterKind::OrcArcher }
+            else if roll < 12 { MonsterKind::Bugbear }
+            else if roll < 20 { MonsterKind::Ogre }
+            else if roll < 30 { MonsterKind::Skeleton }
+            else if roll < 39 { MonsterKind::Troll }
+            else if roll < 50 { MonsterKind::Wraith }
+            else if roll < 60 { MonsterKind::FrostTroll }
+            else if roll < 67 { MonsterKind::FireImp }
+            else if roll < 77 { MonsterKind::Zealot }
+            else if roll < 84 { MonsterKind::Minotaur }
+            else if roll < 91 { MonsterKind::DragonWhelp }
             else if roll < 98 { MonsterKind::Lich }
             else { MonsterKind::GiantSpider }
         }
@@ -12576,10 +12629,10 @@ fn spawn_named_monster_in_room<R: RngCore>(
     avoid: Option<(i32, i32)>,
     named_mask: &mut u16,
     id: u8,
-) {
+) -> bool {
     let bit = 1u16 << (id - 1);
     if *named_mask & bit != 0 {
-        return;
+        return false;
     }
     if let Some(def) = named_def(id) {
         let mut monster = Monster::new(def.kind, 0, 0, depth);
@@ -12589,8 +12642,10 @@ fn spawn_named_monster_in_room<R: RngCore>(
         monster.name_id = def.id;
         if place_monster_in_room(tiles, room, rng, monsters, avoid, monster) {
             *named_mask |= bit;
+            return true;
         }
     }
+    false
 }
 
 fn spawn_themed_room<R: RngCore>(
@@ -12601,7 +12656,7 @@ fn spawn_themed_room<R: RngCore>(
     monsters: &mut Vec<Monster>,
     avoid: Option<(i32, i32)>,
     named_mask: &mut u16,
-) {
+) -> bool {
     match room.theme {
         RoomTheme::MedusaGallery => {
             if let Some(monster) = legendary_id_by_name("Medusa")
@@ -12609,6 +12664,7 @@ fn spawn_themed_room<R: RngCore>(
             {
                 place_monster_in_room(tiles, room, rng, monsters, avoid, monster);
             }
+            false
         }
         RoomTheme::MinotaurMaze => {
             place_monster_in_room(
@@ -12619,6 +12675,7 @@ fn spawn_themed_room<R: RngCore>(
                 avoid,
                 Monster::new(MonsterKind::Minotaur, 0, 0, depth),
             );
+            false
         }
         RoomTheme::LichCrypt => {
             place_monster_in_room(
@@ -12629,6 +12686,7 @@ fn spawn_themed_room<R: RngCore>(
                 avoid,
                 Monster::new(MonsterKind::Lich, 0, 0, depth),
             );
+            false
         }
         RoomTheme::SpiderNest => {
             let count = if depth >= 6 { 3 } else { 2 };
@@ -12642,6 +12700,7 @@ fn spawn_themed_room<R: RngCore>(
                     Monster::new(MonsterKind::GiantSpider, 0, 0, depth),
                 );
             }
+            false
         }
         RoomTheme::GoblinBurrow => {
             let choices: &[MonsterKind] = if depth >= 4 {
@@ -12672,6 +12731,7 @@ fn spawn_themed_room<R: RngCore>(
                     Monster::new(kind, 0, 0, depth),
                 );
             }
+            false
         }
         RoomTheme::DragonRoost
         | RoomTheme::WraithCrypt
@@ -12683,13 +12743,34 @@ fn spawn_themed_room<R: RngCore>(
         | RoomTheme::ManticoreAerie
         | RoomTheme::SphinxSanctum
         | RoomTheme::DeathlessTomb => {
-            if let Some(id) = room_theme_named_monster_id(room.theme) {
+            let spawned_boss = if let Some(id) = room_theme_named_monster_id(room.theme) {
                 spawn_named_monster_in_room(
                     tiles, room, depth, rng, monsters, avoid, named_mask, id
-                );
+                )
+            } else {
+                false
+            };
+            if !spawned_boss {
+                // The boss has already been defeated this run; keep the theme
+                // threatening with a pair of elite guards instead of an empty room.
+                if let Some(def) =
+                    room_theme_named_monster_id(room.theme).and_then(named_def)
+                {
+                    for _ in 0..2 {
+                        place_monster_in_room(
+                            tiles,
+                            room,
+                            rng,
+                            monsters,
+                            avoid,
+                            Monster::new(def.kind, 0, 0, depth),
+                        );
+                    }
+                }
             }
+            spawned_boss
         }
-        RoomTheme::Ordinary => {}
+        RoomTheme::Ordinary => false,
     }
 }
 
@@ -12790,12 +12871,13 @@ fn spawn_monsters<R: RngCore>(
         return monsters;
     }
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
+    let mut named_spawned = false;
     for (room_index, room) in rooms.iter().enumerate() {
         if room_index == 0 {
             continue;
         }
         if room.theme != RoomTheme::Ordinary {
-            spawn_themed_room(
+            if spawn_themed_room(
                 tiles,
                 room,
                 depth,
@@ -12803,7 +12885,9 @@ fn spawn_monsters<R: RngCore>(
                 &mut monsters,
                 Some(spawn),
                 named_mask,
-            );
+            ) {
+                named_spawned = true;
+            }
             continue;
         }
         let room_monster_chance = (55 + depth * 3).min(85);
@@ -12834,7 +12918,7 @@ fn spawn_monsters<R: RngCore>(
             );
         }
     }
-    if rooms.len() > 1 && depth >= 2 {
+    if rooms.len() > 1 && depth >= 2 && !named_spawned {
         let named_chance = (25 + depth * 4).min(60);
         if rng.next_u32() % 100 < named_chance {
             let mut candidates = [0u8; NAMED_MONSTERS.len()];
@@ -18001,6 +18085,111 @@ mod tests {
         }
         assert!(found >= 2);
         assert_eq!(mask, (1u16 << NAMED_MONSTERS.len()) - 1);
+    }
+
+    #[test]
+    fn monster_tables_and_mythic_roster_are_depth_banded() {
+        let mut rng = GameRng::new(0x1234_5678);
+        for _ in 0..5000 {
+            let kind = choose_monster_kind(5, &mut rng);
+            assert!(
+                !matches!(kind, MonsterKind::DragonWhelp | MonsterKind::Lich),
+                "depth 5 should not spawn {kind:?}"
+            );
+        }
+        for _ in 0..5000 {
+            let kind = choose_monster_kind(4, &mut rng);
+            assert!(
+                !matches!(
+                    kind,
+                    MonsterKind::Jiangshi
+                        | MonsterKind::Rakshasa
+                        | MonsterKind::Oni
+                        | MonsterKind::Dullahan
+                        | MonsterKind::Wendigo
+                        | MonsterKind::Draugr
+                        | MonsterKind::Manticore
+                        | MonsterKind::FeatheredSerpent
+                        | MonsterKind::Taniwha
+                        | MonsterKind::Ifrit
+                ),
+                "depth 4 spawned gated mythic {kind:?}"
+            );
+        }
+        let mut saw_dragon = false;
+        let mut saw_lich = false;
+        for _ in 0..5000 {
+            match choose_monster_kind(7, &mut rng) {
+                MonsterKind::DragonWhelp => saw_dragon = true,
+                MonsterKind::Lich => saw_lich = true,
+                _ => {}
+            }
+        }
+        assert!(saw_dragon && saw_lich, "depth 7 should include dragon whelps and liches");
+
+        let mut saw_late_mythic = false;
+        for _ in 0..5000 {
+            if matches!(
+                choose_monster_kind(8, &mut rng),
+                MonsterKind::FeatheredSerpent | MonsterKind::Taniwha | MonsterKind::Ifrit
+            ) {
+                saw_late_mythic = true;
+                break;
+            }
+        }
+        assert!(saw_late_mythic, "depth 8 should unlock late mythic creatures");
+    }
+
+    #[test]
+    fn named_monsters_are_capped_per_level_and_dead_boss_rooms_get_guards() {
+        let mut saw_named = false;
+        for seed in 0..200u64 {
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 10);
+            let mut rng = GameRng::new(seed ^ 0x77aa);
+            let mut mask = 0u16;
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 10, &mut rng, &mut mask);
+            let named_count = monsters.iter().filter(|m| m.name_id > 0).count();
+            assert!(named_count <= 1, "level {seed} spawned {named_count} named monsters");
+            saw_named |= named_count == 1;
+        }
+        assert!(saw_named, "expected at least one named spawn");
+
+        let mut checked = false;
+        for seed in 0..200u64 {
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 10);
+            let Some(room) = rooms
+                .iter()
+                .find(|room| room_theme_named_monster_id(room.theme).is_some())
+            else {
+                continue;
+            };
+            let id = room_theme_named_monster_id(room.theme).unwrap();
+            let def = named_def(id).unwrap();
+            let mut mask = u16::MAX;
+            let mut rng = GameRng::new(seed ^ 0xbeef);
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 10, &mut rng, &mut mask);
+            assert!(!monsters.iter().any(|m| m.name_id > 0));
+            let guards = monsters
+                .iter()
+                .filter(|m| {
+                    m.kind == def.kind
+                        && (m.x as i32) > room.x1
+                        && (m.x as i32) < room.x2
+                        && (m.y as i32) > room.y1
+                        && (m.y as i32) < room.y2
+                })
+                .count();
+            assert!(
+                guards >= 1,
+                "dead boss room for {} should contain guards",
+                def.name
+            );
+            checked = true;
+            break;
+        }
+        assert!(checked, "expected a high-level themed boss room");
     }
 
     #[test]
