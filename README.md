@@ -491,7 +491,14 @@ prepared meals when killed, while edible creatures such as rats, bats, snakes,
 wolves, giant spiders, griffins, manticores, taniwha, and bunyips have a 25%
 chance to leave raw meat. Food stacks by type with sticky inventory letters and weighs 1 per item.
 
-The player starts **well-fed** with 600 satiety. Every turn consumes 2 satiety:
+The player starts **well-fed** with 600 satiety. Every turn consumes 1 satiety
+by default. Worn jewelry increases this hunger rate by a small percentage that
+stacks additively across equipped pieces, with stronger jewelry costing more:
++5% for minor pieces (protection, dexterity, charisma, fortitude, wisdom,
+light), +8% for insight/wisdom/strength earrings and the ring of focus, +10%
+for warding earrings/rings and the ring of seeking, +15% for trade-off rings
+(strength, insight, presence, sage, vigor), and +25% for the ring of haste.
+See the jewelry table for the full list.
 
 | Satiety | Stage |
 | --- | --- |

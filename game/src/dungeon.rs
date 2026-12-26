@@ -1507,6 +1507,36 @@ impl ItemKind {
         }
     }
 
+    /// Percentage increase to hunger from wearing this jewelry.
+    pub(crate) fn hunger_increase_percent(self) -> u32 {
+        match self {
+            ItemKind::CopperEarring
+            | ItemKind::CopperRing
+            | ItemKind::SilverEarring
+            | ItemKind::SilverRing
+            | ItemKind::RubyEarring
+            | ItemKind::GoldRing
+            | ItemKind::EarringOfLight
+            | ItemKind::RingOfWisdom
+            | ItemKind::RingOfLight
+            | ItemKind::EarringOfFortitude => 5,
+            ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::RingOfFocus => 8,
+            ItemKind::EarringOfWarding
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfSeeking => 10,
+            ItemKind::RubyRing
+            | ItemKind::RingOfPower
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => 15,
+            ItemKind::RingOfHaste => 25,
+            _ => 0,
+        }
+    }
+
     pub(crate) fn is_weapon(self) -> bool {
         matches!(
             self,
@@ -2096,6 +2126,10 @@ impl Gear {
         self.kind.search_chance()
     }
 
+    pub(crate) fn hunger_increase_percent(&self) -> u32 {
+        self.kind.hunger_increase_percent()
+    }
+
     pub(crate) fn name_with_article(&self) -> alloc::string::String {
         if self.unique > 0 || self.myth_id > 0 {
             self.name()
@@ -2411,7 +2445,7 @@ const MIN_ROOM_H: i32 = 3;
 const FLAME_LIGHT_RADIUS: i32 = 2;
 const CAMPFIRE_LIGHT_RADIUS: i32 = 3;
 const MAX_SATIETY: i32 = 600;
-const HUNGER_PER_TURN: i32 = 2;
+const HUNGER_PER_TURN: i32 = 1;
 const HUNGER_WELL_FED_ABOVE: i32 = 400;
 const HUNGER_HUNGRY_AT: i32 = 250;
 const HUNGER_VERY_HUNGRY_AT: i32 = 100;
@@ -4460,6 +4494,12 @@ impl DungeonState {
                 gear.search_chance()
             ));
         }
+        if gear.hunger_increase_percent() > 0 {
+            text.push_str(&alloc::format!(
+                "It increases hunger rate by {}%. ",
+                gear.hunger_increase_percent()
+            ));
+        }
 
         if kind == ItemKind::Lantern {
             return Some(alloc::string::String::from(
@@ -4573,6 +4613,15 @@ impl DungeonState {
                     effects.push_str(" and ");
                 }
                 effects.push_str(&parts);
+            }
+            if gear.hunger_increase_percent() > 0 {
+                if !effects.is_empty() {
+                    effects.push_str(" and ");
+                }
+                effects.push_str(&alloc::format!(
+                    "increases hunger rate by {}%",
+                    gear.hunger_increase_percent()
+                ));
             }
             if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 || gear.search_chance() > 0 {
                 return Some(alloc::format!(
@@ -11687,9 +11736,23 @@ impl DungeonState {
         }
     }
 
+    fn jewelry_hunger_percent(&self) -> u32 {
+        self.equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.hunger_increase_percent())
+            .sum()
+    }
+
     fn tick_hunger(&mut self) {
         let before = self.hunger_stage();
-        self.satiety = self.satiety.saturating_sub(HUNGER_PER_TURN);
+        let bonus = self.jewelry_hunger_percent() as u128;
+        let scaled = HUNGER_PER_TURN.max(0) as u128 * (100 + bonus);
+        let turn = self.turn.max(1) as u128;
+        let previous = (turn - 1) * scaled / 100;
+        let current = turn * scaled / 100;
+        let hunger = (current - previous) as i32;
+        self.satiety = self.satiety.saturating_sub(hunger);
         let after = self.hunger_stage();
         if after != before {
             match after {
@@ -15606,7 +15669,7 @@ mod tests {
         for x in 5..=15 {
             state.tiles[5 * W + x] = TILE_CORRIDOR;
         }
-        state.satiety = HUNGER_HUNGRY_AT + 3; // Normal; crosses into Hungry in 2 turns
+        state.satiety = HUNGER_HUNGRY_AT + 2; // Normal; crosses into Hungry in 2 turns
         state.messages.clear();
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (7, 5));
@@ -21816,6 +21879,64 @@ mod tests {
         assert!(state.is_dead());
         let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(text.contains("starve to death"), "{text}");
+    }
+
+    #[test]
+    fn base_hunger_is_slower_and_jewelry_scales_hunger_with_power() {
+        assert_eq!(HUNGER_PER_TURN, 1);
+        assert_eq!(ItemKind::CopperRing.hunger_increase_percent(), 5);
+        assert_eq!(ItemKind::RingOfWarding.hunger_increase_percent(), 10);
+        assert_eq!(ItemKind::RingOfPower.hunger_increase_percent(), 15);
+        assert_eq!(ItemKind::RingOfHaste.hunger_increase_percent(), 25);
+        assert!(
+            ItemKind::CopperRing.hunger_increase_percent()
+                < ItemKind::RingOfWarding.hunger_increase_percent()
+        );
+        assert!(
+            ItemKind::RingOfWarding.hunger_increase_percent()
+                < ItemKind::RingOfPower.hunger_increase_percent()
+        );
+        assert!(
+            ItemKind::RingOfPower.hunger_increase_percent()
+                < ItemKind::RingOfHaste.hunger_increase_percent()
+        );
+
+        let make_state = || {
+            let mut state = DungeonState::new_with_seed(20);
+            state.select_class(CharacterClass::Warrior);
+            state.monsters.clear();
+            state.items.clear();
+            state.hidden_items.clear();
+            state.chests.clear();
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.equipment = [None; SLOT_COUNT];
+            state.satiety = MAX_SATIETY;
+            state
+        };
+        let mut plain = make_state();
+        for _ in 0..10 {
+            plain.end_turn();
+        }
+        assert_eq!(plain.satiety, MAX_SATIETY - 10);
+
+        let mut hasted = make_state();
+        hasted.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfHaste));
+        assert_eq!(hasted.jewelry_hunger_percent(), 25);
+        for _ in 0..10 {
+            hasted.end_turn();
+        }
+        assert_eq!(hasted.satiety, MAX_SATIETY - 12);
+        let mut ring = Gear::new(ItemKind::RingOfHaste);
+        ring.letter = b'a';
+        hasted.inventory.push(ring);
+        let text = hasted.examine_item(b'a').unwrap();
+        assert!(text.contains("hunger rate by 25%"), "{text}");
+
+        hasted.equipment[GearSlot::RightRing.index()] = Some(Gear::new(ItemKind::RingOfPower));
+        hasted.equipment[GearSlot::LeftEarring.index()] =
+            Some(Gear::new(ItemKind::EarringOfFortitude));
+        assert_eq!(hasted.jewelry_hunger_percent(), 45);
     }
 
     #[test]
