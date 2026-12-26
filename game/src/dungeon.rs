@@ -2409,7 +2409,9 @@ const DIVINE_WARD_COST: i32 = 4;
 const SHIELD_DURATION: u8 = 4;
 const BLESS_DURATION: u8 = 5;
 const DIVINE_WARD_DURATION: u8 = 5;
-const PRAY_COOLDOWN_TURNS: u16 = 500;
+const PRAY_COOLDOWN_BASE: i32 = 500;
+const PRAY_COOLDOWN_JITTER: i32 = 150;
+const PRAY_EARLY_PENALTY_TURNS: u16 = 100;
 const LIGHT_SPELL_DURATION: u8 = 30;
 const BLINK_DISTANCE: i32 = 6;
 const TURN_UNDEAD_RADIUS: i32 = 3;
@@ -9680,14 +9682,33 @@ impl DungeonState {
         }
     }
 
+    fn roll_pray_cooldown(&mut self) -> u16 {
+        let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
+        let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
+        let wisdom_reduction = self.wisdom.max(0) / 2;
+        (PRAY_COOLDOWN_BASE + jitter - wisdom_reduction)
+            .clamp(200, u16::MAX as i32) as u16
+    }
+
     fn pray(&mut self) -> bool {
         if self.pray_cooldown > 0 {
+            let remaining = self.pray_cooldown;
+            self.pray_cooldown = self
+                .pray_cooldown
+                .saturating_add(PRAY_EARLY_PENALTY_TURNS);
             let msg = alloc::format!(
-                "{} is silent for now ({} turns remaining).",
+                "{} is silent for now ({} turns remaining). Your impatience adds {} turns of penance ({} remaining).",
                 self.god.label(),
+                remaining,
+                PRAY_EARLY_PENALTY_TURNS,
                 self.pray_cooldown
             );
             self.replace_message(&msg);
+            self.record_debug(alloc::format!(
+                "Prayed too early; cooldown extended from {} to {} turns.",
+                remaining,
+                self.pray_cooldown
+            ));
             return false;
         }
         let god = self.god;
@@ -9731,7 +9752,7 @@ impl DungeonState {
                 ));
             }
         }
-        self.pray_cooldown = PRAY_COOLDOWN_TURNS;
+        self.pray_cooldown = self.roll_pray_cooldown();
         true
     }
 
@@ -14814,17 +14835,53 @@ mod tests {
         assert_eq!(state.poisoned_turns, 0);
         assert!(!state.diseased);
         assert_eq!(state.bless_turns, 5);
-        assert_eq!(state.pray_cooldown, PRAY_COOLDOWN_TURNS);
-        assert!(PRAY_COOLDOWN_TURNS >= 300);
+        let wis_reduction = state.wisdom.max(0) / 2;
+        let min_cooldown = (PRAY_COOLDOWN_BASE - PRAY_COOLDOWN_JITTER - wis_reduction).max(200) as u16;
+        let max_cooldown = (PRAY_COOLDOWN_BASE + PRAY_COOLDOWN_JITTER - wis_reduction) as u16;
+        assert!(
+            (min_cooldown..=max_cooldown).contains(&state.pray_cooldown),
+            "cooldown {} outside {}..={}",
+            state.pray_cooldown,
+            min_cooldown,
+            max_cooldown
+        );
+        assert!(state.pray_cooldown >= 300);
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("Dawnmother"), "{msg}");
         assert!(msg.contains("blessed"), "{msg}");
 
         state.hit_points = 1;
+        let cooldown_before = state.pray_cooldown;
         assert!(!state.pray());
         assert_eq!(state.hit_points, 1);
+        assert_eq!(
+            state.pray_cooldown,
+            cooldown_before + PRAY_EARLY_PENALTY_TURNS
+        );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("silent") && msg.contains("turns remaining"), "{msg}");
+        assert!(msg.contains("penance"), "{msg}");
+
+        // Cooldown rolls vary randomly and Wisdom shaves a small amount off.
+        let mut roller = DungeonState::new_with_seed(3);
+        let mut min_roll = u16::MAX;
+        let mut max_roll = 0u16;
+        roller.wisdom = 10;
+        for seed in 0..64u64 {
+            roller.rng = GameRng::new(seed);
+            let roll = roller.roll_pray_cooldown();
+            min_roll = min_roll.min(roll);
+            max_roll = max_roll.max(roll);
+        }
+        assert!(max_roll > min_roll, "cooldown should vary randomly");
+        assert!(min_roll >= 345 && max_roll <= 645);
+        roller.wisdom = 10;
+        roller.rng = GameRng::new(42);
+        let low_wisdom = roller.roll_pray_cooldown();
+        roller.wisdom = 20;
+        roller.rng = GameRng::new(42);
+        let high_wisdom = roller.roll_pray_cooldown();
+        assert_eq!(low_wisdom - high_wisdom, 5);
 
         state.monsters.clear();
         state.pray_cooldown = 3;
@@ -14847,7 +14904,7 @@ mod tests {
         assert_eq!(dusk.turn, 1);
         assert_eq!(dusk.shield_turns, 5);
         assert_eq!(dusk.bless_turns, 5);
-        assert_eq!(dusk.pray_cooldown, PRAY_COOLDOWN_TURNS - 1);
+        assert!((300..=700).contains(&dusk.pray_cooldown));
         let msg = core::str::from_utf8(dusk.messages.last().unwrap()).unwrap();
         assert!(msg.contains("Duskfather"), "{msg}");
     }

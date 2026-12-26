@@ -858,9 +858,11 @@ from the run seed:
 - **Duskfather** — `#pray` grants Shield and Bless for 6 turns.
 
 `#pray` is an extended command and consumes a turn. After a successful prayer,
-your god falls silent for a long 500-turn cooldown before answering again.
-The remaining cooldown is tracked in the save file and shown in the debug
-overlay (`D`) along with your patron and prayer effect.
+your god falls silent for a long random cooldown of 350–650 turns (500 ± 150),
+reduced slightly by half your Wisdom. Calling on your god too early adds 100
+turns of penance to the remaining cooldown. The remaining cooldown is tracked
+in the save file and shown in the debug overlay (`D`) along with your patron
+and prayer effect.
 
 ## Class paths (level 10)
 
