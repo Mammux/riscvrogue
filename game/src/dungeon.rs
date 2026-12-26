@@ -2312,7 +2312,7 @@ const IDENTIFY_SPELL_COST: i32 = 4;
 const HEAL_SPELL_COST: i32 = 4;
 const CURE_DISEASE_COST: i32 = 3;
 const CURE_POISON_COST: i32 = 3;
-const SMITE_SPELL_COST: i32 = 4;
+const SMITE_SPELL_COST: i32 = 5;
 const FIREBOLT_COST: i32 = 2;
 const SHIELD_COST: i32 = 4;
 const SLEEP_COST: i32 = 5;
@@ -4698,8 +4698,9 @@ impl DungeonState {
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ref = Self::monster_reference(monster_name, monster_proper);
         let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let intelligence_bonus = self.intelligence.max(0) / 4;
         let roll = Dice::new(1, 4).roll(&mut self.rng);
-        let mut damage = roll + level;
+        let mut damage = roll + level + intelligence_bonus;
         if self.class_path == Some(ClassPath::Arcanist) {
             damage += 2;
         }
@@ -4723,11 +4724,12 @@ impl DungeonState {
         };
         self.set_message(&text);
         self.record_debug(alloc::format!(
-            "Wizard cast Magic Missile for {} mana ({} remaining): 1d4 rolled {} + level {} = {} damage to {} (hp {}).",
+            "Wizard cast Magic Missile for {} mana ({} remaining): 1d4 rolled {} + level {} + INT/4 {} = {} damage to {} (hp {}).",
             MAGIC_MISSILE_COST,
             self.mana,
             roll,
             level,
+            intelligence_bonus,
             damage,
             monster_name,
             self.monsters[monster_index].hp.max(0)
@@ -5361,9 +5363,9 @@ impl DungeonState {
         let monster_name = self.monsters[monster_index].name();
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ref = Self::monster_reference(monster_name, monster_proper);
-        let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let intelligence_bonus = self.intelligence.max(0) / 3;
         let roll = Dice::new(1, 6).roll(&mut self.rng);
-        let mut raw = roll + level / 2;
+        let mut raw = roll + intelligence_bonus;
         if self.class_path == Some(ClassPath::Arcanist) {
             raw += 2;
         }
@@ -5380,11 +5382,11 @@ impl DungeonState {
         );
         self.set_message(&text);
         self.record_debug(alloc::format!(
-            "Wizard cast Firebolt for {} mana ({} remaining): 1d6 rolled {} + {} = {} raw x{} = {} fire damage to {} (hp {}).",
+            "Wizard cast Firebolt for {} mana ({} remaining): 1d6 rolled {} + INT/3 {} = {} raw x{} = {} fire damage to {} (hp {}).",
             FIREBOLT_COST,
             self.mana,
             roll,
-            level / 2,
+            intelligence_bonus,
             raw,
             multiplier,
             damage,
@@ -5417,7 +5419,7 @@ impl DungeonState {
         let monster_name = self.monsters[monster_index].name();
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ref = Self::monster_reference(monster_name, monster_proper);
-        let roll = Dice::new(1, 8).roll(&mut self.rng);
+        let roll = Dice::new(1, 6).roll(&mut self.rng);
         let mut raw = roll + self.wisdom.max(0) / 2;
         if self.class_path == Some(ClassPath::Exorcist) {
             raw += 2;
@@ -5438,7 +5440,7 @@ impl DungeonState {
         );
         self.set_message(&text);
         self.record_debug(alloc::format!(
-            "Cleric cast Sacred Flame for {} mana ({} remaining): 1d8 rolled {} + WIS/2 {} = {} raw x{} = {} radiant damage to {} (hp {}).",
+            "Cleric cast Sacred Flame for {} mana ({} remaining): 1d6 rolled {} + WIS/2 {} = {} raw x{} = {} radiant damage to {} (hp {}).",
             SACRED_FLAME_COST,
             self.mana,
             roll,
@@ -8610,6 +8612,7 @@ impl DungeonState {
     }
 
     pub(crate) fn select_class(&mut self, class: CharacterClass) {
+        let initial_selection = self.choosing_class;
         self.class = class;
         self.class_path = None;
         self.choosing_path = false;
@@ -8617,6 +8620,20 @@ impl DungeonState {
         self.path_cooldown = 0;
         self.roll_starting_stats();
         self.mana = self.max_mana();
+        if initial_selection {
+            let starting_weapon = match class {
+                CharacterClass::Rogue => Some(ItemKind::RustyDagger),
+                CharacterClass::Ranger => Some(ItemKind::ShortBow),
+                _ => None,
+            };
+            if let Some(kind) = starting_weapon {
+                if self.equipment[GearSlot::RightHand.index()].is_none() {
+                    let mut weapon = Gear::new(kind);
+                    weapon.letter = b'b';
+                    self.equipment[GearSlot::RightHand.index()] = Some(weapon);
+                }
+            }
+        }
         self.choosing_class = false;
         let mut msg = alloc::string::String::from("You begin as a ");
         msg.push_str(class.label());
@@ -9152,7 +9169,7 @@ impl DungeonState {
         ctx.set_sgr(92);
         ctx.print("  R - Rogue\n");
         ctx.reset_style();
-        ctx.print("      Finesse weapons add half your Dexterity to damage.\n\n");
+        ctx.print("      Finesse weapons and Sneak Attack; starts with a dagger.\n\n");
         ctx.set_sgr(95);
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
@@ -9168,7 +9185,7 @@ impl DungeonState {
         ctx.set_sgr(92);
         ctx.print("  A - Ranger\n");
         ctx.reset_style();
-        ctx.print("      Dexterity sharpens ranged weapons and finesse.\n\n");
+        ctx.print("      Dexterity sharpens ranged weapons; starts with a short bow.\n\n");
         ctx.set_sgr(95);
         ctx.print("  M - Bard\n");
         ctx.reset_style();
@@ -10199,10 +10216,19 @@ impl DungeonState {
             let target_asleep = self.monsters[monster_index].sleep_turns > 0;
             let target_full = self.monsters[monster_index].hp
                 == self.monsters[monster_index].max_hp;
-            let sneak = if self.class_path == Some(ClassPath::Assassin)
-                && (target_asleep || target_full)
-            {
-                3 + (self.level / 5) as i32
+            let sneak = if self.class == CharacterClass::Rogue {
+                let eligible = target_asleep
+                    || target_full
+                    || self.class_path == Some(ClassPath::Assassin);
+                if eligible {
+                    if self.class_path == Some(ClassPath::Assassin) {
+                        3 + (self.level / 2) as i32
+                    } else {
+                        1 + (self.level / 3) as i32
+                    }
+                } else {
+                    0
+                }
             } else {
                 0
             };
@@ -11963,7 +11989,7 @@ impl ClassPath {
         match self {
             Self::Berserker => "Bloodlust, reckless fury, and Rage.",
             Self::Bulwark => "Shield mastery, damage reduction, and Shield Bash.",
-            Self::Assassin => "Sneak attack, venom, Shadow Strike, Venom Cloud.",
+            Self::Assassin => "Upgraded Sneak Attack, venom, Shadow Strike, Venom Cloud.",
             Self::Shadowdancer => "Evasion, Smoke Bomb, and Mirror Image.",
             Self::Crusader => "Stronger Smite, Cleaving Smite, and Consecrate.",
             Self::Warden => "Greater wards, stronger Heal, Aegis, and Sanctuary.",
@@ -14908,6 +14934,39 @@ mod tests {
     }
 
     #[test]
+    fn rogue_and_ranger_start_with_class_weapons() {
+        let mut rogue = DungeonState::new_with_seed(160);
+        rogue.select_class(CharacterClass::Rogue);
+        assert_eq!(
+            rogue.equipment[GearSlot::RightHand.index()].unwrap().kind,
+            ItemKind::RustyDagger
+        );
+        assert_eq!(
+            rogue.equipment[GearSlot::LeftHand.index()].unwrap().kind,
+            ItemKind::Lantern
+        );
+        assert_ne!(
+            rogue.equipment[GearSlot::RightHand.index()].unwrap().letter,
+            rogue.equipment[GearSlot::LeftHand.index()].unwrap().letter
+        );
+
+        let mut ranger = DungeonState::new_with_seed(161);
+        ranger.select_class(CharacterClass::Ranger);
+        assert_eq!(
+            ranger.equipment[GearSlot::RightHand.index()].unwrap().kind,
+            ItemKind::ShortBow
+        );
+        assert_eq!(
+            ranger.equipment[GearSlot::LeftHand.index()].unwrap().kind,
+            ItemKind::Lantern
+        );
+
+        let mut warrior = DungeonState::new_with_seed(162);
+        warrior.select_class(CharacterClass::Warrior);
+        assert!(warrior.equipment[GearSlot::RightHand.index()].is_none());
+    }
+
+    #[test]
     fn wizard_intelligence_controls_mana_pool_and_scales_with_level() {
         let mut state = DungeonState::new_with_seed(270);
         state.select_class(CharacterClass::Wizard);
@@ -15166,7 +15225,11 @@ mod tests {
         assert!(state.item_prompt.is_none());
         assert_eq!(state.mana, mana_before - MAGIC_MISSILE_COST);
         let damage = hp_before - state.monsters[0].hp;
-        assert!((2..=5).contains(&damage), "level 1 magic missile dealt {damage}");
+        let int_bonus = state.intelligence.max(0) / 4;
+        assert!(
+            (2 + int_bonus..=5 + int_bonus).contains(&damage),
+            "level 1 magic missile dealt {damage}"
+        );
         assert_eq!(state.turn, turn_before + 1);
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("magic missile hits the skeleton"), "{msg}");
@@ -15197,7 +15260,11 @@ mod tests {
         let hp_before = state.monsters[0].hp;
         assert!(state.cast_magic_missile(1, 0));
         let damage = hp_before - state.monsters[0].hp;
-        assert!((6..=9).contains(&damage), "level 5 magic missile dealt {damage}");
+        let int_bonus = state.intelligence.max(0) / 4;
+        assert!(
+            (6 + int_bonus..=9 + int_bonus).contains(&damage),
+            "level 5 magic missile dealt {damage}"
+        );
 
         // Low mana refuses the spell.
         state.mana = MAGIC_MISSILE_COST - 1;
@@ -15506,7 +15573,11 @@ mod tests {
         assert!(state.cast_firebolt(1, 0));
         assert_eq!(state.mana, mana_before - FIREBOLT_COST);
         let damage = 100 - state.monsters[0].hp;
-        assert!((1..=6).contains(&damage), "level 1 firebolt dealt {damage}");
+        let int_bonus = state.intelligence.max(0) / 3;
+        assert!(
+            (1 + int_bonus..=6 + int_bonus).contains(&damage),
+            "level 1 firebolt dealt {damage}"
+        );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("firebolt hits the ogre"), "{msg}");
         assert!(msg.contains("fire damage"), "{msg}");
@@ -15533,8 +15604,9 @@ mod tests {
         state.mana = state.max_mana();
         assert!(state.cast_firebolt(1, 0));
         let damage = 100 - state.monsters[0].hp;
+        let int_bonus = state.intelligence.max(0) / 3;
         assert!(
-            (2..=12).contains(&damage) && damage % 2 == 0,
+            ((1 + int_bonus) * 2..=(6 + int_bonus) * 2).contains(&damage) && damage % 2 == 0,
             "fire-vulnerable firebolt dealt {damage}"
         );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
@@ -15644,7 +15716,11 @@ mod tests {
         assert!(flame.cast_sacred_flame(1, 0));
         assert_eq!(flame.mana, mana_before - SACRED_FLAME_COST);
         let damage = 100 - flame.monsters[0].hp;
-        assert!((7..=15).contains(&damage), "sacred flame dealt {damage}");
+        let wis_bonus = flame.wisdom.max(0) / 2;
+        assert!(
+            (1 + wis_bonus..=6 + wis_bonus).contains(&damage),
+            "sacred flame dealt {damage}"
+        );
         let msg = core::str::from_utf8(flame.messages.last().unwrap()).unwrap();
         assert!(msg.contains("sacred flame hits the ogre"), "{msg}");
         assert!(msg.contains("radiant damage"), "{msg}");
@@ -15654,8 +15730,9 @@ mod tests {
         flame.mana = flame.max_mana();
         assert!(flame.cast_sacred_flame(1, 0));
         let damage = 100 - flame.monsters[0].hp;
+        let wis_bonus = flame.wisdom.max(0) / 2;
         assert!(
-            (14..=30).contains(&damage) && damage % 2 == 0,
+            ((1 + wis_bonus) * 2..=(6 + wis_bonus) * 2).contains(&damage) && damage % 2 == 0,
             "skeleton sacred flame damage {damage}"
         );
         let msg = core::str::from_utf8(flame.messages.last().unwrap()).unwrap();
@@ -15930,13 +16007,20 @@ mod tests {
         let mut normal = make_attacker(324, None);
         normal.attack_monster(0);
         let normal_damage = 100 - normal.monsters[0].hp;
+        let normal_msg = core::str::from_utf8(normal.messages.last().unwrap()).unwrap();
+        assert!(normal_msg.contains("Sneak attack!"), "{normal_msg}");
         let mut assassin = make_attacker(325, Some(ClassPath::Assassin));
         assassin.attack_monster(0);
         let assassin_damage = 100 - assassin.monsters[0].hp;
         assert!(
-            assassin_damage >= normal_damage + 7,
+            assassin_damage >= normal_damage + 5,
             "assassin {assassin_damage} vs normal {normal_damage}"
         );
+        let msg = core::str::from_utf8(assassin.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Sneak attack!"), "{msg}");
+        // Assassin upgrades Sneak Attack so it also applies to wounded targets.
+        assassin.rng = rng_with_first_d20(20);
+        assassin.attack_monster(0);
         let msg = core::str::from_utf8(assassin.messages.last().unwrap()).unwrap();
         assert!(msg.contains("Sneak attack!"), "{msg}");
 
@@ -16053,14 +16137,22 @@ mod tests {
         let mana_before = arcanist.mana;
         assert!(arcanist.cast_firebolt(1, 0));
         let damage = 100 - arcanist.monsters[0].hp;
-        assert!((8..=13).contains(&damage), "arcanist firebolt {damage}");
+        let int_bonus = arcanist.intelligence.max(0) / 3;
+        assert!(
+            (3 + int_bonus..=8 + int_bonus).contains(&damage),
+            "arcanist firebolt {damage}"
+        );
         assert_eq!(arcanist.mana, mana_before - FIREBOLT_COST);
 
         arcanist.monsters[0].hp = 100;
         arcanist.mana = arcanist.max_mana();
         assert!(arcanist.cast_magic_missile(1, 0));
         let damage = 100 - arcanist.monsters[0].hp;
-        assert!((13..=16).contains(&damage), "arcanist magic missile {damage}");
+        let int_bonus = arcanist.intelligence.max(0) / 4;
+        assert!(
+            (13 + int_bonus..=16 + int_bonus).contains(&damage),
+            "arcanist magic missile {damage}"
+        );
 
         arcanist.monsters.clear();
         push_test_monster(&mut arcanist, 13, 10, MonsterKind::Ogre, 100);
@@ -16189,8 +16281,9 @@ mod tests {
         let mana_before = exorcist.mana;
         assert!(exorcist.cast_sacred_flame(1, 0));
         let damage = 200 - exorcist.monsters[0].hp;
+        let wis = exorcist.wisdom.max(0);
         assert!(
-            (22..=38).contains(&damage) && damage % 2 == 0,
+            (10 + wis..=20 + wis).contains(&damage) && damage % 2 == 0,
             "exorcist sacred flame vs undead {damage}"
         );
         assert_eq!(exorcist.mana, mana_before - SACRED_FLAME_COST);

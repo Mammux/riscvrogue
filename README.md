@@ -678,7 +678,7 @@ A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
 `C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
 scores are rolled slightly randomly: the class's primary stat (STR for
 Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
-Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand. Some
+Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand; Rogues also start with a rusty dagger and Rangers with a short bow. Some
 equipment grants bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of
 Strength +2 STR, and Elven Boots +1 DEX.
 
@@ -704,7 +704,8 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
 
 - **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
 - **Rogue:** Finesse weapons gain `DEX / 2` damage; all classes use the
-  standard D&D Dexterity modifier for AC.
+  standard D&D Dexterity modifier for AC. Rogues have Sneak Attack from level
+  1, adding `1 + level / 3` damage against full-health or sleeping targets.
 - **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, all
   incoming holy damage is halved (after gear soak), and Wisdom fuels a small
   mana pool for Heal, Divine Ward, Bless, and (at level 5) Smite.
@@ -716,7 +717,8 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
   can still use scrolls).
 - **Ranger:** Dexterity sharpens ranged weapons and finesse weapons
   (`DEX / 2`), and Rangers gain `+2` to ranged attack rolls and damage. They
-  have no mana pool but their paths grant cooldown-based abilities.
+  start with a short bow and have no mana pool, but their paths grant
+  cooldown-based abilities.
 - **Bard:** Charisma controls a full mana pool (`CHA * 2`, +4 per level/depth)
   and mana regeneration (`60 / CHA`). Base spells: Dissonant Whisper, Identify,
   and Inspire.
@@ -748,14 +750,14 @@ hidden from the cast prompt until that class level is reached.
 
 - **Magic Missile** (`c`, `m`, then a direction; level 1+) costs 3 mana. It
   automatically hits the first visible monster along that direction (walls
-  block it) for `1d4 + wizard level` damage. It bypasses armor soak and
+  block it) for `1d4 + wizard level + INT / 4` damage. It bypasses armor soak and
   damage-type resistances. A killing Magic Missile uses the normal XP, loot,
   and monster-drop path.
 - **Identify** (`c`, then `i`; level 1+) costs 4 mana and uses the same target
   prompt as an Identify scroll, revealing an unidentified scroll or one
   unidentified gear item. Cancelling the target prompt still spends the mana.
 - **Firebolt** (`c`, `f`, then a direction; level 1+) costs 2 mana and hits the
-  first visible monster along the direction for `1d6 + wizard level / 2` fire
+  first visible monster along the direction for `1d6 + INT / 3` fire
   damage. Fire immunity negates it and fire vulnerability doubles it.
 - **Shield** (`c`, then `s`; level 2+) costs 4 mana and grants `+4 AC` for 4
   turns.
@@ -781,11 +783,11 @@ hidden from the cast prompt until that class level is reached.
 - **Cure Poison** (`c`, then `p`; level 1+) costs 3 mana and removes poison.
   Casting while not poisoned is refused without spending mana or a turn.
 - **Sacred Flame** (`c`, `f`, then a direction; level 1+) costs 3 mana and hits
-  the first visible monster along the direction for `1d8 + WIS / 2` radiant
+  the first visible monster along the direction for `1d6 + WIS / 2` radiant
   damage. Radiant immunity negates it and radiant vulnerability doubles it.
 - **Light** (`c`, then `l`; level 2+) costs 2 mana and grants `+5` light radius
   for 30 turns, revealing dark squares temporarily.
-- **Smite** (`c`, `s`, then a direction; level 3+) costs 4 mana and hits an
+- **Smite** (`c`, `s`, then a direction; level 3+) costs 5 mana and hits an
   adjacent enemy in that direction for `2d6 + cleric level` holy damage.
 - **Turn Undead** (`c`, then `t`; level 3+) costs 5 mana. All living undead
   within 3 squares in line of sight take `2d6` holy damage (doubled by
@@ -802,7 +804,7 @@ hidden from the cast prompt until that class level is reached.
   5 turns.
 - **Bless** (`c`, then `b`; level 3+) costs 5 mana and grants `+2` to attack
   rolls and damage for 5 turns (shared with the Cleric's level 4 version).
-- **Smite** (`c`, then `s`, then a direction; level 5+) costs 4 mana and hits
+- **Smite** (`c`, then `s`, then a direction; level 5+) costs 5 mana and hits
   an adjacent enemy in that direction for `1d6 + paladin level / 2` holy
   damage, weaker than the Cleric's Smite.
 
@@ -853,10 +855,10 @@ non-spellcasters use a short shared cooldown instead of mana).
 - **Bulwark**: shield mastery gives `+2 AC` and reduces physical damage by 1
   while wielding a shield. `c b` + direction Shield Bash deals light damage
   and stuns; `c v` Bulwark Stance grants `+3 AC` for 5 turns.
-- **Assassin**: Sneak Attack adds damage against full-HP or sleeping targets,
-  and Toxic Blades add poison damage. `c s` + direction Shadow Strike dashes
-  up to 4 squares and strikes; `c v` + direction Venom Cloud deals poison
-  damage around a target.
+- **Assassin**: Upgrades Sneak Attack to `3 + level / 2` damage and applies
+  it to any target, and Toxic Blades add poison damage. `c s` + direction
+  Shadow Strike dashes up to 4 squares and strikes; `c v` + direction Venom
+  Cloud deals poison damage around a target.
 - **Shadowdancer**: Fleet Footed gives `+0.1` speed and Evasion reduces
   incoming damage while wearing light/medium armor. `c x` Smoke Bomb makes
   nearby enemies lose their next action; `c m` Mirror Image grants `+4 AC`
