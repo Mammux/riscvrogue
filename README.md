@@ -238,7 +238,7 @@ enabled.
 
 ## Hidden items and chests
 
-Each level contains one or two hidden items and a chest (`"`) hidden among the
+Each level contains one or two hidden items and a chest (`(`) hidden among the
 rooms. Hidden items are invisible and cannot be picked up until discovered
 with `s`, which reveals hidden items and hidden doors within two tiles. The
 chest contains one to three random items; stand on or next to it and press

@@ -9450,7 +9450,7 @@ impl DungeonState {
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
-                TILE_CHEST => self.draw_tile(ctx, b'"', 33),
+                TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
@@ -9473,7 +9473,7 @@ impl DungeonState {
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
-                TILE_CHEST => self.draw_tile(ctx, b'"', 33),
+                TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
