@@ -713,6 +713,9 @@ mod tests {
             myth_id: 0,
             bonus_known: true,
         });
+        let mut focus = Gear::new(ItemKind::RingOfFocus);
+        focus.letter = b'r';
+        state.inventory.push(focus);
         let mut rapier = Gear::unique_gear(1).unwrap();
         rapier.letter = b'q';
         state.inventory.push(rapier);
@@ -748,6 +751,7 @@ mod tests {
         assert_eq!(loaded.items.len(), state.items.len());
         assert!(loaded.items.last().unwrap().bonus_known);
         assert_eq!(loaded.items.last().unwrap().bonus, 2);
+        assert_eq!(loaded.inventory[0].kind, ItemKind::RingOfFocus);
         assert_eq!(loaded.inventory.last().unwrap().unique, 1);
         assert_eq!(loaded.inventory.last().unwrap().name(), "Restbringer");
         assert_eq!(loaded.inventory.last().unwrap().letter, b'q');

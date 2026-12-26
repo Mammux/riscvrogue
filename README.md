@@ -694,15 +694,27 @@ earring has exactly one fixed effect:
 | Jewelry | Effect |
 | --- | --- |
 | Earring/Ring of Protection | +1 AC |
+| Earring/Ring of Warding | +2 AC |
 | Earring/Ring of Dexterity | +1 DEX |
 | Earring of Charisma | +1 CHA |
+| Earring/Ring of Fortitude | +1 CON |
+| Earring/Ring of Focus | +1 INT |
+| Earring of Insight | +1 INT |
+| Earring of Wisdom | +1 WIS |
+| Earring of Strength | +1 STR |
 | Ring of Fortitude | +1 CON |
 | Ring of Strength | +2 STR, −1 DEX |
 | Ring of Insight | +2 INT, −1 CON |
 | Ring of Wisdom | +1 WIS |
 | Ring of Presence | +2 CHA, −1 INT |
+| Ring of the Sage | +1 INT, +1 WIS, −1 STR |
+| Ring of Vigor | +1 STR, +1 CON, −1 DEX |
 | Earring/Ring of Light | +3 light radius |
 | Ring of Haste | +0.2 speed |
+
+Newer jewelry unlocks gradually from depth 3 through depth 6: earrings of
+fortitude, insight, wisdom, strength, and warding; rings of focus and warding;
+and the trade-off rings of the Sage and Vigor.
 
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level

@@ -478,6 +478,15 @@ pub enum ItemKind {
     ScrollEnchantWeapon = 78,
     ScrollDestroyWeapon = 79,
     ScrollIdentify = 80,
+    EarringOfFortitude = 81,
+    EarringOfInsight = 82,
+    EarringOfWisdom = 83,
+    EarringOfStrength = 84,
+    EarringOfWarding = 85,
+    RingOfFocus = 86,
+    RingOfWarding = 87,
+    RingOfTheSage = 88,
+    RingOfVigor = 89,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -566,7 +575,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 81] = [
+const ITEM_KINDS: [ItemKind; 90] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -648,6 +657,15 @@ const ITEM_KINDS: [ItemKind; 81] = [
     ItemKind::ScrollEnchantWeapon,
     ItemKind::ScrollDestroyWeapon,
     ItemKind::ScrollIdentify,
+    ItemKind::EarringOfFortitude,
+    ItemKind::EarringOfInsight,
+    ItemKind::EarringOfWisdom,
+    ItemKind::EarringOfStrength,
+    ItemKind::EarringOfWarding,
+    ItemKind::RingOfFocus,
+    ItemKind::RingOfWarding,
+    ItemKind::RingOfTheSage,
+    ItemKind::RingOfVigor,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -779,7 +797,16 @@ impl ItemKind {
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
             | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste => b'=',
+            | ItemKind::RingOfHaste
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding
+            | ItemKind::RingOfFocus
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => b'=',
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -888,6 +915,15 @@ impl ItemKind {
             ItemKind::EarringOfLight => "earring of light",
             ItemKind::RingOfWisdom => "ring of wisdom",
             ItemKind::RingOfPresence => "ring of presence",
+            ItemKind::EarringOfFortitude => "earring of fortitude",
+            ItemKind::EarringOfInsight => "earring of insight",
+            ItemKind::EarringOfWisdom => "earring of wisdom",
+            ItemKind::EarringOfStrength => "earring of strength",
+            ItemKind::EarringOfWarding => "earring of warding",
+            ItemKind::RingOfFocus => "ring of focus",
+            ItemKind::RingOfWarding => "ring of warding",
+            ItemKind::RingOfTheSage => "ring of the sage",
+            ItemKind::RingOfVigor => "ring of vigor",
             ItemKind::RingOfLight => "ring of light",
             ItemKind::Scythe => "scythe",
             ItemKind::BootsOfSwiftness => "boots of swiftness",
@@ -1067,6 +1103,11 @@ impl ItemKind {
             | ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding
             | ItemKind::EarringOfLight => "an",
             ItemKind::FoodMeat => "some",
             _ => "a",
@@ -1124,6 +1165,15 @@ impl ItemKind {
                 | ItemKind::RingOfPresence
                 | ItemKind::RingOfLight
                 | ItemKind::RingOfHaste
+                | ItemKind::EarringOfFortitude
+                | ItemKind::EarringOfInsight
+                | ItemKind::EarringOfWisdom
+                | ItemKind::EarringOfStrength
+                | ItemKind::EarringOfWarding
+                | ItemKind::RingOfFocus
+                | ItemKind::RingOfWarding
+                | ItemKind::RingOfTheSage
+                | ItemKind::RingOfVigor
         )
     }
 
@@ -1198,7 +1248,16 @@ impl ItemKind {
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
             | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste => 1,
+            | ItemKind::RingOfHaste
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding
+            | ItemKind::RingOfFocus
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => 1,
             ItemKind::IronHelmet
             | ItemKind::HelmOfInsight
             | ItemKind::GreatHelm
@@ -1242,7 +1301,8 @@ impl ItemKind {
             | ItemKind::RubyEarring
             | ItemKind::GoldRing
             | ItemKind::EarringOfLight
-            | ItemKind::RingOfWisdom => 3,
+            | ItemKind::RingOfWisdom
+            | ItemKind::EarringOfFortitude => 3,
             ItemKind::SteelLongsword
             | ItemKind::ChainMail
             | ItemKind::IronBoots
@@ -1253,13 +1313,19 @@ impl ItemKind {
             | ItemKind::Flail
             | ItemKind::TowerShield
             | ItemKind::GreatHelm
-            | ItemKind::Trident => 4,
+            | ItemKind::Trident
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::RingOfFocus => 4,
             ItemKind::SilveredSword
             | ItemKind::PlateArmor
             | ItemKind::GauntletsOfStrength
             | ItemKind::RubyRing
             | ItemKind::RingOfPower
-            | ItemKind::RingOfPresence => 6,
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => 6,
             ItemKind::HelmOfInsight | ItemKind::ElvenBoots | ItemKind::RingOfHaste => 7,
             ItemKind::BootsOfSwiftness
             | ItemKind::FlamingLongsword
@@ -1286,6 +1352,7 @@ impl ItemKind {
             ItemKind::CureDiseasePotion
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollDestroyWeapon => 3,
+            ItemKind::EarringOfWarding | ItemKind::RingOfWarding => 5,
         }
     }
 
@@ -1328,7 +1395,12 @@ impl ItemKind {
             ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
-            | ItemKind::EarringOfLight => &EAR_SLOTS,
+            | ItemKind::EarringOfLight
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding => &EAR_SLOTS,
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -1345,7 +1417,11 @@ impl ItemKind {
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
             | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste => &RING_SLOTS,
+            | ItemKind::RingOfHaste
+            | ItemKind::RingOfFocus
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => &RING_SLOTS,
             ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
                 &GLOVES_ONLY
             }
@@ -1387,6 +1463,12 @@ impl ItemKind {
             ItemKind::RingOfPower => [2, -1, 0, 0, 0, 0],
             ItemKind::RingOfWisdom => [0, 0, 0, 0, 1, 0],
             ItemKind::RingOfPresence => [0, 0, 0, -1, 0, 2],
+            ItemKind::EarringOfFortitude => [0, 0, 1, 0, 0, 0],
+            ItemKind::EarringOfInsight | ItemKind::RingOfFocus => [0, 0, 0, 1, 0, 0],
+            ItemKind::EarringOfWisdom => [0, 0, 0, 0, 1, 0],
+            ItemKind::EarringOfStrength => [1, 0, 0, 0, 0, 0],
+            ItemKind::RingOfTheSage => [-1, 0, 0, 1, 1, 0],
+            ItemKind::RingOfVigor => [1, -1, 1, 0, 0, 0],
             ItemKind::GauntletsOfStrength => [2, 0, 0, 0, 0, 0],
             ItemKind::ElvenBoots => [0, 1, 0, 0, 0, 0],
             _ => [0; 6],
@@ -1549,6 +1631,7 @@ impl ItemKind {
             ItemKind::IronHelmet | ItemKind::HelmOfInsight => 1,
             ItemKind::GreatHelm => 2,
             ItemKind::CopperRing | ItemKind::CopperEarring => 1,
+            ItemKind::EarringOfWarding | ItemKind::RingOfWarding => 2,
             ItemKind::LeatherTrousers
             | ItemKind::ClothGloves
             | ItemKind::LeatherGloves
@@ -13040,7 +13123,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 61] = [
+const GEAR_LOOT: [ItemKind; 70] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -13097,6 +13180,15 @@ const GEAR_LOOT: [ItemKind; 61] = [
     ItemKind::RingOfWisdom,
     ItemKind::RingOfPresence,
     ItemKind::RingOfLight,
+    ItemKind::EarringOfFortitude,
+    ItemKind::EarringOfInsight,
+    ItemKind::EarringOfWisdom,
+    ItemKind::EarringOfStrength,
+    ItemKind::EarringOfWarding,
+    ItemKind::RingOfFocus,
+    ItemKind::RingOfWarding,
+    ItemKind::RingOfTheSage,
+    ItemKind::RingOfVigor,
     ItemKind::ShortBow,
     ItemKind::Bow,
     ItemKind::Longbow,
@@ -14515,7 +14607,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 61);
+        assert_eq!(GEAR_LOOT.len(), 70);
     }
 
     #[test]
@@ -16931,6 +17023,38 @@ mod tests {
         let base_sight = state.light_radius();
         state.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfLight));
         assert_eq!(state.light_radius(), base_sight + 3);
+
+        // Expanded earring and ring roster covers all six attributes plus
+        // deeper AC options and modest trade-off pieces.
+        state.equipment = [None; SLOT_COUNT];
+        state.inventory.clear();
+        state.inventory.push(Gear::new(ItemKind::EarringOfFortitude));
+        let hp_before = state.max_hp();
+        assert!(state.equip_carried(0));
+        assert_eq!(state.constitution, 11);
+        assert_eq!(state.max_hp(), hp_before + 2);
+        assert_eq!(GearSlot::LeftEarring.label(), "left earring");
+
+        let effect_cases = [
+            (ItemKind::EarringOfInsight, [0, 0, 0, 1, 0, 0]),
+            (ItemKind::EarringOfWisdom, [0, 0, 0, 0, 1, 0]),
+            (ItemKind::EarringOfStrength, [1, 0, 0, 0, 0, 0]),
+            (ItemKind::RingOfFocus, [0, 0, 0, 1, 0, 0]),
+            (ItemKind::RingOfTheSage, [-1, 0, 0, 1, 1, 0]),
+            (ItemKind::RingOfVigor, [1, -1, 1, 0, 0, 0]),
+        ];
+        for (kind, expected) in effect_cases {
+            assert_eq!(kind.attribute_bonuses(), expected, "{}", kind.name());
+            assert_eq!(Gear::with_bonus(kind, 4).bonus, 0, "{}", kind.name());
+        }
+        assert_eq!(ItemKind::EarringOfWarding.gear_ac(), 2);
+        assert_eq!(ItemKind::RingOfWarding.gear_ac(), 2);
+        assert_eq!(ItemKind::EarringOfWarding.min_depth(), 5);
+        assert_eq!(ItemKind::RingOfWarding.min_depth(), 5);
+        assert_eq!(ItemKind::EarringOfInsight.article(), "an");
+        assert_eq!(ItemKind::RingOfTheSage.article(), "a");
+        assert!(GEAR_LOOT.contains(&ItemKind::EarringOfFortitude));
+        assert!(GEAR_LOOT.contains(&ItemKind::RingOfVigor));
     }
     #[test]
     fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
