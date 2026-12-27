@@ -9856,7 +9856,10 @@ impl DungeonState {
         for y in 0..H {
             for x in 0..W {
                 let index = y * W + x;
-                if !matches!(self.tiles[index], TILE_WALL | TILE_DOOR) {
+                if !matches!(
+                    self.tiles[index],
+                    TILE_WALL | TILE_HIDDEN_DOOR | TILE_DOOR
+                ) {
                     continue;
                 }
                 let mut borders_visible_open = false;
@@ -15936,6 +15939,29 @@ mod tests {
         let visible = state.compute_visibility();
         assert!(visible[5 * W + 7]);
         assert!(visible[4 * W + 7], "corner wall should be visible with the floor beside it");
+    }
+
+    #[test]
+    fn hidden_doors_reveal_like_walls_beside_visible_floor() {
+        let mut state = DungeonState::new_with_seed(6);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.px = 5;
+        state.py = 5;
+        state.tiles[5 * W + 5] = TILE_ROOM;
+        state.tiles[5 * W + 6] = TILE_ROOM;
+        state.tiles[5 * W + 7] = TILE_HIDDEN_DOOR;
+        state.monsters.clear();
+        let visible = state.compute_visibility();
+        assert!(
+            visible[5 * W + 7],
+            "hidden door beside visible floor is visible as a wall"
+        );
+        state.update_explored(&visible);
+        assert!(state.explored[5 * W + 7]);
+        assert_eq!(
+            DungeonState::terrain_look_text(TILE_HIDDEN_DOOR),
+            "A rough stone wall."
+        );
     }
 
     #[test]
