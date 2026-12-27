@@ -478,6 +478,16 @@ pub enum ItemKind {
     ScrollEnchantWeapon = 78,
     ScrollDestroyWeapon = 79,
     ScrollIdentify = 80,
+    EarringOfFortitude = 81,
+    EarringOfInsight = 82,
+    EarringOfWisdom = 83,
+    EarringOfStrength = 84,
+    EarringOfWarding = 85,
+    RingOfFocus = 86,
+    RingOfWarding = 87,
+    RingOfTheSage = 88,
+    RingOfVigor = 89,
+    RingOfSeeking = 90,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -566,7 +576,7 @@ impl Dice {
     }
 }
 
-const ITEM_KINDS: [ItemKind; 81] = [
+const ITEM_KINDS: [ItemKind; 91] = [
     ItemKind::Potion,
     ItemKind::Gold,
     ItemKind::RustyDagger,
@@ -648,6 +658,16 @@ const ITEM_KINDS: [ItemKind; 81] = [
     ItemKind::ScrollEnchantWeapon,
     ItemKind::ScrollDestroyWeapon,
     ItemKind::ScrollIdentify,
+    ItemKind::EarringOfFortitude,
+    ItemKind::EarringOfInsight,
+    ItemKind::EarringOfWisdom,
+    ItemKind::EarringOfStrength,
+    ItemKind::EarringOfWarding,
+    ItemKind::RingOfFocus,
+    ItemKind::RingOfWarding,
+    ItemKind::RingOfTheSage,
+    ItemKind::RingOfVigor,
+    ItemKind::RingOfSeeking,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -779,7 +799,17 @@ impl ItemKind {
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
             | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste => b'=',
+            | ItemKind::RingOfHaste
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding
+            | ItemKind::RingOfFocus
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor
+            | ItemKind::RingOfSeeking => b'=',
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -888,6 +918,16 @@ impl ItemKind {
             ItemKind::EarringOfLight => "earring of light",
             ItemKind::RingOfWisdom => "ring of wisdom",
             ItemKind::RingOfPresence => "ring of presence",
+            ItemKind::EarringOfFortitude => "earring of fortitude",
+            ItemKind::EarringOfInsight => "earring of insight",
+            ItemKind::EarringOfWisdom => "earring of wisdom",
+            ItemKind::EarringOfStrength => "earring of strength",
+            ItemKind::EarringOfWarding => "earring of warding",
+            ItemKind::RingOfFocus => "ring of focus",
+            ItemKind::RingOfWarding => "ring of warding",
+            ItemKind::RingOfTheSage => "ring of the sage",
+            ItemKind::RingOfVigor => "ring of vigor",
+            ItemKind::RingOfSeeking => "ring of seeking",
             ItemKind::RingOfLight => "ring of light",
             ItemKind::Scythe => "scythe",
             ItemKind::BootsOfSwiftness => "boots of swiftness",
@@ -1067,6 +1107,11 @@ impl ItemKind {
             | ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding
             | ItemKind::EarringOfLight => "an",
             ItemKind::FoodMeat => "some",
             _ => "a",
@@ -1124,6 +1169,16 @@ impl ItemKind {
                 | ItemKind::RingOfPresence
                 | ItemKind::RingOfLight
                 | ItemKind::RingOfHaste
+                | ItemKind::EarringOfFortitude
+                | ItemKind::EarringOfInsight
+                | ItemKind::EarringOfWisdom
+                | ItemKind::EarringOfStrength
+                | ItemKind::EarringOfWarding
+                | ItemKind::RingOfFocus
+                | ItemKind::RingOfWarding
+                | ItemKind::RingOfTheSage
+                | ItemKind::RingOfVigor
+                | ItemKind::RingOfSeeking
         )
     }
 
@@ -1198,7 +1253,17 @@ impl ItemKind {
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
             | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste => 1,
+            | ItemKind::RingOfHaste
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding
+            | ItemKind::RingOfFocus
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor
+            | ItemKind::RingOfSeeking => 1,
             ItemKind::IronHelmet
             | ItemKind::HelmOfInsight
             | ItemKind::GreatHelm
@@ -1242,7 +1307,8 @@ impl ItemKind {
             | ItemKind::RubyEarring
             | ItemKind::GoldRing
             | ItemKind::EarringOfLight
-            | ItemKind::RingOfWisdom => 3,
+            | ItemKind::RingOfWisdom
+            | ItemKind::EarringOfFortitude => 3,
             ItemKind::SteelLongsword
             | ItemKind::ChainMail
             | ItemKind::IronBoots
@@ -1253,13 +1319,19 @@ impl ItemKind {
             | ItemKind::Flail
             | ItemKind::TowerShield
             | ItemKind::GreatHelm
-            | ItemKind::Trident => 4,
+            | ItemKind::Trident
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::RingOfFocus => 4,
             ItemKind::SilveredSword
             | ItemKind::PlateArmor
             | ItemKind::GauntletsOfStrength
             | ItemKind::RubyRing
             | ItemKind::RingOfPower
-            | ItemKind::RingOfPresence => 6,
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => 6,
             ItemKind::HelmOfInsight | ItemKind::ElvenBoots | ItemKind::RingOfHaste => 7,
             ItemKind::BootsOfSwiftness
             | ItemKind::FlamingLongsword
@@ -1286,6 +1358,7 @@ impl ItemKind {
             ItemKind::CureDiseasePotion
             | ItemKind::ScrollDestroyArmor
             | ItemKind::ScrollDestroyWeapon => 3,
+            ItemKind::EarringOfWarding | ItemKind::RingOfWarding | ItemKind::RingOfSeeking => 5,
         }
     }
 
@@ -1328,7 +1401,12 @@ impl ItemKind {
             ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
-            | ItemKind::EarringOfLight => &EAR_SLOTS,
+            | ItemKind::EarringOfLight
+            | ItemKind::EarringOfFortitude
+            | ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::EarringOfWarding => &EAR_SLOTS,
             ItemKind::PaddedArmor
             | ItemKind::LeatherArmor
             | ItemKind::ChainMail
@@ -1345,7 +1423,12 @@ impl ItemKind {
             | ItemKind::RingOfWisdom
             | ItemKind::RingOfPresence
             | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste => &RING_SLOTS,
+            | ItemKind::RingOfHaste
+            | ItemKind::RingOfFocus
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor
+            | ItemKind::RingOfSeeking => &RING_SLOTS,
             ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
                 &GLOVES_ONLY
             }
@@ -1387,6 +1470,12 @@ impl ItemKind {
             ItemKind::RingOfPower => [2, -1, 0, 0, 0, 0],
             ItemKind::RingOfWisdom => [0, 0, 0, 0, 1, 0],
             ItemKind::RingOfPresence => [0, 0, 0, -1, 0, 2],
+            ItemKind::EarringOfFortitude => [0, 0, 1, 0, 0, 0],
+            ItemKind::EarringOfInsight | ItemKind::RingOfFocus => [0, 0, 0, 1, 0, 0],
+            ItemKind::EarringOfWisdom => [0, 0, 0, 0, 1, 0],
+            ItemKind::EarringOfStrength => [1, 0, 0, 0, 0, 0],
+            ItemKind::RingOfTheSage => [-1, 0, 0, 1, 1, 0],
+            ItemKind::RingOfVigor => [1, -1, 1, 0, 0, 0],
             ItemKind::GauntletsOfStrength => [2, 0, 0, 0, 0, 0],
             ItemKind::ElvenBoots => [0, 1, 0, 0, 0, 0],
             _ => [0; 6],
@@ -1406,6 +1495,44 @@ impl ItemKind {
     pub(crate) fn speed_bonus(self) -> i32 {
         match self {
             ItemKind::BootsOfSwiftness | ItemKind::RingOfHaste => 2,
+            _ => 0,
+        }
+    }
+
+    /// Percentage chance each turn to perform a free search.
+    pub(crate) fn search_chance(self) -> u32 {
+        match self {
+            ItemKind::RingOfSeeking => RING_OF_SEEKING_SEARCH_CHANCE,
+            _ => 0,
+        }
+    }
+
+    /// Percentage increase to hunger from wearing this jewelry.
+    pub(crate) fn hunger_increase_percent(self) -> u32 {
+        match self {
+            ItemKind::CopperEarring
+            | ItemKind::CopperRing
+            | ItemKind::SilverEarring
+            | ItemKind::SilverRing
+            | ItemKind::RubyEarring
+            | ItemKind::GoldRing
+            | ItemKind::EarringOfLight
+            | ItemKind::RingOfWisdom
+            | ItemKind::RingOfLight
+            | ItemKind::EarringOfFortitude => 5,
+            ItemKind::EarringOfInsight
+            | ItemKind::EarringOfWisdom
+            | ItemKind::EarringOfStrength
+            | ItemKind::RingOfFocus => 8,
+            ItemKind::EarringOfWarding
+            | ItemKind::RingOfWarding
+            | ItemKind::RingOfSeeking => 10,
+            ItemKind::RubyRing
+            | ItemKind::RingOfPower
+            | ItemKind::RingOfPresence
+            | ItemKind::RingOfTheSage
+            | ItemKind::RingOfVigor => 15,
+            ItemKind::RingOfHaste => 25,
             _ => 0,
         }
     }
@@ -1549,6 +1676,7 @@ impl ItemKind {
             ItemKind::IronHelmet | ItemKind::HelmOfInsight => 1,
             ItemKind::GreatHelm => 2,
             ItemKind::CopperRing | ItemKind::CopperEarring => 1,
+            ItemKind::EarringOfWarding | ItemKind::RingOfWarding => 2,
             ItemKind::LeatherTrousers
             | ItemKind::ClothGloves
             | ItemKind::LeatherGloves
@@ -1994,6 +2122,14 @@ impl Gear {
         bonus
     }
 
+    pub(crate) fn search_chance(&self) -> u32 {
+        self.kind.search_chance()
+    }
+
+    pub(crate) fn hunger_increase_percent(&self) -> u32 {
+        self.kind.hunger_increase_percent()
+    }
+
     pub(crate) fn name_with_article(&self) -> alloc::string::String {
         if self.unique > 0 || self.myth_id > 0 {
             self.name()
@@ -2254,7 +2390,7 @@ impl Monster {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Item {
     pub(crate) x: usize,
     pub(crate) y: usize,
@@ -2264,6 +2400,13 @@ pub(crate) struct Item {
     pub(crate) unique: u8,
     pub(crate) myth_id: u16,
     pub(crate) bonus_known: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Chest {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) contents: Vec<Item>,
 }
 
 impl Item {
@@ -2302,7 +2445,7 @@ const MIN_ROOM_H: i32 = 3;
 const FLAME_LIGHT_RADIUS: i32 = 2;
 const CAMPFIRE_LIGHT_RADIUS: i32 = 3;
 const MAX_SATIETY: i32 = 600;
-const HUNGER_PER_TURN: i32 = 2;
+const HUNGER_PER_TURN: i32 = 1;
 const HUNGER_WELL_FED_ABOVE: i32 = 400;
 const HUNGER_HUNGRY_AT: i32 = 250;
 const HUNGER_VERY_HUNGRY_AT: i32 = 100;
@@ -2312,7 +2455,7 @@ const IDENTIFY_SPELL_COST: i32 = 4;
 const HEAL_SPELL_COST: i32 = 4;
 const CURE_DISEASE_COST: i32 = 3;
 const CURE_POISON_COST: i32 = 3;
-const SMITE_SPELL_COST: i32 = 4;
+const SMITE_SPELL_COST: i32 = 5;
 const FIREBOLT_COST: i32 = 2;
 const SHIELD_COST: i32 = 4;
 const SLEEP_COST: i32 = 5;
@@ -2326,6 +2469,10 @@ const DIVINE_WARD_COST: i32 = 4;
 const SHIELD_DURATION: u8 = 4;
 const BLESS_DURATION: u8 = 5;
 const DIVINE_WARD_DURATION: u8 = 5;
+const PRAY_COOLDOWN_BASE: i32 = 500;
+const PRAY_COOLDOWN_JITTER: i32 = 150;
+const PRAY_EARLY_PENALTY_TURNS: u16 = 100;
+const PRAY_PROBLEM_HELP_CHANCE: u32 = 30;
 const LIGHT_SPELL_DURATION: u8 = 30;
 const BLINK_DISTANCE: i32 = 6;
 const TURN_UNDEAD_RADIUS: i32 = 3;
@@ -2344,6 +2491,10 @@ const TILE_ROOM: u8 = b'.';
 const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
 const TILE_DOOR_OPEN: u8 = b'\'';
+const TILE_HIDDEN_DOOR: u8 = 0x01;
+const TILE_CHEST: u8 = b'"';
+const SEARCH_RADIUS: i32 = 2;
+const RING_OF_SEEKING_SEARCH_CHANCE: u32 = 10;
 const TILE_STAIRS: u8 = b'>';
 const TILE_STATUE: u8 = b'&';
 const TILE_BONES: u8 = b'%';
@@ -2452,6 +2603,45 @@ pub(crate) enum EncounteredMonster {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum God {
+    Dawnmother = 0,
+    Duskfather = 1,
+}
+
+impl God {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Dawnmother),
+            1 => Some(Self::Duskfather),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Dawnmother => "Dawnmother",
+            Self::Duskfather => "Duskfather",
+        }
+    }
+
+    fn prayer_help(self) -> &'static str {
+        match self {
+            Self::Dawnmother => "heals half max HP, cures ailments, grants Bless",
+            Self::Duskfather => "grants Shield and Bless for 6 turns",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PrayerProblem {
+    Hunger,
+    Poison,
+    Disease,
+    LowHealth,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum HungerStage {
     WellFed,
     Normal,
@@ -2510,12 +2700,16 @@ pub struct DungeonState {
     pub(crate) named_mask: u16,
     pub(crate) class: CharacterClass,
     pub(crate) class_path: Option<ClassPath>,
+    pub(crate) god: God,
+    pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
     pub(crate) choosing_path: bool,
     pub(crate) turn: u64,
     pub(crate) rng: GameRng,
     pub(crate) items: Vec<Item>,
+    pub(crate) hidden_items: Vec<Item>,
+    pub(crate) chests: Vec<Chest>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
@@ -2562,7 +2756,7 @@ impl DungeonState {
 
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
-        let (tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
+        let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
         let monsters =
@@ -2570,12 +2764,28 @@ impl DungeonState {
         let mut unique_mask = 0u32;
         let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         let items = spawn_items(&tiles, &rooms, 1, &mut rng, &mut unique_mask, &mut mythic_mask);
+        let mut extras_rng = GameRng::new(seed ^ 0x6A09_E667_F3BC_C909);
+        let mut occupied: Vec<(usize, usize)> = items
+            .iter()
+            .map(|item| (item.x, item.y))
+            .chain(monsters.iter().map(|monster| (monster.x, monster.y)))
+            .collect();
+        occupied.push((px as usize, py as usize));
+        let hidden_items =
+            spawn_hidden_items(&tiles, &rooms, 1, &mut extras_rng, &occupied);
+        occupied.extend(hidden_items.iter().map(|item| (item.x, item.y)));
+        let chests = spawn_chests(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
         let mut equipment = [None; SLOT_COUNT];
         let mut starter_lantern = Gear::new(ItemKind::Lantern);
         starter_lantern.letter = b'a';
         equipment[GearSlot::LeftHand.index()] = Some(starter_lantern);
         let mut scroll_label_rng = GameRng::new(seed ^ 0x5C40_11A5_7EED);
         let scroll_labels = randomize_scroll_labels(&mut scroll_label_rng);
+        let god = if (seed.rotate_left(17) ^ seed) & 1 == 0 {
+            God::Dawnmother
+        } else {
+            God::Duskfather
+        };
 
         Self {
             tiles,
@@ -2601,12 +2811,16 @@ impl DungeonState {
             speed: 10,
             class: CharacterClass::Warrior,
             class_path: None,
+            god,
+            pray_cooldown: 0,
             level: 1,
             choosing_class: true,
             choosing_path: false,
             turn: 0,
             rng,
             items,
+            hidden_items,
+            chests,
             unique_mask,
             mythic_mask,
             named_mask,
@@ -3243,6 +3457,7 @@ impl DungeonState {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
                 TILE_DOOR => "You are standing at a closed door.",
                 TILE_DOOR_OPEN => "You are standing in an open doorway.",
+                TILE_CHEST => "You are standing beside a chest.",
                 TILE_CORRIDOR => "You are standing in a corridor.",
                 TILE_BONES => "You are standing among old bones.",
                 TILE_WEB => "You are standing in sticky spider webs.",
@@ -3356,12 +3571,13 @@ impl DungeonState {
 
     fn terrain_look_text(tile: u8) -> &'static str {
         match tile {
-            TILE_WALL => "A rough stone wall.",
+            TILE_WALL | TILE_HIDDEN_DOOR => "A rough stone wall.",
             TILE_ROCK => "Solid unworked rock.",
             TILE_ROOM => "An open dungeon floor.",
             TILE_CORRIDOR => "A narrow corridor.",
             TILE_DOOR => "A closed door.",
             TILE_DOOR_OPEN => "An open doorway.",
+            TILE_CHEST => "A sturdy wooden chest.",
             TILE_STAIRS => "A staircase leading down.",
             TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
             TILE_BONES => "Old bones scattered across the floor.",
@@ -4272,6 +4488,18 @@ impl DungeonState {
                 gear.speed_bonus()
             ));
         }
+        if gear.search_chance() > 0 {
+            text.push_str(&alloc::format!(
+                "It has a {}% chance each turn to search nearby for hidden things. ",
+                gear.search_chance()
+            ));
+        }
+        if gear.hunger_increase_percent() > 0 {
+            text.push_str(&alloc::format!(
+                "It increases hunger rate by {}%. ",
+                gear.hunger_increase_percent()
+            ));
+        }
 
         if kind == ItemKind::Lantern {
             return Some(alloc::string::String::from(
@@ -4386,7 +4614,16 @@ impl DungeonState {
                 }
                 effects.push_str(&parts);
             }
-            if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 {
+            if gear.hunger_increase_percent() > 0 {
+                if !effects.is_empty() {
+                    effects.push_str(" and ");
+                }
+                effects.push_str(&alloc::format!(
+                    "increases hunger rate by {}%",
+                    gear.hunger_increase_percent()
+                ));
+            }
+            if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 || gear.search_chance() > 0 {
                 return Some(alloc::format!(
                     "{}{} {}{}",
                     myth_intro,
@@ -4698,8 +4935,9 @@ impl DungeonState {
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ref = Self::monster_reference(monster_name, monster_proper);
         let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let intelligence_bonus = self.intelligence.max(0) / 4;
         let roll = Dice::new(1, 4).roll(&mut self.rng);
-        let mut damage = roll + level;
+        let mut damage = roll + level + intelligence_bonus;
         if self.class_path == Some(ClassPath::Arcanist) {
             damage += 2;
         }
@@ -4723,11 +4961,12 @@ impl DungeonState {
         };
         self.set_message(&text);
         self.record_debug(alloc::format!(
-            "Wizard cast Magic Missile for {} mana ({} remaining): 1d4 rolled {} + level {} = {} damage to {} (hp {}).",
+            "Wizard cast Magic Missile for {} mana ({} remaining): 1d4 rolled {} + level {} + INT/4 {} = {} damage to {} (hp {}).",
             MAGIC_MISSILE_COST,
             self.mana,
             roll,
             level,
+            intelligence_bonus,
             damage,
             monster_name,
             self.monsters[monster_index].hp.max(0)
@@ -5361,9 +5600,9 @@ impl DungeonState {
         let monster_name = self.monsters[monster_index].name();
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ref = Self::monster_reference(monster_name, monster_proper);
-        let level = self.level.max(1).min(i32::MAX as u32) as i32;
+        let intelligence_bonus = self.intelligence.max(0) / 3;
         let roll = Dice::new(1, 6).roll(&mut self.rng);
-        let mut raw = roll + level / 2;
+        let mut raw = roll + intelligence_bonus;
         if self.class_path == Some(ClassPath::Arcanist) {
             raw += 2;
         }
@@ -5380,11 +5619,11 @@ impl DungeonState {
         );
         self.set_message(&text);
         self.record_debug(alloc::format!(
-            "Wizard cast Firebolt for {} mana ({} remaining): 1d6 rolled {} + {} = {} raw x{} = {} fire damage to {} (hp {}).",
+            "Wizard cast Firebolt for {} mana ({} remaining): 1d6 rolled {} + INT/3 {} = {} raw x{} = {} fire damage to {} (hp {}).",
             FIREBOLT_COST,
             self.mana,
             roll,
-            level / 2,
+            intelligence_bonus,
             raw,
             multiplier,
             damage,
@@ -5417,7 +5656,7 @@ impl DungeonState {
         let monster_name = self.monsters[monster_index].name();
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ref = Self::monster_reference(monster_name, monster_proper);
-        let roll = Dice::new(1, 8).roll(&mut self.rng);
+        let roll = Dice::new(1, 6).roll(&mut self.rng);
         let mut raw = roll + self.wisdom.max(0) / 2;
         if self.class_path == Some(ClassPath::Exorcist) {
             raw += 2;
@@ -5438,7 +5677,7 @@ impl DungeonState {
         );
         self.set_message(&text);
         self.record_debug(alloc::format!(
-            "Cleric cast Sacred Flame for {} mana ({} remaining): 1d8 rolled {} + WIS/2 {} = {} raw x{} = {} radiant damage to {} (hp {}).",
+            "Cleric cast Sacred Flame for {} mana ({} remaining): 1d6 rolled {} + WIS/2 {} = {} raw x{} = {} radiant damage to {} (hp {}).",
             SACRED_FLAME_COST,
             self.mana,
             roll,
@@ -8129,7 +8368,7 @@ impl DungeonState {
     fn descend(&mut self) {
         self.depth += 1;
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
-        let (tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
+        let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
         let mut named_mask = self.named_mask;
@@ -8147,6 +8386,24 @@ impl DungeonState {
         self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
         self.unique_mask = unique_mask;
         self.mythic_mask = mythic_mask;
+        let mut extras_rng = GameRng::new(self.seed ^ 0x6A09_E667_F3BC_C909);
+        let mut occupied: Vec<(usize, usize)> = self
+            .items
+            .iter()
+            .map(|item| (item.x, item.y))
+            .chain(self.monsters.iter().map(|monster| (monster.x, monster.y)))
+            .collect();
+        occupied.push((px as usize, py as usize));
+        self.hidden_items =
+            spawn_hidden_items(&tiles, &rooms, self.depth, &mut extras_rng, &occupied);
+        occupied.extend(self.hidden_items.iter().map(|item| (item.x, item.y)));
+        self.chests = spawn_chests(
+            &mut tiles,
+            &rooms,
+            self.depth,
+            &mut extras_rng,
+            &occupied,
+        );
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
@@ -8610,6 +8867,7 @@ impl DungeonState {
     }
 
     pub(crate) fn select_class(&mut self, class: CharacterClass) {
+        let initial_selection = self.choosing_class;
         self.class = class;
         self.class_path = None;
         self.choosing_path = false;
@@ -8617,10 +8875,26 @@ impl DungeonState {
         self.path_cooldown = 0;
         self.roll_starting_stats();
         self.mana = self.max_mana();
+        if initial_selection {
+            let starting_weapon = match class {
+                CharacterClass::Rogue => Some(ItemKind::RustyDagger),
+                CharacterClass::Ranger => Some(ItemKind::ShortBow),
+                _ => None,
+            };
+            if let Some(kind) = starting_weapon {
+                if self.equipment[GearSlot::RightHand.index()].is_none() {
+                    let mut weapon = Gear::new(kind);
+                    weapon.letter = b'b';
+                    self.equipment[GearSlot::RightHand.index()] = Some(weapon);
+                }
+            }
+        }
         self.choosing_class = false;
-        let mut msg = alloc::string::String::from("You begin as a ");
-        msg.push_str(class.label());
-        msg.push('.');
+        let msg = alloc::format!(
+            "You begin as a {} and follow the {}.",
+            class.label(),
+            self.god.label()
+        );
         self.replace_message(&msg);
     }
 
@@ -8933,6 +9207,7 @@ impl DungeonState {
                 "Move: hjkl/yubn/arrows/1-9",
                 "Run: Shift+arrows",
                 "Get: ,    Look: : or /",
+                "Search: s   Loot: #loot Enter",
                 "Inventory: i",
                 "Equip: w then letter",
                 "Unequip: T then letter",
@@ -8946,6 +9221,7 @@ impl DungeonState {
                 "Options: O   Help: ?",
                 "Debug: D   Examine: #examine",
                 "Monster lore: #monster Enter",
+                "Pray: #pray Enter",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -9152,7 +9428,7 @@ impl DungeonState {
         ctx.set_sgr(92);
         ctx.print("  R - Rogue\n");
         ctx.reset_style();
-        ctx.print("      Finesse weapons add half your Dexterity to damage.\n\n");
+        ctx.print("      Finesse weapons and Sneak Attack; starts with a dagger.\n\n");
         ctx.set_sgr(95);
         ctx.print("  P - Paladin\n");
         ctx.reset_style();
@@ -9168,7 +9444,7 @@ impl DungeonState {
         ctx.set_sgr(92);
         ctx.print("  A - Ranger\n");
         ctx.reset_style();
-        ctx.print("      Dexterity sharpens ranged weapons and finesse.\n\n");
+        ctx.print("      Dexterity sharpens ranged weapons; starts with a short bow.\n\n");
         ctx.set_sgr(95);
         ctx.print("  M - Bard\n");
         ctx.reset_style();
@@ -9242,13 +9518,14 @@ impl DungeonState {
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
         if self.options.graphical_tiles {
             match tile {
-                TILE_WALL => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
+                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
                 TILE_ROOM => {
                     let color = if self.options.color && !visible { 32 } else { 92 };
                     self.draw_tile(ctx, 0xFA, color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
+                TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
@@ -9264,13 +9541,14 @@ impl DungeonState {
             }
         } else {
             match tile {
-                TILE_WALL => self.draw_tile(ctx, b'#', 37),
+                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, b'#', 37),
                 TILE_ROOM => {
                     let color = if self.options.color && !visible { 32 } else { 92 };
                     self.draw_tile(ctx, b'.', color)
                 }
                 TILE_DOOR => self.draw_tile(ctx, b'+', 33),
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
+                TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
@@ -9501,7 +9779,7 @@ impl DungeonState {
         }
         matches!(
             self.tiles[(y as usize) * W + (x as usize)],
-            TILE_WALL | TILE_DOOR | TILE_DOOR_OPEN
+            TILE_WALL | TILE_DOOR | TILE_DOOR_OPEN | TILE_HIDDEN_DOOR
         )
     }
 
@@ -9534,6 +9812,318 @@ impl DungeonState {
                 self.set_message("There are no stairs here.");
             }
         }
+    }
+
+    fn perform_search(&mut self, announce_empty: bool) -> (usize, usize) {
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let mut found_items: Vec<alloc::string::String> = Vec::new();
+        let mut remaining = Vec::new();
+        let hidden_items = core::mem::take(&mut self.hidden_items);
+        for item in hidden_items {
+            let dx = (item.x as i32 - px).abs();
+            let dy = (item.y as i32 - py).abs();
+            if dx.max(dy) <= SEARCH_RADIUS {
+                found_items.push(self.pickup_item_label(&item));
+                self.items.push(item);
+            } else {
+                remaining.push(item);
+            }
+        }
+        self.hidden_items = remaining;
+
+        let mut found_doors = 0usize;
+        let min_x = (px - SEARCH_RADIUS).max(0);
+        let max_x = (px + SEARCH_RADIUS).min(W as i32 - 1);
+        let min_y = (py - SEARCH_RADIUS).max(0);
+        let max_y = (py + SEARCH_RADIUS).min(H as i32 - 1);
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let index = (y as usize) * W + x as usize;
+                if self.tiles[index] == TILE_HIDDEN_DOOR {
+                    self.tiles[index] = TILE_DOOR;
+                    self.explored[index] = true;
+                    found_doors += 1;
+                }
+            }
+        }
+
+        let found_item_count = found_items.len();
+        if announce_empty || found_item_count > 0 || found_doors > 0 {
+            let mut msg = alloc::string::String::from("You search the area.");
+            if !found_items.is_empty() {
+                msg.push_str(&alloc::format!(
+                    " You discover {} hidden item{}: ",
+                    found_items.len(),
+                    if found_items.len() == 1 { "" } else { "s" }
+                ));
+                for (index, label) in found_items.iter().enumerate() {
+                    if index > 0 {
+                        msg.push_str(", ");
+                    }
+                    msg.push_str(label);
+                }
+                msg.push('.');
+            }
+            if found_doors > 0 {
+                msg.push_str(&alloc::format!(
+                    " You discover {} hidden door{}.",
+                    found_doors,
+                    if found_doors == 1 { "" } else { "s" }
+                ));
+            }
+            if found_items.is_empty() && found_doors == 0 {
+                msg.push_str(" You find nothing hidden.");
+            }
+            self.set_message(&msg);
+            self.record_debug(alloc::format!(
+                "Search found {} hidden item(s) and {} hidden door(s).",
+                found_item_count,
+                found_doors
+            ));
+        }
+        (found_item_count, found_doors)
+    }
+
+    fn search(&mut self) {
+        let _ = self.perform_search(true);
+    }
+
+    fn tick_ring_search(&mut self) {
+        let chance = self
+            .equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.search_chance())
+            .max()
+            .unwrap_or(0);
+        if chance > 0 && self.rng.next_u32() % 100 < chance {
+            let (items, doors) = self.perform_search(false);
+            if items > 0 || doors > 0 {
+                self.record_debug(alloc::format!(
+                    "Ring of seeking triggered a free search, finding {} item(s) and {} door(s).",
+                    items,
+                    doors
+                ));
+            }
+        }
+    }
+
+    fn loot_chest(&mut self) -> bool {
+        let px = self.px as i32;
+        let py = self.py as i32;
+        let mut best: Option<(usize, i32)> = None;
+        for (index, chest) in self.chests.iter().enumerate() {
+            let distance = (chest.x as i32 - px)
+                .abs()
+                .max((chest.y as i32 - py).abs());
+            if distance <= 1 && best.map(|(_, d)| distance < d).unwrap_or(true) {
+                best = Some((index, distance));
+            }
+        }
+        let Some((index, _)) = best else {
+            self.replace_message("There is no chest here to loot.");
+            return false;
+        };
+        let chest = self.chests.remove(index);
+        let (cx, cy) = (chest.x, chest.y);
+        if self.tiles[cy * W + cx] == TILE_CHEST {
+            self.tiles[cy * W + cx] = TILE_ROOM;
+        }
+        let mut found: Vec<alloc::string::String> = Vec::new();
+        for mut item in chest.contents {
+            item.x = cx;
+            item.y = cy;
+            found.push(self.pickup_item_label(&item));
+            self.items.push(item);
+        }
+        if found.is_empty() {
+            self.set_message("The chest is empty.");
+        } else {
+            let mut msg = alloc::string::String::from("You loot the chest and find ");
+            for (index, label) in found.iter().enumerate() {
+                if index > 0 {
+                    msg.push_str(", ");
+                }
+                msg.push_str(label);
+            }
+            msg.push('.');
+            self.set_message(&msg);
+        }
+        self.record_debug(alloc::format!(
+            "Player looted a chest at ({}, {}) with {} item(s).",
+            cx,
+            cy,
+            found.len()
+        ));
+        true
+    }
+
+    fn biggest_prayer_problem(&self) -> Option<PrayerProblem> {
+        let mut best: Option<(i32, PrayerProblem)> = None;
+        let mut consider = |score: i32, problem: PrayerProblem| {
+            if score > 0 && best.map(|(best_score, _)| score > best_score).unwrap_or(true) {
+                best = Some((score, problem));
+            }
+        };
+        let hunger_score = match self.hunger_stage() {
+            HungerStage::Starving => 90,
+            HungerStage::VeryHungry => 70,
+            HungerStage::Hungry => 40,
+            HungerStage::Normal | HungerStage::WellFed => 0,
+        };
+        consider(hunger_score, PrayerProblem::Hunger);
+        if self.poisoned_turns > 0 {
+            consider(45 + self.poisoned_turns.min(30) as i32, PrayerProblem::Poison);
+        }
+        if self.diseased {
+            consider(60, PrayerProblem::Disease);
+        }
+        let max_hp = self.max_hp().max(1);
+        let missing = (max_hp - self.hit_points.clamp(0, max_hp)).max(0);
+        if missing > 0 {
+            consider(missing * 100 / max_hp, PrayerProblem::LowHealth);
+        }
+        best.map(|(_, problem)| problem)
+    }
+
+    fn apply_prayer_problem_help(&mut self, problem: PrayerProblem) -> bool {
+        let god = self.god.label();
+        match problem {
+            PrayerProblem::Hunger => {
+                if self.satiety >= MAX_SATIETY {
+                    return false;
+                }
+                self.satiety = MAX_SATIETY;
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} grants you a sustaining boon.",
+                    god
+                ));
+            }
+            PrayerProblem::Poison => {
+                if self.poisoned_turns == 0 {
+                    return false;
+                }
+                self.poisoned_turns = 0;
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} purges the poison from your veins.",
+                    god
+                ));
+            }
+            PrayerProblem::Disease => {
+                if !self.diseased {
+                    return false;
+                }
+                self.diseased = false;
+                self.hit_points = self.hit_points.min(self.max_hp());
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} cleanses your disease.",
+                    god
+                ));
+            }
+            PrayerProblem::LowHealth => {
+                let max_hp = self.max_hp();
+                if self.hit_points >= max_hp {
+                    return false;
+                }
+                self.hit_points = max_hp;
+                self.set_message(&alloc::format!(
+                    "Moved by your need, {} mends your wounds completely.",
+                    god
+                ));
+            }
+        }
+        true
+    }
+
+    fn roll_pray_cooldown(&mut self) -> u16 {
+        let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
+        let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
+        let wisdom_reduction = self.wisdom.max(0) / 2;
+        (PRAY_COOLDOWN_BASE + jitter - wisdom_reduction)
+            .clamp(200, u16::MAX as i32) as u16
+    }
+
+    fn pray(&mut self) -> bool {
+        if self.pray_cooldown > 0 {
+            let remaining = self.pray_cooldown;
+            self.pray_cooldown = self
+                .pray_cooldown
+                .saturating_add(PRAY_EARLY_PENALTY_TURNS);
+            let msg = alloc::format!(
+                "{} is silent for now ({} turns remaining). Your impatience adds {} turns of penance ({} remaining).",
+                self.god.label(),
+                remaining,
+                PRAY_EARLY_PENALTY_TURNS,
+                self.pray_cooldown
+            );
+            self.replace_message(&msg);
+            self.record_debug(alloc::format!(
+                "Prayed too early; cooldown extended from {} to {} turns.",
+                remaining,
+                self.pray_cooldown
+            ));
+            return false;
+        }
+        let god = self.god;
+        match god {
+            God::Dawnmother => {
+                let before = self.hit_points;
+                let heal = (self.max_hp() / 2).max(12);
+                self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                let restored = self.hit_points - before;
+                let cured = self.poisoned_turns > 0 || self.diseased;
+                self.poisoned_turns = 0;
+                self.diseased = false;
+                self.bless_turns = self.bless_turns.max(5);
+                let mut msg = if restored > 0 {
+                    alloc::format!(
+                        "The Dawnmother answers your prayer, restoring {} hit points.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from("The Dawnmother answers your prayer.")
+                };
+                if cured {
+                    msg.push_str(" Your ailments fade.");
+                }
+                msg.push_str(" You feel blessed.");
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Dawnmother restored {} HP, cured ailments: {}, and granted Bless for 5 turns.",
+                    restored,
+                    cured
+                ));
+            }
+            God::Duskfather => {
+                self.shield_turns = self.shield_turns.max(6);
+                self.bless_turns = self.bless_turns.max(6);
+                self.set_message(
+                    "The Duskfather answers your prayer, shrouding you in shadow and guiding your strikes.",
+                );
+                self.record_debug(alloc::string::String::from(
+                    "Prayer to Duskfather granted Shield and Bless for 6 turns.",
+                ));
+            }
+        }
+        if let Some(problem) = self.biggest_prayer_problem() {
+            if self.rng.next_u32() % 100 < PRAY_PROBLEM_HELP_CHANCE {
+                if self.apply_prayer_problem_help(problem) {
+                    self.record_debug(alloc::format!(
+                        "{} also chose to help with your {}.",
+                        self.god.label(),
+                        match problem {
+                            PrayerProblem::Hunger => "hunger",
+                            PrayerProblem::Poison => "poison",
+                            PrayerProblem::Disease => "disease",
+                            PrayerProblem::LowHealth => "low health",
+                        }
+                    ));
+                }
+            }
+        }
+        self.pray_cooldown = self.roll_pray_cooldown();
+        true
     }
 
     fn command_char(key: GameKey) -> Option<u8> {
@@ -9582,7 +10172,15 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 5] = [b"#quit", b"#down", b"#descend", b"#examine", b"#monster"];
+        const COMMANDS: [&[u8]; 7] = [
+            b"#quit",
+            b"#down",
+            b"#descend",
+            b"#examine",
+            b"#monster",
+            b"#pray",
+            b"#loot",
+        ];
 
         let Some(ch) = Self::command_char(key) else {
             self.command_buf.clear();
@@ -9637,6 +10235,16 @@ impl DungeonState {
                             self.replace_message("Which monster? [a-r]  < > change page");
                         }
                     }
+                    b"#pray" => {
+                        if self.pray() {
+                            self.end_turn();
+                        }
+                    }
+                    b"#loot" => {
+                        if self.loot_chest() {
+                            self.end_turn();
+                        }
+                    }
                     _ => self.replace_message("Unknown command."),
                 }
             }
@@ -9678,6 +10286,17 @@ impl DungeonState {
             self.level
         );
         ctx.reset_style();
+        crate::cprint!(
+            ctx.console_mut(),
+            " Patron: {}  Prayer ready in {} turns\n",
+            self.god.label(),
+            self.pray_cooldown
+        );
+        crate::cprint!(
+            ctx.console_mut(),
+            " Prayer: {}\n",
+            self.god.prayer_help()
+        );
         crate::cprint!(
             ctx.console_mut(),
             " HP {}/{}  AC {}  XP {}/{}  Gold {}  Depth {}  Turns {}\n",
@@ -10199,10 +10818,19 @@ impl DungeonState {
             let target_asleep = self.monsters[monster_index].sleep_turns > 0;
             let target_full = self.monsters[monster_index].hp
                 == self.monsters[monster_index].max_hp;
-            let sneak = if self.class_path == Some(ClassPath::Assassin)
-                && (target_asleep || target_full)
-            {
-                3 + (self.level / 5) as i32
+            let sneak = if self.class == CharacterClass::Rogue {
+                let eligible = target_asleep
+                    || target_full
+                    || self.class_path == Some(ClassPath::Assassin);
+                if eligible {
+                    if self.class_path == Some(ClassPath::Assassin) {
+                        3 + (self.level / 2) as i32
+                    } else {
+                        1 + (self.level / 3) as i32
+                    }
+                } else {
+                    0
+                }
             } else {
                 0
             };
@@ -11108,9 +11736,23 @@ impl DungeonState {
         }
     }
 
+    fn jewelry_hunger_percent(&self) -> u32 {
+        self.equipment
+            .iter()
+            .flatten()
+            .map(|gear| gear.hunger_increase_percent())
+            .sum()
+    }
+
     fn tick_hunger(&mut self) {
         let before = self.hunger_stage();
-        self.satiety = self.satiety.saturating_sub(HUNGER_PER_TURN);
+        let bonus = self.jewelry_hunger_percent() as u128;
+        let scaled = HUNGER_PER_TURN.max(0) as u128 * (100 + bonus);
+        let turn = self.turn.max(1) as u128;
+        let previous = (turn - 1) * scaled / 100;
+        let current = turn * scaled / 100;
+        let hunger = (current - previous) as i32;
+        self.satiety = self.satiety.saturating_sub(hunger);
         let after = self.hunger_stage();
         if after != before {
             match after {
@@ -11138,6 +11780,9 @@ impl DungeonState {
 
     fn end_turn(&mut self) {
         self.turn += 1;
+        if self.pray_cooldown > 0 {
+            self.pray_cooldown -= 1;
+        }
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
             if !self.monsters[index].is_alive() {
@@ -11240,6 +11885,7 @@ impl DungeonState {
         if !self.is_dead() {
             self.tick_path_end_of_turn();
             self.tick_timed_buffs();
+            self.tick_ring_search();
         }
     }
 
@@ -11634,6 +12280,10 @@ impl GameState for DungeonState {
                         self.record_debug(alloc::string::String::from("Player waited one turn."));
                         self.end_turn();
                     }
+                    GameKey::Char(b's') => {
+                        self.search();
+                        self.end_turn();
+                    }
                     GameKey::Char(b'>') => {
                         self.try_descend();
                     }
@@ -11963,7 +12613,7 @@ impl ClassPath {
         match self {
             Self::Berserker => "Bloodlust, reckless fury, and Rage.",
             Self::Bulwark => "Shield mastery, damage reduction, and Shield Bash.",
-            Self::Assassin => "Sneak attack, venom, Shadow Strike, Venom Cloud.",
+            Self::Assassin => "Upgraded Sneak Attack, venom, Shadow Strike, Venom Cloud.",
             Self::Shadowdancer => "Evasion, Smoke Bomb, and Mirror Image.",
             Self::Crusader => "Stronger Smite, Cleaving Smite, and Consecrate.",
             Self::Warden => "Greater wards, stronger Heal, Aegis, and Sanctuary.",
@@ -12348,8 +12998,7 @@ fn generate_cavern_base<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room> 
     }
 
     // Connect the entrance chamber to the cavern with a doorway and tunnel.
-    let open_door = rng.next_u32() % 2 == 0;
-    set_door_tile(tiles, 14, 15, open_door);
+    set_door_tile(tiles, 14, 15, rng);
     carve_h_tunnel(tiles, 15, 23, 15);
     vec![entrance, camp]
 }
@@ -12392,28 +13041,45 @@ fn generate_spider_hollow<R: RngCore>(tiles: &mut [u8], rng: &mut R) -> Vec<Room
     }
     rooms
 }
-const MYTHIC_MONSTERS: [MonsterKind; 16] = [
-    MonsterKind::Sphinx,
-    MonsterKind::Griffin,
-    MonsterKind::Kitsune,
-    MonsterKind::Jiangshi,
-    MonsterKind::Rakshasa,
-    MonsterKind::Oni,
-    MonsterKind::Dullahan,
-    MonsterKind::Banshee,
-    MonsterKind::Wendigo,
-    MonsterKind::Draugr,
-    MonsterKind::Ifrit,
-    MonsterKind::Manticore,
-    MonsterKind::FeatheredSerpent,
-    MonsterKind::Taniwha,
-    MonsterKind::Bunyip,
-    MonsterKind::Rusalka,
+const MYTHIC_MONSTERS: [(MonsterKind, u32); 16] = [
+    (MonsterKind::Sphinx, 4),
+    (MonsterKind::Griffin, 4),
+    (MonsterKind::Kitsune, 4),
+    (MonsterKind::Banshee, 4),
+    (MonsterKind::Bunyip, 4),
+    (MonsterKind::Rusalka, 4),
+    (MonsterKind::Jiangshi, 6),
+    (MonsterKind::Rakshasa, 6),
+    (MonsterKind::Oni, 6),
+    (MonsterKind::Dullahan, 6),
+    (MonsterKind::Wendigo, 6),
+    (MonsterKind::Draugr, 6),
+    (MonsterKind::Manticore, 6),
+    (MonsterKind::FeatheredSerpent, 8),
+    (MonsterKind::Taniwha, 8),
+    (MonsterKind::Ifrit, 8),
 ];
+
+fn choose_mythic_monster<R: RngCore>(depth: u32, rng: &mut R) -> Option<MonsterKind> {
+    let mut candidates = [MonsterKind::Rat; MYTHIC_MONSTERS.len()];
+    let mut count = 0usize;
+    for &(kind, min_depth) in MYTHIC_MONSTERS.iter() {
+        if depth >= min_depth {
+            candidates[count] = kind;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some(candidates[(rng.next_u32() as usize) % count])
+}
 
 fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
     if depth >= 4 && rng.next_u32() % 100 < (depth * 4).min(35) {
-        return MYTHIC_MONSTERS[(rng.next_u32() as usize) % MYTHIC_MONSTERS.len()];
+        if let Some(kind) = choose_mythic_monster(depth, rng) {
+            return kind;
+        }
     }
     let roll = rng.next_u32() % 100;
     match depth {
@@ -12460,22 +13126,58 @@ fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> MonsterKind {
             else if roll < 95 { MonsterKind::Minotaur }
             else { MonsterKind::Troll }
         }
-        _ => {
-            if roll < 7 { MonsterKind::Goblin }
-            else if roll < 13 { MonsterKind::GoblinArcher }
-            else if roll < 21 { MonsterKind::Hobgoblin }
-            else if roll < 30 { MonsterKind::Orc }
-            else if roll < 38 { MonsterKind::OrcArcher }
-            else if roll < 46 { MonsterKind::Bugbear }
-            else if roll < 54 { MonsterKind::Ogre }
-            else if roll < 62 { MonsterKind::Skeleton }
-            else if roll < 69 { MonsterKind::Troll }
-            else if roll < 76 { MonsterKind::Wraith }
-            else if roll < 81 { MonsterKind::FrostTroll }
-            else if roll < 85 { MonsterKind::FireImp }
+        5..=6 => {
+            if roll < 5 { MonsterKind::Goblin }
+            else if roll < 10 { MonsterKind::GoblinArcher }
+            else if roll < 16 { MonsterKind::Hobgoblin }
+            else if roll < 24 { MonsterKind::Orc }
+            else if roll < 31 { MonsterKind::OrcArcher }
+            else if roll < 38 { MonsterKind::Bugbear }
+            else if roll < 48 { MonsterKind::Ogre }
+            else if roll < 57 { MonsterKind::Skeleton }
+            else if roll < 65 { MonsterKind::Troll }
+            else if roll < 72 { MonsterKind::Wraith }
+            else if roll < 78 { MonsterKind::FrostTroll }
+            else if roll < 83 { MonsterKind::FireImp }
             else if roll < 89 { MonsterKind::Zealot }
-            else if roll < 93 { MonsterKind::Minotaur }
-            else if roll < 96 { MonsterKind::DragonWhelp }
+            else if roll < 95 { MonsterKind::Minotaur }
+            else { MonsterKind::GiantSpider }
+        }
+        7..=8 => {
+            if roll < 3 { MonsterKind::Goblin }
+            else if roll < 6 { MonsterKind::GoblinArcher }
+            else if roll < 10 { MonsterKind::Hobgoblin }
+            else if roll < 15 { MonsterKind::Orc }
+            else if roll < 19 { MonsterKind::OrcArcher }
+            else if roll < 24 { MonsterKind::Bugbear }
+            else if roll < 32 { MonsterKind::Ogre }
+            else if roll < 40 { MonsterKind::Skeleton }
+            else if roll < 48 { MonsterKind::Troll }
+            else if roll < 57 { MonsterKind::Wraith }
+            else if roll < 65 { MonsterKind::FrostTroll }
+            else if roll < 70 { MonsterKind::FireImp }
+            else if roll < 78 { MonsterKind::Zealot }
+            else if roll < 84 { MonsterKind::Minotaur }
+            else if roll < 90 { MonsterKind::DragonWhelp }
+            else if roll < 95 { MonsterKind::Lich }
+            else { MonsterKind::GiantSpider }
+        }
+        _ => {
+            if roll < 1 { MonsterKind::Goblin }
+            else if roll < 2 { MonsterKind::GoblinArcher }
+            else if roll < 4 { MonsterKind::Hobgoblin }
+            else if roll < 7 { MonsterKind::Orc }
+            else if roll < 9 { MonsterKind::OrcArcher }
+            else if roll < 12 { MonsterKind::Bugbear }
+            else if roll < 20 { MonsterKind::Ogre }
+            else if roll < 30 { MonsterKind::Skeleton }
+            else if roll < 39 { MonsterKind::Troll }
+            else if roll < 50 { MonsterKind::Wraith }
+            else if roll < 60 { MonsterKind::FrostTroll }
+            else if roll < 67 { MonsterKind::FireImp }
+            else if roll < 77 { MonsterKind::Zealot }
+            else if roll < 84 { MonsterKind::Minotaur }
+            else if roll < 91 { MonsterKind::DragonWhelp }
             else if roll < 98 { MonsterKind::Lich }
             else { MonsterKind::GiantSpider }
         }
@@ -12550,10 +13252,10 @@ fn spawn_named_monster_in_room<R: RngCore>(
     avoid: Option<(i32, i32)>,
     named_mask: &mut u16,
     id: u8,
-) {
+) -> bool {
     let bit = 1u16 << (id - 1);
     if *named_mask & bit != 0 {
-        return;
+        return false;
     }
     if let Some(def) = named_def(id) {
         let mut monster = Monster::new(def.kind, 0, 0, depth);
@@ -12563,8 +13265,10 @@ fn spawn_named_monster_in_room<R: RngCore>(
         monster.name_id = def.id;
         if place_monster_in_room(tiles, room, rng, monsters, avoid, monster) {
             *named_mask |= bit;
+            return true;
         }
     }
+    false
 }
 
 fn spawn_themed_room<R: RngCore>(
@@ -12575,7 +13279,7 @@ fn spawn_themed_room<R: RngCore>(
     monsters: &mut Vec<Monster>,
     avoid: Option<(i32, i32)>,
     named_mask: &mut u16,
-) {
+) -> bool {
     match room.theme {
         RoomTheme::MedusaGallery => {
             if let Some(monster) = legendary_id_by_name("Medusa")
@@ -12583,6 +13287,7 @@ fn spawn_themed_room<R: RngCore>(
             {
                 place_monster_in_room(tiles, room, rng, monsters, avoid, monster);
             }
+            false
         }
         RoomTheme::MinotaurMaze => {
             place_monster_in_room(
@@ -12593,6 +13298,7 @@ fn spawn_themed_room<R: RngCore>(
                 avoid,
                 Monster::new(MonsterKind::Minotaur, 0, 0, depth),
             );
+            false
         }
         RoomTheme::LichCrypt => {
             place_monster_in_room(
@@ -12603,6 +13309,7 @@ fn spawn_themed_room<R: RngCore>(
                 avoid,
                 Monster::new(MonsterKind::Lich, 0, 0, depth),
             );
+            false
         }
         RoomTheme::SpiderNest => {
             let count = if depth >= 6 { 3 } else { 2 };
@@ -12616,6 +13323,7 @@ fn spawn_themed_room<R: RngCore>(
                     Monster::new(MonsterKind::GiantSpider, 0, 0, depth),
                 );
             }
+            false
         }
         RoomTheme::GoblinBurrow => {
             let choices: &[MonsterKind] = if depth >= 4 {
@@ -12646,6 +13354,7 @@ fn spawn_themed_room<R: RngCore>(
                     Monster::new(kind, 0, 0, depth),
                 );
             }
+            false
         }
         RoomTheme::DragonRoost
         | RoomTheme::WraithCrypt
@@ -12657,13 +13366,34 @@ fn spawn_themed_room<R: RngCore>(
         | RoomTheme::ManticoreAerie
         | RoomTheme::SphinxSanctum
         | RoomTheme::DeathlessTomb => {
-            if let Some(id) = room_theme_named_monster_id(room.theme) {
+            let spawned_boss = if let Some(id) = room_theme_named_monster_id(room.theme) {
                 spawn_named_monster_in_room(
                     tiles, room, depth, rng, monsters, avoid, named_mask, id
-                );
+                )
+            } else {
+                false
+            };
+            if !spawned_boss {
+                // The boss has already been defeated this run; keep the theme
+                // threatening with a pair of elite guards instead of an empty room.
+                if let Some(def) =
+                    room_theme_named_monster_id(room.theme).and_then(named_def)
+                {
+                    for _ in 0..2 {
+                        place_monster_in_room(
+                            tiles,
+                            room,
+                            rng,
+                            monsters,
+                            avoid,
+                            Monster::new(def.kind, 0, 0, depth),
+                        );
+                    }
+                }
             }
+            spawned_boss
         }
-        RoomTheme::Ordinary => {}
+        RoomTheme::Ordinary => false,
     }
 }
 
@@ -12764,12 +13494,13 @@ fn spawn_monsters<R: RngCore>(
         return monsters;
     }
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
+    let mut named_spawned = false;
     for (room_index, room) in rooms.iter().enumerate() {
         if room_index == 0 {
             continue;
         }
         if room.theme != RoomTheme::Ordinary {
-            spawn_themed_room(
+            if spawn_themed_room(
                 tiles,
                 room,
                 depth,
@@ -12777,7 +13508,9 @@ fn spawn_monsters<R: RngCore>(
                 &mut monsters,
                 Some(spawn),
                 named_mask,
-            );
+            ) {
+                named_spawned = true;
+            }
             continue;
         }
         let room_monster_chance = (55 + depth * 3).min(85);
@@ -12808,7 +13541,7 @@ fn spawn_monsters<R: RngCore>(
             );
         }
     }
-    if rooms.len() > 1 && depth >= 2 {
+    if rooms.len() > 1 && depth >= 2 && !named_spawned {
         let named_chance = (25 + depth * 4).min(60);
         if rng.next_u32() % 100 < named_chance {
             let mut candidates = [0u8; NAMED_MONSTERS.len()];
@@ -12930,7 +13663,129 @@ fn place_item<R: RngCore>(
     false
 }
 
-const GEAR_LOOT: [ItemKind; 61] = [
+fn find_free_floor_spot<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    occupied: &[(usize, usize)],
+    rng: &mut R,
+) -> Option<(usize, usize)> {
+    let blocked = |x: usize, y: usize| occupied.iter().any(|&(ox, oy)| ox == x && oy == y);
+    for _ in 0..16 {
+        let x = rand_range_i32(rng, room.x1 + 1, room.x2);
+        let y = rand_range_i32(rng, room.y1 + 1, room.y2);
+        if x < 0 || y < 0 {
+            continue;
+        }
+        let (x, y) = (x as usize, y as usize);
+        if is_room_floor(tiles[y * W + x]) && !blocked(x, y) {
+            return Some((x, y));
+        }
+    }
+    for y in (room.y1 + 1)..room.y2 {
+        for x in (room.x1 + 1)..room.x2 {
+            let (x, y) = (x as usize, y as usize);
+            if is_room_floor(tiles[y * W + x]) && !blocked(x, y) {
+                return Some((x, y));
+            }
+        }
+    }
+    None
+}
+
+fn place_blocked_item<R: RngCore>(
+    tiles: &[u8],
+    room: &Room,
+    occupied: &[(usize, usize)],
+    rng: &mut R,
+    mut item: Item,
+) -> Option<Item> {
+    let (x, y) = find_free_floor_spot(tiles, room, occupied, rng)?;
+    item.x = x;
+    item.y = y;
+    Some(item)
+}
+
+fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
+    let roll = rng.next_u32() % 100;
+    let (kind, amount, bonus, bonus_known) = if roll < 40 {
+        let gear = random_magic_gear(depth, rng);
+        (gear.kind, 0, gear.bonus, gear.bonus_known)
+    } else if roll < 65 {
+        let amount = (3 + rng.next_u32() % (15 + depth * 5)) as u16;
+        (ItemKind::Gold, amount, 0, false)
+    } else if roll < 80 {
+        (random_potion_kind(depth, rng), 0, 0, false)
+    } else if roll < 92 {
+        (random_food_kind(rng), 0, 0, false)
+    } else {
+        let kind = scroll_kind_for_roll(rng.next_u32() % 100).unwrap_or(ItemKind::Potion);
+        (kind, 0, 0, false)
+    };
+    Item {
+        x: 0,
+        y: 0,
+        kind,
+        amount,
+        bonus,
+        unique: 0,
+        myth_id: 0,
+        bonus_known,
+    }
+}
+
+fn spawn_hidden_items<R: RngCore>(
+    tiles: &[u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) -> Vec<Item> {
+    let mut hidden = Vec::new();
+    if rooms.len() <= 1 {
+        return hidden;
+    }
+    let count = 1 + (rng.next_u32() % 2) as usize;
+    for _ in 0..count {
+        let room = &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)];
+        let item = random_loot_item(depth, rng);
+        if let Some(placed) = place_blocked_item(tiles, room, occupied, rng, item) {
+            hidden.push(placed);
+        }
+    }
+    hidden
+}
+
+fn spawn_chests<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) -> Vec<Chest> {
+    let mut chests = Vec::new();
+    if rooms.len() <= 1 {
+        return chests;
+    }
+    let room_count = rooms.len() - 1;
+    let start = (rng.next_u32() as usize) % room_count;
+    for offset in 0..room_count {
+        let room = &rooms[1 + (start + offset) % room_count];
+        let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
+            continue;
+        };
+        let count = 1 + (rng.next_u32() % 3) as usize;
+        let mut contents = Vec::with_capacity(count);
+        for _ in 0..count {
+            contents.push(random_loot_item(depth, rng));
+        }
+        tiles[y * W + x] = TILE_CHEST;
+        chests.push(Chest { x, y, contents });
+        break;
+    }
+    chests
+}
+
+const GEAR_LOOT: [ItemKind; 71] = [
     ItemKind::RustyDagger,
     ItemKind::Rapier,
     ItemKind::ShortSword,
@@ -12987,6 +13842,16 @@ const GEAR_LOOT: [ItemKind; 61] = [
     ItemKind::RingOfWisdom,
     ItemKind::RingOfPresence,
     ItemKind::RingOfLight,
+    ItemKind::EarringOfFortitude,
+    ItemKind::EarringOfInsight,
+    ItemKind::EarringOfWisdom,
+    ItemKind::EarringOfStrength,
+    ItemKind::EarringOfWarding,
+    ItemKind::RingOfFocus,
+    ItemKind::RingOfWarding,
+    ItemKind::RingOfTheSage,
+    ItemKind::RingOfVigor,
+    ItemKind::RingOfSeeking,
     ItemKind::ShortBow,
     ItemKind::Bow,
     ItemKind::Longbow,
@@ -14016,10 +14881,8 @@ fn carve_room_link<R: RngCore>(tiles: &mut [u8], a: &Room, b: &Room, rng: &mut R
     let a_door = a.random_door_towards(b, rng);
     let b_door = b.random_door_towards(a, rng);
 
-    let a_open = rng.next_u32() % 2 == 0;
-    let b_open = rng.next_u32() % 2 == 0;
-    set_door_tile(tiles, a_door.wall_x, a_door.wall_y, a_open);
-    set_door_tile(tiles, b_door.wall_x, b_door.wall_y, b_open);
+    set_door_tile(tiles, a_door.wall_x, a_door.wall_y, rng);
+    set_door_tile(tiles, b_door.wall_x, b_door.wall_y, rng);
 
     // Corridor starts just outside each room wall (single contact with room),
     // then moves outward before turning to avoid wall-hugging runs.
@@ -14143,13 +15006,21 @@ fn set_corridor_floor(tiles: &mut [u8], x: i32, y: i32) {
     }
 }
 
-fn set_door_tile(tiles: &mut [u8], x: i32, y: i32, open: bool) {
+fn set_door_tile<R: RngCore>(tiles: &mut [u8], x: i32, y: i32, rng: &mut R) {
     if x <= 0 || y <= 0 || x >= (W as i32 - 1) || y >= (H as i32 - 1) {
         return;
     }
     let index = (y as usize) * W + (x as usize);
     if tiles[index] == TILE_ROCK || tiles[index] == TILE_WALL {
-        tiles[index] = if open { TILE_DOOR_OPEN } else { TILE_DOOR };
+        let hidden = rng.next_u32() % 10 == 0;
+        let open = rng.next_u32() % 2 == 0;
+        tiles[index] = if hidden {
+            TILE_HIDDEN_DOOR
+        } else if open {
+            TILE_DOOR_OPEN
+        } else {
+            TILE_DOOR
+        };
     }
 }
 
@@ -14187,7 +15058,7 @@ fn bresenham_line(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
 fn is_opaque(tile: u8) -> bool {
     matches!(
         tile,
-        TILE_WALL | TILE_ROCK | TILE_DOOR | TILE_STATUE | TILE_GRAVE
+        TILE_WALL | TILE_HIDDEN_DOOR | TILE_ROCK | TILE_DOOR | TILE_STATUE | TILE_GRAVE
     )
 }
 
@@ -14405,7 +15276,7 @@ mod tests {
             );
         }
         assert!(ItemKind::RingOfPower.min_depth() > ItemKind::CopperRing.min_depth());
-        assert_eq!(GEAR_LOOT.len(), 61);
+        assert_eq!(GEAR_LOOT.len(), 71);
     }
 
     #[test]
@@ -14459,6 +15330,210 @@ mod tests {
         let last = state.messages.last().unwrap();
         assert_eq!(last.as_slice(), b"Ambiguous command.");
         assert!(!state.confirm_quit);
+    }
+
+    #[test]
+    fn gods_prayer_help_and_long_cooldown_work() {
+        let mut saw_dawnmother = false;
+        let mut saw_duskfather = false;
+        for seed in 0..32u64 {
+            let state = DungeonState::new_with_seed(seed);
+            assert_eq!(state.pray_cooldown, 0);
+            match state.god {
+                God::Dawnmother => saw_dawnmother = true,
+                God::Duskfather => saw_duskfather = true,
+            }
+        }
+        assert!(saw_dawnmother && saw_duskfather);
+
+        let mut fail_seed = 0u64;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 100 >= PRAY_PROBLEM_HELP_CHANCE {
+                fail_seed = seed;
+                break;
+            }
+        }
+        let mut state = DungeonState::new_with_seed(1);
+        state.god = God::Dawnmother;
+        state.rng = GameRng::new(fail_seed);
+        state.hit_points = 1;
+        state.poisoned_turns = 4;
+        state.diseased = true;
+        state.bless_turns = 0;
+        assert!(state.pray());
+        let expected_hp = (1 + (state.max_hp() / 2).max(12)).min(state.max_hp());
+        assert_eq!(state.hit_points, expected_hp);
+        assert_eq!(state.poisoned_turns, 0);
+        assert!(!state.diseased);
+        assert_eq!(state.bless_turns, 5);
+        let wis_reduction = state.wisdom.max(0) / 2;
+        let min_cooldown = (PRAY_COOLDOWN_BASE - PRAY_COOLDOWN_JITTER - wis_reduction).max(200) as u16;
+        let max_cooldown = (PRAY_COOLDOWN_BASE + PRAY_COOLDOWN_JITTER - wis_reduction) as u16;
+        assert!(
+            (min_cooldown..=max_cooldown).contains(&state.pray_cooldown),
+            "cooldown {} outside {}..={}",
+            state.pray_cooldown,
+            min_cooldown,
+            max_cooldown
+        );
+        assert!(state.pray_cooldown >= 300);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Dawnmother"), "{msg}");
+        assert!(msg.contains("blessed"), "{msg}");
+
+        state.hit_points = 1;
+        let cooldown_before = state.pray_cooldown;
+        assert!(!state.pray());
+        assert_eq!(state.hit_points, 1);
+        assert_eq!(
+            state.pray_cooldown,
+            cooldown_before + PRAY_EARLY_PENALTY_TURNS
+        );
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("silent") && msg.contains("turns remaining"), "{msg}");
+        assert!(msg.contains("penance"), "{msg}");
+
+        // Cooldown rolls vary randomly and Wisdom shaves a small amount off.
+        let mut roller = DungeonState::new_with_seed(3);
+        let mut min_roll = u16::MAX;
+        let mut max_roll = 0u16;
+        roller.wisdom = 10;
+        for seed in 0..64u64 {
+            roller.rng = GameRng::new(seed);
+            let roll = roller.roll_pray_cooldown();
+            min_roll = min_roll.min(roll);
+            max_roll = max_roll.max(roll);
+        }
+        assert!(max_roll > min_roll, "cooldown should vary randomly");
+        assert!(min_roll >= 345 && max_roll <= 645);
+        roller.wisdom = 10;
+        roller.rng = GameRng::new(42);
+        let low_wisdom = roller.roll_pray_cooldown();
+        roller.wisdom = 20;
+        roller.rng = GameRng::new(42);
+        let high_wisdom = roller.roll_pray_cooldown();
+        assert_eq!(low_wisdom - high_wisdom, 5);
+
+        state.monsters.clear();
+        state.pray_cooldown = 3;
+        state.end_turn();
+        assert_eq!(state.pray_cooldown, 2);
+        state.end_turn();
+        state.end_turn();
+        assert_eq!(state.pray_cooldown, 0);
+
+        let mut dusk = DungeonState::new_with_seed(2);
+        dusk.god = God::Duskfather;
+        dusk.monsters.clear();
+        dusk.shield_turns = 0;
+        dusk.bless_turns = 0;
+        dusk.turn = 0;
+        for ch in b"#pray" {
+            dusk.handle_command_key(GameKey::Char(*ch));
+        }
+        dusk.handle_command_key(GameKey::Char(b'\n'));
+        assert_eq!(dusk.turn, 1);
+        assert_eq!(dusk.shield_turns, 5);
+        assert_eq!(dusk.bless_turns, 5);
+        assert!((300..=700).contains(&dusk.pray_cooldown));
+        let msg = core::str::from_utf8(dusk.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Duskfather"), "{msg}");
+    }
+
+    #[test]
+    fn prayer_may_help_with_the_biggest_problem() {
+        let mut success_seed = None;
+        let mut fail_seed = None;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            let roll = rng.next_u32() % 100;
+            if roll < PRAY_PROBLEM_HELP_CHANCE {
+                if success_seed.is_none() {
+                    success_seed = Some(seed);
+                }
+            } else if fail_seed.is_none() {
+                fail_seed = Some(seed);
+            }
+            if success_seed.is_some() && fail_seed.is_some() {
+                break;
+            }
+        }
+        let success_seed = success_seed.unwrap();
+        let fail_seed = fail_seed.unwrap();
+
+        // A failed chance roll leaves the problem in place.
+        let mut failed = DungeonState::new_with_seed(10);
+        failed.god = God::Duskfather;
+        failed.monsters.clear();
+        failed.hit_points = failed.max_hp();
+        failed.poisoned_turns = 0;
+        failed.diseased = false;
+        failed.satiety = 50;
+        failed.rng = GameRng::new(fail_seed);
+        assert_eq!(failed.biggest_prayer_problem(), Some(PrayerProblem::Hunger));
+        assert!(failed.pray());
+        assert_eq!(failed.satiety, 50);
+
+        // Hunger: a successful roll grants a sustaining boon.
+        let mut hungry = failed;
+        hungry.pray_cooldown = 0;
+        hungry.rng = GameRng::new(success_seed);
+        assert!(hungry.pray());
+        assert_eq!(hungry.satiety, MAX_SATIETY);
+        let msg = core::str::from_utf8(hungry.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("sustaining boon"), "{msg}");
+
+        // Low health: heals fully after the normal prayer effect.
+        let mut hurt = DungeonState::new_with_seed(11);
+        hurt.god = God::Duskfather;
+        hurt.monsters.clear();
+        hurt.hit_points = 1;
+        hurt.poisoned_turns = 0;
+        hurt.diseased = false;
+        hurt.satiety = MAX_SATIETY;
+        hurt.rng = GameRng::new(success_seed);
+        assert_eq!(hurt.biggest_prayer_problem(), Some(PrayerProblem::LowHealth));
+        assert!(hurt.pray());
+        assert_eq!(hurt.hit_points, hurt.max_hp());
+        let msg = core::str::from_utf8(hurt.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("wounds"), "{msg}");
+
+        // Poison: purged.
+        let mut poisoned = DungeonState::new_with_seed(12);
+        poisoned.god = God::Duskfather;
+        poisoned.monsters.clear();
+        poisoned.hit_points = poisoned.max_hp();
+        poisoned.poisoned_turns = 5;
+        poisoned.diseased = false;
+        poisoned.satiety = MAX_SATIETY;
+        poisoned.rng = GameRng::new(success_seed);
+        assert_eq!(
+            poisoned.biggest_prayer_problem(),
+            Some(PrayerProblem::Poison)
+        );
+        assert!(poisoned.pray());
+        assert_eq!(poisoned.poisoned_turns, 0);
+        let msg = core::str::from_utf8(poisoned.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("poison"), "{msg}");
+
+        // Disease: cleansed.
+        let mut diseased = DungeonState::new_with_seed(13);
+        diseased.god = God::Duskfather;
+        diseased.monsters.clear();
+        diseased.hit_points = diseased.max_hp();
+        diseased.poisoned_turns = 0;
+        diseased.diseased = true;
+        diseased.satiety = MAX_SATIETY;
+        diseased.rng = GameRng::new(success_seed);
+        assert_eq!(
+            diseased.biggest_prayer_problem(),
+            Some(PrayerProblem::Disease)
+        );
+        assert!(diseased.pray());
+        assert!(!diseased.diseased);
+        let msg = core::str::from_utf8(diseased.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("disease"), "{msg}");
     }
 
     #[test]
@@ -14594,7 +15669,7 @@ mod tests {
         for x in 5..=15 {
             state.tiles[5 * W + x] = TILE_CORRIDOR;
         }
-        state.satiety = HUNGER_HUNGRY_AT + 3; // Normal; crosses into Hungry in 2 turns
+        state.satiety = HUNGER_HUNGRY_AT + 2; // Normal; crosses into Hungry in 2 turns
         state.messages.clear();
         state.autorun(1, 0);
         assert_eq!((state.px, state.py), (7, 5));
@@ -14908,6 +15983,39 @@ mod tests {
     }
 
     #[test]
+    fn rogue_and_ranger_start_with_class_weapons() {
+        let mut rogue = DungeonState::new_with_seed(160);
+        rogue.select_class(CharacterClass::Rogue);
+        assert_eq!(
+            rogue.equipment[GearSlot::RightHand.index()].unwrap().kind,
+            ItemKind::RustyDagger
+        );
+        assert_eq!(
+            rogue.equipment[GearSlot::LeftHand.index()].unwrap().kind,
+            ItemKind::Lantern
+        );
+        assert_ne!(
+            rogue.equipment[GearSlot::RightHand.index()].unwrap().letter,
+            rogue.equipment[GearSlot::LeftHand.index()].unwrap().letter
+        );
+
+        let mut ranger = DungeonState::new_with_seed(161);
+        ranger.select_class(CharacterClass::Ranger);
+        assert_eq!(
+            ranger.equipment[GearSlot::RightHand.index()].unwrap().kind,
+            ItemKind::ShortBow
+        );
+        assert_eq!(
+            ranger.equipment[GearSlot::LeftHand.index()].unwrap().kind,
+            ItemKind::Lantern
+        );
+
+        let mut warrior = DungeonState::new_with_seed(162);
+        warrior.select_class(CharacterClass::Warrior);
+        assert!(warrior.equipment[GearSlot::RightHand.index()].is_none());
+    }
+
+    #[test]
     fn wizard_intelligence_controls_mana_pool_and_scales_with_level() {
         let mut state = DungeonState::new_with_seed(270);
         state.select_class(CharacterClass::Wizard);
@@ -15166,7 +16274,11 @@ mod tests {
         assert!(state.item_prompt.is_none());
         assert_eq!(state.mana, mana_before - MAGIC_MISSILE_COST);
         let damage = hp_before - state.monsters[0].hp;
-        assert!((2..=5).contains(&damage), "level 1 magic missile dealt {damage}");
+        let int_bonus = state.intelligence.max(0) / 4;
+        assert!(
+            (2 + int_bonus..=5 + int_bonus).contains(&damage),
+            "level 1 magic missile dealt {damage}"
+        );
         assert_eq!(state.turn, turn_before + 1);
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("magic missile hits the skeleton"), "{msg}");
@@ -15197,7 +16309,11 @@ mod tests {
         let hp_before = state.monsters[0].hp;
         assert!(state.cast_magic_missile(1, 0));
         let damage = hp_before - state.monsters[0].hp;
-        assert!((6..=9).contains(&damage), "level 5 magic missile dealt {damage}");
+        let int_bonus = state.intelligence.max(0) / 4;
+        assert!(
+            (6 + int_bonus..=9 + int_bonus).contains(&damage),
+            "level 5 magic missile dealt {damage}"
+        );
 
         // Low mana refuses the spell.
         state.mana = MAGIC_MISSILE_COST - 1;
@@ -15506,7 +16622,11 @@ mod tests {
         assert!(state.cast_firebolt(1, 0));
         assert_eq!(state.mana, mana_before - FIREBOLT_COST);
         let damage = 100 - state.monsters[0].hp;
-        assert!((1..=6).contains(&damage), "level 1 firebolt dealt {damage}");
+        let int_bonus = state.intelligence.max(0) / 3;
+        assert!(
+            (1 + int_bonus..=6 + int_bonus).contains(&damage),
+            "level 1 firebolt dealt {damage}"
+        );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("firebolt hits the ogre"), "{msg}");
         assert!(msg.contains("fire damage"), "{msg}");
@@ -15533,8 +16653,9 @@ mod tests {
         state.mana = state.max_mana();
         assert!(state.cast_firebolt(1, 0));
         let damage = 100 - state.monsters[0].hp;
+        let int_bonus = state.intelligence.max(0) / 3;
         assert!(
-            (2..=12).contains(&damage) && damage % 2 == 0,
+            ((1 + int_bonus) * 2..=(6 + int_bonus) * 2).contains(&damage) && damage % 2 == 0,
             "fire-vulnerable firebolt dealt {damage}"
         );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
@@ -15644,7 +16765,11 @@ mod tests {
         assert!(flame.cast_sacred_flame(1, 0));
         assert_eq!(flame.mana, mana_before - SACRED_FLAME_COST);
         let damage = 100 - flame.monsters[0].hp;
-        assert!((7..=15).contains(&damage), "sacred flame dealt {damage}");
+        let wis_bonus = flame.wisdom.max(0) / 2;
+        assert!(
+            (1 + wis_bonus..=6 + wis_bonus).contains(&damage),
+            "sacred flame dealt {damage}"
+        );
         let msg = core::str::from_utf8(flame.messages.last().unwrap()).unwrap();
         assert!(msg.contains("sacred flame hits the ogre"), "{msg}");
         assert!(msg.contains("radiant damage"), "{msg}");
@@ -15654,8 +16779,9 @@ mod tests {
         flame.mana = flame.max_mana();
         assert!(flame.cast_sacred_flame(1, 0));
         let damage = 100 - flame.monsters[0].hp;
+        let wis_bonus = flame.wisdom.max(0) / 2;
         assert!(
-            (14..=30).contains(&damage) && damage % 2 == 0,
+            ((1 + wis_bonus) * 2..=(6 + wis_bonus) * 2).contains(&damage) && damage % 2 == 0,
             "skeleton sacred flame damage {damage}"
         );
         let msg = core::str::from_utf8(flame.messages.last().unwrap()).unwrap();
@@ -15930,13 +17056,20 @@ mod tests {
         let mut normal = make_attacker(324, None);
         normal.attack_monster(0);
         let normal_damage = 100 - normal.monsters[0].hp;
+        let normal_msg = core::str::from_utf8(normal.messages.last().unwrap()).unwrap();
+        assert!(normal_msg.contains("Sneak attack!"), "{normal_msg}");
         let mut assassin = make_attacker(325, Some(ClassPath::Assassin));
         assassin.attack_monster(0);
         let assassin_damage = 100 - assassin.monsters[0].hp;
         assert!(
-            assassin_damage >= normal_damage + 7,
+            assassin_damage >= normal_damage + 5,
             "assassin {assassin_damage} vs normal {normal_damage}"
         );
+        let msg = core::str::from_utf8(assassin.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Sneak attack!"), "{msg}");
+        // Assassin upgrades Sneak Attack so it also applies to wounded targets.
+        assassin.rng = rng_with_first_d20(20);
+        assassin.attack_monster(0);
         let msg = core::str::from_utf8(assassin.messages.last().unwrap()).unwrap();
         assert!(msg.contains("Sneak attack!"), "{msg}");
 
@@ -16053,14 +17186,22 @@ mod tests {
         let mana_before = arcanist.mana;
         assert!(arcanist.cast_firebolt(1, 0));
         let damage = 100 - arcanist.monsters[0].hp;
-        assert!((8..=13).contains(&damage), "arcanist firebolt {damage}");
+        let int_bonus = arcanist.intelligence.max(0) / 3;
+        assert!(
+            (3 + int_bonus..=8 + int_bonus).contains(&damage),
+            "arcanist firebolt {damage}"
+        );
         assert_eq!(arcanist.mana, mana_before - FIREBOLT_COST);
 
         arcanist.monsters[0].hp = 100;
         arcanist.mana = arcanist.max_mana();
         assert!(arcanist.cast_magic_missile(1, 0));
         let damage = 100 - arcanist.monsters[0].hp;
-        assert!((13..=16).contains(&damage), "arcanist magic missile {damage}");
+        let int_bonus = arcanist.intelligence.max(0) / 4;
+        assert!(
+            (13 + int_bonus..=16 + int_bonus).contains(&damage),
+            "arcanist magic missile {damage}"
+        );
 
         arcanist.monsters.clear();
         push_test_monster(&mut arcanist, 13, 10, MonsterKind::Ogre, 100);
@@ -16189,8 +17330,9 @@ mod tests {
         let mana_before = exorcist.mana;
         assert!(exorcist.cast_sacred_flame(1, 0));
         let damage = 200 - exorcist.monsters[0].hp;
+        let wis_bonus = exorcist.wisdom.max(0) / 2;
         assert!(
-            (22..=38).contains(&damage) && damage % 2 == 0,
+            ((5 + wis_bonus) * 2..=(10 + wis_bonus) * 2).contains(&damage) && damage % 2 == 0,
             "exorcist sacred flame vs undead {damage}"
         );
         assert_eq!(exorcist.mana, mana_before - SACRED_FLAME_COST);
@@ -16708,10 +17850,12 @@ mod tests {
             let ac_effect = kind.gear_ac() > 0;
             let sight_effect = kind.sight_bonus() > 0;
             let speed_effect = kind.speed_bonus() > 0;
+            let search_effect = kind.search_chance() > 0;
             let effects = usize::from(stat_effect)
                 + usize::from(ac_effect)
                 + usize::from(sight_effect)
-                + usize::from(speed_effect);
+                + usize::from(speed_effect)
+                + usize::from(search_effect);
             assert_eq!(effects, 1, "{} must have exactly one effect", kind.name());
             assert_eq!(Gear::with_bonus(kind, 5).bonus, 0, "{} may not have +N", kind.name());
         }
@@ -16754,6 +17898,38 @@ mod tests {
         let base_sight = state.light_radius();
         state.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfLight));
         assert_eq!(state.light_radius(), base_sight + 3);
+
+        // Expanded earring and ring roster covers all six attributes plus
+        // deeper AC options and modest trade-off pieces.
+        state.equipment = [None; SLOT_COUNT];
+        state.inventory.clear();
+        state.inventory.push(Gear::new(ItemKind::EarringOfFortitude));
+        let hp_before = state.max_hp();
+        assert!(state.equip_carried(0));
+        assert_eq!(state.constitution, 11);
+        assert_eq!(state.max_hp(), hp_before + 2);
+        assert_eq!(GearSlot::LeftEarring.label(), "left earring");
+
+        let effect_cases = [
+            (ItemKind::EarringOfInsight, [0, 0, 0, 1, 0, 0]),
+            (ItemKind::EarringOfWisdom, [0, 0, 0, 0, 1, 0]),
+            (ItemKind::EarringOfStrength, [1, 0, 0, 0, 0, 0]),
+            (ItemKind::RingOfFocus, [0, 0, 0, 1, 0, 0]),
+            (ItemKind::RingOfTheSage, [-1, 0, 0, 1, 1, 0]),
+            (ItemKind::RingOfVigor, [1, -1, 1, 0, 0, 0]),
+        ];
+        for (kind, expected) in effect_cases {
+            assert_eq!(kind.attribute_bonuses(), expected, "{}", kind.name());
+            assert_eq!(Gear::with_bonus(kind, 4).bonus, 0, "{}", kind.name());
+        }
+        assert_eq!(ItemKind::EarringOfWarding.gear_ac(), 2);
+        assert_eq!(ItemKind::RingOfWarding.gear_ac(), 2);
+        assert_eq!(ItemKind::EarringOfWarding.min_depth(), 5);
+        assert_eq!(ItemKind::RingOfWarding.min_depth(), 5);
+        assert_eq!(ItemKind::EarringOfInsight.article(), "an");
+        assert_eq!(ItemKind::RingOfTheSage.article(), "a");
+        assert!(GEAR_LOOT.contains(&ItemKind::EarringOfFortitude));
+        assert!(GEAR_LOOT.contains(&ItemKind::RingOfVigor));
     }
     #[test]
     fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
@@ -17911,6 +19087,111 @@ mod tests {
     }
 
     #[test]
+    fn monster_tables_and_mythic_roster_are_depth_banded() {
+        let mut rng = GameRng::new(0x1234_5678);
+        for _ in 0..5000 {
+            let kind = choose_monster_kind(5, &mut rng);
+            assert!(
+                !matches!(kind, MonsterKind::DragonWhelp | MonsterKind::Lich),
+                "depth 5 should not spawn {kind:?}"
+            );
+        }
+        for _ in 0..5000 {
+            let kind = choose_monster_kind(4, &mut rng);
+            assert!(
+                !matches!(
+                    kind,
+                    MonsterKind::Jiangshi
+                        | MonsterKind::Rakshasa
+                        | MonsterKind::Oni
+                        | MonsterKind::Dullahan
+                        | MonsterKind::Wendigo
+                        | MonsterKind::Draugr
+                        | MonsterKind::Manticore
+                        | MonsterKind::FeatheredSerpent
+                        | MonsterKind::Taniwha
+                        | MonsterKind::Ifrit
+                ),
+                "depth 4 spawned gated mythic {kind:?}"
+            );
+        }
+        let mut saw_dragon = false;
+        let mut saw_lich = false;
+        for _ in 0..5000 {
+            match choose_monster_kind(7, &mut rng) {
+                MonsterKind::DragonWhelp => saw_dragon = true,
+                MonsterKind::Lich => saw_lich = true,
+                _ => {}
+            }
+        }
+        assert!(saw_dragon && saw_lich, "depth 7 should include dragon whelps and liches");
+
+        let mut saw_late_mythic = false;
+        for _ in 0..5000 {
+            if matches!(
+                choose_monster_kind(8, &mut rng),
+                MonsterKind::FeatheredSerpent | MonsterKind::Taniwha | MonsterKind::Ifrit
+            ) {
+                saw_late_mythic = true;
+                break;
+            }
+        }
+        assert!(saw_late_mythic, "depth 8 should unlock late mythic creatures");
+    }
+
+    #[test]
+    fn named_monsters_are_capped_per_level_and_dead_boss_rooms_get_guards() {
+        let mut saw_named = false;
+        for seed in 0..200u64 {
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 10);
+            let mut rng = GameRng::new(seed ^ 0x77aa);
+            let mut mask = 0u16;
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 10, &mut rng, &mut mask);
+            let named_count = monsters.iter().filter(|m| m.name_id > 0).count();
+            assert!(named_count <= 1, "level {seed} spawned {named_count} named monsters");
+            saw_named |= named_count == 1;
+        }
+        assert!(saw_named, "expected at least one named spawn");
+
+        let mut checked = false;
+        for seed in 0..200u64 {
+            let (tiles, rooms, _, level_kind, _) = generate_level(seed, 10);
+            let Some(room) = rooms
+                .iter()
+                .find(|room| room_theme_named_monster_id(room.theme).is_some())
+            else {
+                continue;
+            };
+            let id = room_theme_named_monster_id(room.theme).unwrap();
+            let def = named_def(id).unwrap();
+            let mut mask = u16::MAX;
+            let mut rng = GameRng::new(seed ^ 0xbeef);
+            let monsters =
+                spawn_monsters(&tiles, &rooms, level_kind, 10, &mut rng, &mut mask);
+            assert!(!monsters.iter().any(|m| m.name_id > 0));
+            let guards = monsters
+                .iter()
+                .filter(|m| {
+                    m.kind == def.kind
+                        && (m.x as i32) > room.x1
+                        && (m.x as i32) < room.x2
+                        && (m.y as i32) > room.y1
+                        && (m.y as i32) < room.y2
+                })
+                .count();
+            assert!(
+                guards >= 1,
+                "dead boss room for {} should contain guards",
+                def.name
+            );
+            checked = true;
+            break;
+        }
+        assert!(checked, "expected a high-level themed boss room");
+    }
+
+    #[test]
     fn examine_command_reports_gear_properties() {
         let mut state = DungeonState::new_with_seed(116);
         state.inventory.clear();
@@ -18233,6 +19514,239 @@ mod tests {
         }
         assert!(open > 0, "expected some generated open doors");
         assert!(closed > 0, "expected some generated closed doors");
+    }
+
+    #[test]
+    fn about_a_tenth_of_generated_doors_are_hidden() {
+        let mut open = 0usize;
+        let mut closed = 0usize;
+        let mut hidden = 0usize;
+        for seed in 0..120u64 {
+            for depth in 1..=4u32 {
+                let (tiles, _, _, _, _) = generate_level(seed, depth);
+                open += tiles.iter().filter(|tile| **tile == TILE_DOOR_OPEN).count();
+                closed += tiles.iter().filter(|tile| **tile == TILE_DOOR).count();
+                hidden += tiles.iter().filter(|tile| **tile == TILE_HIDDEN_DOOR).count();
+            }
+        }
+        let total = open + closed + hidden;
+        assert!(hidden > 0, "expected hidden doors to generate");
+        assert!(
+            hidden * 100 >= total * 5 && hidden * 100 <= total * 16,
+            "hidden doors {hidden} should be roughly a tenth of {total} doors"
+        );
+    }
+
+    #[test]
+    fn search_discovers_nearby_hidden_items_and_doors() {
+        let mut state = DungeonState::new_with_seed(15);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.chests.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.explored = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.tiles[10 * W + 11] = TILE_HIDDEN_DOOR;
+        state.hidden_items = vec![
+            Item {
+                x: 11,
+                y: 10,
+                kind: ItemKind::Gold,
+                amount: 12,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+            },
+            Item {
+                x: 15,
+                y: 10,
+                kind: ItemKind::Potion,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+            },
+        ];
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"s");
+        assert_eq!(state.turn, turn_before + 1);
+        assert_eq!(state.tiles[10 * W + 11], TILE_DOOR);
+        assert_eq!(state.hidden_items.len(), 1);
+        assert!(state
+            .items
+            .iter()
+            .any(|item| item.kind == ItemKind::Gold && item.amount == 12));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("hidden item"), "{msg}");
+        assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn ring_of_seeking_can_perform_a_free_search_each_turn() {
+        let mut success_seed = None;
+        let mut fail_seed = None;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            let roll = rng.next_u32() % 100;
+            if roll < RING_OF_SEEKING_SEARCH_CHANCE {
+                if success_seed.is_none() {
+                    success_seed = Some(seed);
+                }
+            } else if fail_seed.is_none() {
+                fail_seed = Some(seed);
+            }
+            if success_seed.is_some() && fail_seed.is_some() {
+                break;
+            }
+        }
+        let success_seed = success_seed.unwrap();
+        let fail_seed = fail_seed.unwrap();
+
+        let setup = |seed: u64| {
+            let mut state = DungeonState::new_with_seed(18);
+            state.select_class(CharacterClass::Warrior);
+            state.monsters.clear();
+            state.items.clear();
+            state.chests.clear();
+            state.hidden_items.clear();
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.explored = vec![true; W * H];
+            state.px = 10;
+            state.py = 10;
+            state.equipment = [None; SLOT_COUNT];
+            state.equipment[GearSlot::LeftRing.index()] =
+                Some(Gear::new(ItemKind::RingOfSeeking));
+            state.tiles[10 * W + 9] = TILE_HIDDEN_DOOR;
+            state.hidden_items.push(Item {
+                x: 11,
+                y: 10,
+                kind: ItemKind::Gold,
+                amount: 9,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+            });
+            state.rng = GameRng::new(seed);
+            state
+        };
+
+        let mut success = setup(success_seed);
+        let turn_before = success.turn;
+        success.end_turn();
+        assert_eq!(success.turn, turn_before + 1);
+        assert_eq!(success.tiles[10 * W + 9], TILE_DOOR);
+        assert!(success.hidden_items.is_empty());
+        assert!(success
+            .items
+            .iter()
+            .any(|item| item.kind == ItemKind::Gold && item.amount == 9));
+        let msg = core::str::from_utf8(success.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("hidden item") && msg.contains("hidden door"), "{msg}");
+
+        let mut failed = setup(fail_seed);
+        let turn_before = failed.turn;
+        failed.end_turn();
+        assert_eq!(failed.turn, turn_before + 1);
+        assert_eq!(failed.tiles[10 * W + 9], TILE_HIDDEN_DOOR);
+        assert_eq!(failed.hidden_items.len(), 1);
+        assert!(!failed
+            .items
+            .iter()
+            .any(|item| item.kind == ItemKind::Gold));
+
+        let mut ring = Gear::new(ItemKind::RingOfSeeking);
+        ring.letter = b'a';
+        failed.inventory.clear();
+        failed.inventory.push(ring);
+        let text = failed.examine_item(b'a').unwrap();
+        assert!(text.contains("search") && text.contains("10%"), "{text}");
+        assert_eq!(ItemKind::RingOfSeeking.search_chance(), 10);
+    }
+
+    #[test]
+    fn chests_spawn_with_one_to_three_items_and_can_be_looted() {
+        for seed in 0..40u64 {
+            let state = DungeonState::new_with_seed(seed);
+            assert_eq!(state.chests.len(), 1, "seed {seed}");
+            let chest = &state.chests[0];
+            assert!((1..=3).contains(&chest.contents.len()));
+            assert_eq!(state.tiles[chest.y * W + chest.x], TILE_CHEST);
+        }
+
+        let mut state = DungeonState::new_with_seed(16);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.hidden_items.clear();
+        state.chests.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        let chest_x = 11;
+        let chest_y = 10;
+        state.tiles[chest_y * W + chest_x] = TILE_CHEST;
+        state.chests.push(Chest {
+            x: chest_x,
+            y: chest_y,
+            contents: vec![
+                Item {
+                    x: 0,
+                    y: 0,
+                    kind: ItemKind::Gold,
+                    amount: 17,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    bonus_known: false,
+                },
+                Item {
+                    x: 0,
+                    y: 0,
+                    kind: ItemKind::Potion,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    bonus_known: false,
+                },
+            ],
+        });
+        let turn_before = state.turn;
+        for ch in b"#loot" {
+            state.handle_command_key(GameKey::Char(*ch));
+        }
+        state.handle_command_key(GameKey::Char(b'\n'));
+        assert_eq!(state.turn, turn_before + 1);
+        assert!(state.chests.is_empty());
+        assert_eq!(state.tiles[chest_y * W + chest_x], TILE_ROOM);
+        assert!(state
+            .items
+            .iter()
+            .any(|item| item.x == chest_x && item.y == chest_y && item.kind == ItemKind::Gold));
+        assert!(state
+            .items
+            .iter()
+            .any(|item| item.x == chest_x && item.y == chest_y && item.kind == ItemKind::Potion));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("loot") && msg.contains("17 gold"), "{msg}");
+
+        // Looting without a nearby chest is refused and does not take a turn.
+        let mut empty = DungeonState::new_with_seed(17);
+        empty.monsters.clear();
+        empty.chests.clear();
+        let turn_before = empty.turn;
+        assert!(!empty.loot_chest());
+        assert_eq!(empty.turn, turn_before);
+        let msg = core::str::from_utf8(empty.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no chest"), "{msg}");
     }
 
     #[test]
@@ -20365,6 +21879,64 @@ mod tests {
         assert!(state.is_dead());
         let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(text.contains("starve to death"), "{text}");
+    }
+
+    #[test]
+    fn base_hunger_is_slower_and_jewelry_scales_hunger_with_power() {
+        assert_eq!(HUNGER_PER_TURN, 1);
+        assert_eq!(ItemKind::CopperRing.hunger_increase_percent(), 5);
+        assert_eq!(ItemKind::RingOfWarding.hunger_increase_percent(), 10);
+        assert_eq!(ItemKind::RingOfPower.hunger_increase_percent(), 15);
+        assert_eq!(ItemKind::RingOfHaste.hunger_increase_percent(), 25);
+        assert!(
+            ItemKind::CopperRing.hunger_increase_percent()
+                < ItemKind::RingOfWarding.hunger_increase_percent()
+        );
+        assert!(
+            ItemKind::RingOfWarding.hunger_increase_percent()
+                < ItemKind::RingOfPower.hunger_increase_percent()
+        );
+        assert!(
+            ItemKind::RingOfPower.hunger_increase_percent()
+                < ItemKind::RingOfHaste.hunger_increase_percent()
+        );
+
+        let make_state = || {
+            let mut state = DungeonState::new_with_seed(20);
+            state.select_class(CharacterClass::Warrior);
+            state.monsters.clear();
+            state.items.clear();
+            state.hidden_items.clear();
+            state.chests.clear();
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.lit = vec![true; W * H];
+            state.equipment = [None; SLOT_COUNT];
+            state.satiety = MAX_SATIETY;
+            state
+        };
+        let mut plain = make_state();
+        for _ in 0..10 {
+            plain.end_turn();
+        }
+        assert_eq!(plain.satiety, MAX_SATIETY - 10);
+
+        let mut hasted = make_state();
+        hasted.equipment[GearSlot::LeftRing.index()] = Some(Gear::new(ItemKind::RingOfHaste));
+        assert_eq!(hasted.jewelry_hunger_percent(), 25);
+        for _ in 0..10 {
+            hasted.end_turn();
+        }
+        assert_eq!(hasted.satiety, MAX_SATIETY - 12);
+        let mut ring = Gear::new(ItemKind::RingOfHaste);
+        ring.letter = b'a';
+        hasted.inventory.push(ring);
+        let text = hasted.examine_item(b'a').unwrap();
+        assert!(text.contains("hunger rate by 25%"), "{text}");
+
+        hasted.equipment[GearSlot::RightRing.index()] = Some(Gear::new(ItemKind::RingOfPower));
+        hasted.equipment[GearSlot::LeftEarring.index()] =
+            Some(Gear::new(ItemKind::EarringOfFortitude));
+        assert_eq!(hasted.jewelry_hunger_percent(), 45);
     }
 
     #[test]

@@ -170,10 +170,14 @@ features implemented by the game:
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
+- `s`: search the nearby area (radius 2) for hidden items and hidden doors.
+  Searching consumes one turn.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
   `#descend` are keyboard-layout-independent aliases (useful on Norwegian
   keyboards, where `>` needs Shift).
+- `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
+  are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
 - `O`: show the options overlay on the right side (`F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
@@ -189,7 +193,8 @@ features implemented by the game:
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
-  also descends, and `#ex` examines an item. `#d` alone reports ambiguity.
+  also descends, `#ex` examines an item, `#pr` calls on your god, and `#lo`
+  loots a chest. `#d` alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see a clean
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
   effect, typed AC modifiers, soak values, and lore for unique and legendary
@@ -220,14 +225,25 @@ messages use creature verbs such as `The rat bites you.`
 
 ## Doors
 
-Each door is generated 50% open or 50% closed. Closed doors block movement
-and line of sight but become visible when bordering a visible floor tile.
-Walking into a closed door opens it without moving the player into the doorway,
+Each door is generated roughly 50% open and 50% closed, and about one in ten
+doors is instead a hidden door that looks like an ordinary wall until found
+with `s`. Closed and hidden doors block movement and line of sight; closed
+doors become visible when bordering a visible floor tile. Walking into a
+closed door opens it without moving the player into the doorway,
 consuming the turn. Open doors are transparent and can be entered on a later
 turn. In text mode doors are
 `+` (closed) and `-` (open); in graphical tile mode closed doors use `+` and
 open doors use the square tile. Both are drawn in light brown when color is
 enabled.
+
+## Hidden items and chests
+
+Each level contains one or two hidden items and a chest (`(`) hidden among the
+rooms. Hidden items are invisible and cannot be picked up until discovered
+with `s`, which reveals hidden items and hidden doors within two tiles. The
+ring of seeking grants a 10% chance each turn to perform that search for free.
+The chest contains one to three random items; stand on or next to it and press
+`#loot` to open it, dropping its contents onto the now-empty floor tile.
 
 ## Lighting and vision
 
@@ -475,7 +491,14 @@ prepared meals when killed, while edible creatures such as rats, bats, snakes,
 wolves, giant spiders, griffins, manticores, taniwha, and bunyips have a 25%
 chance to leave raw meat. Food stacks by type with sticky inventory letters and weighs 1 per item.
 
-The player starts **well-fed** with 600 satiety. Every turn consumes 2 satiety:
+The player starts **well-fed** with 600 satiety. Every turn consumes 1 satiety
+by default. Worn jewelry increases this hunger rate by a small percentage that
+stacks additively across equipped pieces, with stronger jewelry costing more:
++5% for minor pieces (protection, dexterity, charisma, fortitude, wisdom,
+light), +8% for insight/wisdom/strength earrings and the ring of focus, +10%
+for warding earrings/rings and the ring of seeking, +15% for trade-off rings
+(strength, insight, presence, sage, vigor), and +25% for the ring of haste.
+See the jewelry table for the full list.
 
 | Satiety | Stage |
 | --- | --- |
@@ -586,7 +609,8 @@ legendary creature and still counts as encountered for `#monster`):
   Infernal Forge (Bael the Infernal), Frost Cavern (Korrath the Frostbound),
   Manticore Aerie (Nyx the Nightmare), Sphinx Sanctum (Aurelius the Sunward),
   and Deathless Tomb (Malakar the Deathless). Each room has matching terrain
-  decoration and contains its powerful named boss.
+  decoration and contains its powerful named boss, or a pair of elite guards
+  of that kind if the boss has already been defeated.
 - **Lich crypt** (depth 6+) — a bone-strewn chamber (`%`) with a grid of
   gravestones (`|`) that block movement and line of sight, guarded by a lich.
 
@@ -626,11 +650,15 @@ include:
 - **Snakes** add 2 poison damage to a successful bite and poison the player
   for 6 turns (1 damage per turn).
 - **Skeletons** absorb 2 points from each physical hit.
-- A broad roster of mythic creatures also appears from depth 4 onward:
-  sphinx, griffin, kitsune, jiangshi, rakshasa, oni, dullahan, banshee,
-  wendigo, draugr, ifrit, manticore, feathered serpent, taniwha, bunyip, and
-  rusalka. Each has its own damage type, resistances or weaknesses, and a
-  one-sentence description visible via `#monster`.
+- Ordinary monster spawns are depth-banded: depths 5-6 favor ogres, trolls,
+  wraiths, zealots, and minotaurs; depths 7-8 begin adding dragon whelps and
+  liches; depths 9+ mostly phase out basic goblinoids in favor of elite
+  monsters. A broad roster of mythic creatures is also gated by depth: sphinx,
+  griffin, kitsune, banshee, bunyip, and rusalka from depth 4; jiangshi,
+  rakshasa, oni, dullahan, wendigo, draugr, and manticore from depth 6; and
+  feathered serpent, taniwha, and ifrit from depth 8. Each has its own damage
+  type, resistances or weaknesses, and a one-sentence description visible via
+  `#monster`.
 - **714 additional legendary creatures** are generated from the linked names
   on Wikipedia's [List of legendary creatures by
   type](https://en.wikipedia.org/wiki/List_of_legendary_creatures_by_type) and
@@ -643,7 +671,8 @@ include:
 ### Named monsters
 
 Each playthrough can contain at most one of each named enemy (tracked in the
-save). They use bright gold glyphs and their own names in combat messages:
+save), and at most one named enemy spawns on any single level. They use bright
+gold glyphs and their own names in combat messages:
 
 - **Mirefang** — a dire bat with extra health and attack.
 - **Gorgor the Cleaver** — a bugbear warband leader.
@@ -678,7 +707,7 @@ A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
 `C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
 scores are rolled slightly randomly: the class's primary stat (STR for
 Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
-Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand. Some
+Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand; Rogues also start with a rusty dagger and Rangers with a short bow. Some
 equipment grants bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of
 Strength +2 STR, and Elven Boots +1 DEX.
 
@@ -688,15 +717,28 @@ earring has exactly one fixed effect:
 | Jewelry | Effect |
 | --- | --- |
 | Earring/Ring of Protection | +1 AC |
+| Earring/Ring of Warding | +2 AC |
 | Earring/Ring of Dexterity | +1 DEX |
 | Earring of Charisma | +1 CHA |
+| Earring/Ring of Fortitude | +1 CON |
+| Earring/Ring of Focus | +1 INT |
+| Earring of Insight | +1 INT |
+| Earring of Wisdom | +1 WIS |
+| Earring of Strength | +1 STR |
 | Ring of Fortitude | +1 CON |
 | Ring of Strength | +2 STR, −1 DEX |
 | Ring of Insight | +2 INT, −1 CON |
 | Ring of Wisdom | +1 WIS |
 | Ring of Presence | +2 CHA, −1 INT |
+| Ring of the Sage | +1 INT, +1 WIS, −1 STR |
+| Ring of Vigor | +1 STR, +1 CON, −1 DEX |
+| Ring of Seeking | 10% chance each turn to search nearby for free |
 | Earring/Ring of Light | +3 light radius |
 | Ring of Haste | +0.2 speed |
+
+Newer jewelry unlocks gradually from depth 3 through depth 6: earrings of
+fortitude, insight, wisdom, strength, and warding; rings of focus, warding, and
+seeking; and the trade-off rings of the Sage and Vigor.
 
 Every character starts at level 1 and gains XP from kills. Reaching
 `20 * level²` total XP advances the next level (20, 80, 180, …). Each level
@@ -704,7 +746,8 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
 
 - **Warrior:** Strength weapons gain `STR / 2` damage instead of `STR / 3`.
 - **Rogue:** Finesse weapons gain `DEX / 2` damage; all classes use the
-  standard D&D Dexterity modifier for AC.
+  standard D&D Dexterity modifier for AC. Rogues have Sneak Attack from level
+  1, adding `1 + level / 3` damage against full-health or sleeping targets.
 - **Paladin:** Wisdom adds `WIS / 10` to both melee damage and AC, all
   incoming holy damage is halved (after gear soak), and Wisdom fuels a small
   mana pool for Heal, Divine Ward, Bless, and (at level 5) Smite.
@@ -716,7 +759,8 @@ adds 4 maximum HP (healing 4 on the spot) and a small bonus to melee damage.
   can still use scrolls).
 - **Ranger:** Dexterity sharpens ranged weapons and finesse weapons
   (`DEX / 2`), and Rangers gain `+2` to ranged attack rolls and damage. They
-  have no mana pool but their paths grant cooldown-based abilities.
+  start with a short bow and have no mana pool, but their paths grant
+  cooldown-based abilities.
 - **Bard:** Charisma controls a full mana pool (`CHA * 2`, +4 per level/depth)
   and mana regeneration (`60 / CHA`). Base spells: Dissonant Whisper, Identify,
   and Inspire.
@@ -748,14 +792,14 @@ hidden from the cast prompt until that class level is reached.
 
 - **Magic Missile** (`c`, `m`, then a direction; level 1+) costs 3 mana. It
   automatically hits the first visible monster along that direction (walls
-  block it) for `1d4 + wizard level` damage. It bypasses armor soak and
+  block it) for `1d4 + wizard level + INT / 4` damage. It bypasses armor soak and
   damage-type resistances. A killing Magic Missile uses the normal XP, loot,
   and monster-drop path.
 - **Identify** (`c`, then `i`; level 1+) costs 4 mana and uses the same target
   prompt as an Identify scroll, revealing an unidentified scroll or one
   unidentified gear item. Cancelling the target prompt still spends the mana.
 - **Firebolt** (`c`, `f`, then a direction; level 1+) costs 2 mana and hits the
-  first visible monster along the direction for `1d6 + wizard level / 2` fire
+  first visible monster along the direction for `1d6 + INT / 3` fire
   damage. Fire immunity negates it and fire vulnerability doubles it.
 - **Shield** (`c`, then `s`; level 2+) costs 4 mana and grants `+4 AC` for 4
   turns.
@@ -781,11 +825,11 @@ hidden from the cast prompt until that class level is reached.
 - **Cure Poison** (`c`, then `p`; level 1+) costs 3 mana and removes poison.
   Casting while not poisoned is refused without spending mana or a turn.
 - **Sacred Flame** (`c`, `f`, then a direction; level 1+) costs 3 mana and hits
-  the first visible monster along the direction for `1d8 + WIS / 2` radiant
+  the first visible monster along the direction for `1d6 + WIS / 2` radiant
   damage. Radiant immunity negates it and radiant vulnerability doubles it.
 - **Light** (`c`, then `l`; level 2+) costs 2 mana and grants `+5` light radius
   for 30 turns, revealing dark squares temporarily.
-- **Smite** (`c`, `s`, then a direction; level 3+) costs 4 mana and hits an
+- **Smite** (`c`, `s`, then a direction; level 3+) costs 5 mana and hits an
   adjacent enemy in that direction for `2d6 + cleric level` holy damage.
 - **Turn Undead** (`c`, then `t`; level 3+) costs 5 mana. All living undead
   within 3 squares in line of sight take `2d6` holy damage (doubled by
@@ -802,7 +846,7 @@ hidden from the cast prompt until that class level is reached.
   5 turns.
 - **Bless** (`c`, then `b`; level 3+) costs 5 mana and grants `+2` to attack
   rolls and damage for 5 turns (shared with the Cleric's level 4 version).
-- **Smite** (`c`, then `s`, then a direction; level 5+) costs 4 mana and hits
+- **Smite** (`c`, then `s`, then a direction; level 5+) costs 5 mana and hits
   an adjacent enemy in that direction for `1d6 + paladin level / 2` holy
   damage, weaker than the Cleric's Smite.
 
@@ -826,6 +870,24 @@ hidden from the cast prompt until that class level is reached.
 Timed buff durations count down at the end of each turn after monsters act,
 so a buff protects the caster during the turn it is cast. The debug overlay
 `D` lists current mana and active buff durations.
+
+## Gods and prayer
+
+Every character follows one of two patron gods, assigned at character creation
+from the run seed:
+
+- **Dawnmother** — `#pray` restores half your maximum health (at least 12 HP),
+  cures poison and disease, and grants Bless for 5 turns.
+- **Duskfather** — `#pray` grants Shield and Bless for 6 turns.
+
+`#pray` is an extended command and consumes a turn. After a successful prayer,
+there is a 30% chance your god also addresses your most pressing problem:
+granting a sustaining boon for hunger, purging poison, cleansing disease, or
+fully healing low health. Your god then falls silent for a long random cooldown
+of 350–650 turns (500 ± 150), reduced slightly by half your Wisdom. Calling on
+your god too early adds 100 turns of penance to the remaining cooldown. The
+remaining cooldown is tracked in the save file and shown in the debug overlay
+(`D`) along with your patron and prayer effect.
 
 ## Class paths (level 10)
 
@@ -853,10 +915,10 @@ non-spellcasters use a short shared cooldown instead of mana).
 - **Bulwark**: shield mastery gives `+2 AC` and reduces physical damage by 1
   while wielding a shield. `c b` + direction Shield Bash deals light damage
   and stuns; `c v` Bulwark Stance grants `+3 AC` for 5 turns.
-- **Assassin**: Sneak Attack adds damage against full-HP or sleeping targets,
-  and Toxic Blades add poison damage. `c s` + direction Shadow Strike dashes
-  up to 4 squares and strikes; `c v` + direction Venom Cloud deals poison
-  damage around a target.
+- **Assassin**: Upgrades Sneak Attack to `3 + level / 2` damage and applies
+  it to any target, and Toxic Blades add poison damage. `c s` + direction
+  Shadow Strike dashes up to 4 squares and strikes; `c v` + direction Venom
+  Cloud deals poison damage around a target.
 - **Shadowdancer**: Fleet Footed gives `+0.1` speed and Evasion reduces
   incoming damage while wearing light/medium armor. `c x` Smoke Bomb makes
   nearby enemies lose their next action; `c m` Mirror Image grants `+4 AC`

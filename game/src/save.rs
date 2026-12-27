@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 31;
+const VERSION: u16 = 33;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -57,6 +57,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.speed);
     payload.push(state.class as u8);
     payload.push(state.class_path.map(|path| path as u8).unwrap_or(0));
+    payload.push(state.god as u8);
+    push_u16(&mut payload, state.pray_cooldown);
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
@@ -134,6 +136,33 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.bonus_known as u8);
         payload.push(item.unique);
         push_u16(&mut payload, item.myth_id);
+    }
+    push_u16(&mut payload, state.hidden_items.len() as u16);
+    for item in &state.hidden_items {
+        payload.push(item.kind as u8);
+        payload.push(item.x as u8);
+        payload.push(item.y as u8);
+        push_u16(&mut payload, item.amount);
+        payload.push(item.bonus);
+        payload.push(item.bonus_known as u8);
+        payload.push(item.unique);
+        push_u16(&mut payload, item.myth_id);
+    }
+    push_u16(&mut payload, state.chests.len() as u16);
+    for chest in &state.chests {
+        payload.push(chest.x as u8);
+        payload.push(chest.y as u8);
+        payload.push(chest.contents.len() as u8);
+        for item in &chest.contents {
+            payload.push(item.kind as u8);
+            payload.push(item.x as u8);
+            payload.push(item.y as u8);
+            push_u16(&mut payload, item.amount);
+            payload.push(item.bonus);
+            payload.push(item.bonus_known as u8);
+            payload.push(item.unique);
+            push_u16(&mut payload, item.myth_id);
+        }
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     for gear in &state.inventory {
@@ -281,6 +310,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         Some(path)
     };
+    let god = God::from_u8(r.u8()?)?;
+    let pray_cooldown = r.u16()?;
     let level = r.u32()?;
     if level == 0 {
         return None;
@@ -464,6 +495,74 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
     }
 
+    let hidden_len = r.u16()? as usize;
+    if hidden_len > W * H {
+        return None;
+    }
+    let mut hidden_items = Vec::with_capacity(hidden_len);
+    for _ in 0..hidden_len {
+        let kind = ItemKind::from_u8(r.u8()?)?;
+        let x = r.u8()? as usize;
+        let y = r.u8()? as usize;
+        if x >= W || y >= H {
+            return None;
+        }
+        let amount = r.u16()?;
+        let bonus = r.u8()?;
+        let bonus_known = r.u8()? != 0;
+        let unique = r.u8()?;
+        let myth_id = r.u16()?;
+        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
+            return None;
+        }
+        hidden_items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
+    }
+
+    let chest_len = r.u16()? as usize;
+    if chest_len > W * H {
+        return None;
+    }
+    let mut chests = Vec::with_capacity(chest_len);
+    for _ in 0..chest_len {
+        let x = r.u8()? as usize;
+        let y = r.u8()? as usize;
+        if x >= W || y >= H {
+            return None;
+        }
+        let contents_len = r.u8()? as usize;
+        if contents_len == 0 || contents_len > 3 {
+            return None;
+        }
+        let mut contents = Vec::with_capacity(contents_len);
+        for _ in 0..contents_len {
+            let kind = ItemKind::from_u8(r.u8()?)?;
+            let item_x = r.u8()? as usize;
+            let item_y = r.u8()? as usize;
+            if item_x >= W || item_y >= H {
+                return None;
+            }
+            let amount = r.u16()?;
+            let bonus = r.u8()?;
+            let bonus_known = r.u8()? != 0;
+            let unique = r.u8()?;
+            let myth_id = r.u16()?;
+            if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
+                return None;
+            }
+            contents.push(Item {
+                x: item_x,
+                y: item_y,
+                kind,
+                amount,
+                bonus,
+                unique,
+                myth_id,
+                bonus_known,
+            });
+        }
+        chests.push(Chest { x, y, contents });
+    }
+
     let inv_len = r.u16()? as usize;
     if inv_len > MAX_CARRY {
         return None;
@@ -551,12 +650,16 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         speed,
         class,
         class_path,
+        god,
+        pray_cooldown,
         level,
         choosing_class: false,
         choosing_path: class_path.is_none() && level >= 10,
         turn,
         rng,
         items,
+        hidden_items,
+        chests,
         inventory,
         potion_stacks,
         scroll_stacks,
@@ -713,6 +816,45 @@ mod tests {
             myth_id: 0,
             bonus_known: true,
         });
+        state.hidden_items.push(Item {
+            x: 4,
+            y: 5,
+            kind: ItemKind::Potion,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: false,
+        });
+        state.chests.push(Chest {
+            x: 6,
+            y: 7,
+            contents: vec![
+                Item {
+                    x: 6,
+                    y: 7,
+                    kind: ItemKind::Gold,
+                    amount: 11,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    bonus_known: false,
+                },
+                Item {
+                    x: 6,
+                    y: 7,
+                    kind: ItemKind::FoodApple,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    bonus_known: false,
+                },
+            ],
+        });
+        let mut focus = Gear::new(ItemKind::RingOfFocus);
+        focus.letter = b'r';
+        state.inventory.push(focus);
         let mut rapier = Gear::unique_gear(1).unwrap();
         rapier.letter = b'q';
         state.inventory.push(rapier);
@@ -746,8 +888,11 @@ mod tests {
         assert_eq!(loaded.equipment[5].unwrap().letter, b'b');
         assert!(!loaded.equipment[5].unwrap().bonus_known);
         assert_eq!(loaded.items.len(), state.items.len());
+        assert_eq!(loaded.hidden_items, state.hidden_items);
+        assert_eq!(loaded.chests, state.chests);
         assert!(loaded.items.last().unwrap().bonus_known);
         assert_eq!(loaded.items.last().unwrap().bonus, 2);
+        assert_eq!(loaded.inventory[0].kind, ItemKind::RingOfFocus);
         assert_eq!(loaded.inventory.last().unwrap().unique, 1);
         assert_eq!(loaded.inventory.last().unwrap().name(), "Restbringer");
         assert_eq!(loaded.inventory.last().unwrap().letter, b'q');
@@ -817,6 +962,8 @@ mod tests {
         state.light_spell_turns = 4;
         state.path_buff_turns = 5;
         state.path_cooldown = 3;
+        state.god = God::Duskfather;
+        state.pray_cooldown = 123;
         state.monsters.clear();
         state.monsters.push(Monster {
             x: 5,
@@ -842,6 +989,8 @@ mod tests {
         assert_eq!(loaded.light_spell_turns, 4);
         assert_eq!(loaded.path_buff_turns, 5);
         assert_eq!(loaded.path_cooldown, 3);
+        assert_eq!(loaded.god, God::Duskfather);
+        assert_eq!(loaded.pray_cooldown, 123);
         assert_eq!(loaded.monsters[0].sleep_turns, 7);
         assert_eq!(loaded.monsters[0].curse_turns, 4);
         assert!(loaded.monsters[0].friendly);
