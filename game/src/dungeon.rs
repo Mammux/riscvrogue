@@ -2544,8 +2544,10 @@ const PRAY_COOLDOWN_BASE: i32 = 500;
 const PRAY_COOLDOWN_JITTER: i32 = 150;
 const PRAY_EARLY_PENALTY_TURNS: u16 = 100;
 const PRAY_PROBLEM_HELP_CHANCE: u32 = 30;
-const PRAYER_WEAPON_BLESSING_CHANCE: u32 = 8;
-const WEAPON_BLESSING_CHANCE: u32 = 3;
+const PRAYER_WEAPON_BLESSING_CHANCE: u32 = 2;
+const WEAPON_BLESSING_CHANCE: u32 = 1;
+const GOD_STANDING_START: i32 = 0;
+const PRAY_EARLY_STANDING_PENALTY: i32 = 5;
 const LIGHT_SPELL_DURATION: u8 = 30;
 const BLINK_DISTANCE: i32 = 6;
 const TURN_UNDEAD_RADIUS: i32 = 3;
@@ -2846,6 +2848,7 @@ pub struct DungeonState {
     pub(crate) class: CharacterClass,
     pub(crate) class_path: Option<ClassPath>,
     pub(crate) god: God,
+    pub(crate) god_standing: i32,
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -2954,6 +2957,7 @@ impl DungeonState {
             class: CharacterClass::Warrior,
             class_path: None,
             god,
+            god_standing: GOD_STANDING_START,
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -10320,18 +10324,26 @@ impl DungeonState {
             self.pray_cooldown = self
                 .pray_cooldown
                 .saturating_add(PRAY_EARLY_PENALTY_TURNS);
+            let standing_before = self.god_standing;
+            self.god_standing = self
+                .god_standing
+                .saturating_sub(PRAY_EARLY_STANDING_PENALTY);
             let msg = alloc::format!(
-                "{} is silent for now ({} turns remaining). Your impatience adds {} turns of penance ({} remaining).",
+                "{} is silent for now ({} turns remaining). Your impatience adds {} turns of penance ({} remaining). Your standing with {} falls to {}.",
                 self.god.label(),
                 remaining,
                 PRAY_EARLY_PENALTY_TURNS,
-                self.pray_cooldown
+                self.pray_cooldown,
+                self.god.label(),
+                self.god_standing
             );
             self.replace_message(&msg);
             self.record_debug(alloc::format!(
-                "Prayed too early; cooldown extended from {} to {} turns.",
+                "Prayed too early; cooldown extended from {} to {} turns and standing fell from {} to {}.",
                 remaining,
-                self.pray_cooldown
+                self.pray_cooldown,
+                standing_before,
+                self.god_standing
             ));
             return false;
         }
@@ -10773,8 +10785,9 @@ impl DungeonState {
         ctx.reset_style();
         crate::cprint!(
             ctx.console_mut(),
-            " Patron: {}  Prayer ready in {} turns\n",
+            " Patron: {}  Standing: {}  Prayer ready in {} turns\n",
             self.god.label(),
+            self.god_standing,
             self.pray_cooldown
         );
         crate::cprint!(
@@ -15967,6 +15980,7 @@ mod tests {
         for seed in 0..256u64 {
             let state = DungeonState::new_with_seed(seed);
             assert_eq!(state.pray_cooldown, 0);
+            assert_eq!(state.god_standing, GOD_STANDING_START);
             seen[state.god as usize] = true;
         }
         assert!(seen.iter().all(|&found| found), "{seen:?}");
@@ -16013,6 +16027,7 @@ mod tests {
         assert!(msg.contains("blessed"), "{msg}");
 
         state.hit_points = 1;
+        assert_eq!(state.god_standing, GOD_STANDING_START);
         let cooldown_before = state.pray_cooldown;
         assert!(!state.pray());
         assert_eq!(state.hit_points, 1);
@@ -16020,9 +16035,14 @@ mod tests {
             state.pray_cooldown,
             cooldown_before + PRAY_EARLY_PENALTY_TURNS
         );
+        assert_eq!(
+            state.god_standing,
+            GOD_STANDING_START - PRAY_EARLY_STANDING_PENALTY
+        );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("silent") && msg.contains("turns remaining"), "{msg}");
         assert!(msg.contains("penance"), "{msg}");
+        assert!(msg.contains("standing"), "{msg}");
 
         // Cooldown rolls vary randomly and Wisdom shaves a small amount off.
         let mut roller = DungeonState::new_with_seed(3);

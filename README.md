@@ -915,11 +915,14 @@ fully healing low health. Your god then falls silent for a long random cooldown
 of 350–650 turns (500 ± 150), reduced slightly by half your Wisdom. Calling on
 your god too early adds 100 turns of penance to the remaining cooldown. The
 remaining cooldown is tracked in the save file and shown in the debug overlay
-(`D`) along with your patron and prayer effect.
+(`D`) along with your patron and prayer effect. Every character also tracks
+their standing with their patron god, beginning at 0. Calling on your god too
+early reduces standing by 5 (and can drive it negative); standing is persisted
+in saves and shown in the debug overlay.
 
 ### Weapon blessings
 
-Rarely (3% of generated melee weapons), a weapon carries a divine blessing from
+Rarely (1% of generated melee weapons), a weapon carries a divine blessing from
 one specific god. Blessed weapons display the god in their name (for example,
 `iron longsword of Zeus`), and examining one describes its effect. Each god
 grants a small weapon-specific advantage:
@@ -939,7 +942,7 @@ grants a small weapon-specific advantage:
 | Brigid | kills restore `2` HP |
 | Maui | `+2` damage while below half HP |
 
-There is also an 8% chance that a successful `#pray` blesses an eligible
+There is also a 2% chance that a successful `#pray` blesses an eligible
 unblessed melee weapon you are wielding with your patron god's blessing.
 Blessings persist through pickup, dropping, and saving.
 
