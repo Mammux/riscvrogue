@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 33;
+const VERSION: u16 = 34;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -36,6 +36,18 @@ fn push_u64(out: &mut Vec<u8>, value: u64) {
 }
 fn push_i32(out: &mut Vec<u8>, value: i32) {
     out.extend_from_slice(&value.to_le_bytes());
+}
+
+fn blessing_code(blessing: Option<God>) -> u8 {
+    blessing.map(|god| god as u8 + 1).unwrap_or(0)
+}
+
+fn decode_blessing(code: u8) -> Option<Option<God>> {
+    if code == 0 {
+        Some(None)
+    } else {
+        Some(Some(God::from_u8(code - 1)?))
+    }
 }
 
 pub fn encode(state: &DungeonState) -> Vec<u8> {
@@ -136,6 +148,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.bonus_known as u8);
         payload.push(item.unique);
         push_u16(&mut payload, item.myth_id);
+        payload.push(blessing_code(item.blessing));
     }
     push_u16(&mut payload, state.hidden_items.len() as u16);
     for item in &state.hidden_items {
@@ -147,6 +160,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(item.bonus_known as u8);
         payload.push(item.unique);
         push_u16(&mut payload, item.myth_id);
+        payload.push(blessing_code(item.blessing));
     }
     push_u16(&mut payload, state.chests.len() as u16);
     for chest in &state.chests {
@@ -162,6 +176,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
             payload.push(item.bonus_known as u8);
             payload.push(item.unique);
             push_u16(&mut payload, item.myth_id);
+            payload.push(blessing_code(item.blessing));
         }
     }
     push_u16(&mut payload, state.inventory.len() as u16);
@@ -172,6 +187,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(gear.letter);
         payload.push(gear.unique);
         push_u16(&mut payload, gear.myth_id);
+        payload.push(blessing_code(gear.blessing));
     }
     for slot in 0..SLOT_COUNT {
         match state.equipment[slot] {
@@ -183,6 +199,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(gear.letter);
                 payload.push(gear.unique);
                 push_u16(&mut payload, gear.myth_id);
+                payload.push(blessing_code(gear.blessing));
             }
             None => {
                 payload.push(0);
@@ -192,6 +209,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(0);
                 payload.push(0);
                 push_u16(&mut payload, 0);
+                payload.push(0);
             }
         }
     }
@@ -489,10 +507,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let bonus_known = r.u8()? != 0;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
+        let blessing = decode_blessing(r.u8()?)?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
-        items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
+        items.push(Item { x, y, kind, amount, bonus, unique, myth_id, blessing, bonus_known });
     }
 
     let hidden_len = r.u16()? as usize;
@@ -512,10 +531,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let bonus_known = r.u8()? != 0;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
+        let blessing = decode_blessing(r.u8()?)?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
-        hidden_items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
+        hidden_items.push(Item { x, y, kind, amount, bonus, unique, myth_id, blessing, bonus_known });
     }
 
     let chest_len = r.u16()? as usize;
@@ -546,6 +566,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             let bonus_known = r.u8()? != 0;
             let unique = r.u8()?;
             let myth_id = r.u16()?;
+            let blessing = decode_blessing(r.u8()?)?;
             if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
                 return None;
             }
@@ -557,6 +578,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
                 bonus,
                 unique,
                 myth_id,
+                blessing,
                 bonus_known,
             });
         }
@@ -575,6 +597,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
+        let blessing = decode_blessing(r.u8()?)?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
@@ -583,6 +606,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         gear.letter = letter;
         gear.unique = unique;
         gear.myth_id = myth_id;
+        gear.blessing = blessing;
         inventory.push(gear);
     }
     let mut equipment = [None; SLOT_COUNT];
@@ -594,6 +618,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
+        let blessing = decode_blessing(r.u8()?)?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
@@ -603,6 +628,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             gear.letter = letter;
             gear.unique = unique;
             gear.myth_id = myth_id;
+            gear.blessing = blessing;
             *slot = Some(gear);
         }
     }
@@ -772,6 +798,7 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dungeon::GearSlot;
 
     #[test]
     fn round_trip_preserves_world() {
@@ -807,6 +834,7 @@ mod tests {
         armor.letter = b'b';
         state.equipment[5] = Some(armor);
         state.items.push(Item {
+            blessing: None,
             x: 2,
             y: 2,
             kind: ItemKind::ChainMail,
@@ -817,6 +845,7 @@ mod tests {
             bonus_known: true,
         });
         state.hidden_items.push(Item {
+            blessing: None,
             x: 4,
             y: 5,
             kind: ItemKind::Potion,
@@ -831,6 +860,7 @@ mod tests {
             y: 7,
             contents: vec![
                 Item {
+                    blessing: None,
                     x: 6,
                     y: 7,
                     kind: ItemKind::Gold,
@@ -841,6 +871,7 @@ mod tests {
                     bonus_known: false,
                 },
                 Item {
+                    blessing: None,
                     x: 6,
                     y: 7,
                     kind: ItemKind::FoodApple,
@@ -998,6 +1029,42 @@ mod tests {
     }
 
     #[test]
+    fn round_trip_preserves_weapon_blessings() {
+        let mut state = DungeonState::new_with_seed(0xabcc);
+        state.items.clear();
+        state.inventory.clear();
+        state.items.push(Item {
+            x: 2,
+            y: 3,
+            kind: ItemKind::IronLongsword,
+            amount: 0,
+            bonus: 1,
+            unique: 0,
+            myth_id: 0,
+            blessing: Some(God::Zeus),
+            bonus_known: true,
+        });
+        let mut inventory_weapon = Gear::new(ItemKind::Rapier);
+        inventory_weapon.letter = b'a';
+        inventory_weapon.blessing = Some(God::Brigid);
+        state.inventory.push(inventory_weapon);
+        let mut equipped_weapon = Gear::new(ItemKind::IronLongsword);
+        equipped_weapon.blessing = Some(God::Odin);
+        state.equipment[GearSlot::RightHand.index()] = Some(equipped_weapon);
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save");
+        assert_eq!(loaded.items[0].blessing, Some(God::Zeus));
+        assert_eq!(loaded.inventory[0].blessing, Some(God::Brigid));
+        assert_eq!(
+            loaded.equipment[GearSlot::RightHand.index()]
+                .unwrap()
+                .blessing,
+            Some(God::Odin)
+        );
+        assert_eq!(encode(&loaded), bytes);
+    }
+
+    #[test]
     fn round_trip_preserves_new_classes_and_paths() {
         for (class, path) in [
             (CharacterClass::Ranger, ClassPath::Hunter),
@@ -1034,6 +1101,7 @@ mod tests {
         gear.letter = b'a';
         state.inventory.push(gear);
         state.items.push(Item {
+            blessing: None,
             x: 3,
             y: 4,
             kind: ItemKind::TowerShield,

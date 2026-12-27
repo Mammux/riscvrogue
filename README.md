@@ -917,6 +917,32 @@ your god too early adds 100 turns of penance to the remaining cooldown. The
 remaining cooldown is tracked in the save file and shown in the debug overlay
 (`D`) along with your patron and prayer effect.
 
+### Weapon blessings
+
+Rarely (3% of generated melee weapons), a weapon carries a divine blessing from
+one specific god. Blessed weapons display the god in their name (for example,
+`iron longsword of Zeus`), and examining one describes its effect. Each god
+grants a small weapon-specific advantage:
+
+| God | Weapon blessing |
+| --- | --- |
+| Dawnmother | `+2` damage against undead |
+| Duskfather | `+2` damage against sleeping foes |
+| Zeus | `+1` to hit |
+| Odin | `+3` damage on critical hits |
+| Ra | sheds light radius `+2` while wielded |
+| Ishtar | `+2` damage against uninjured foes |
+| Hanuman | `+2` damage against ogres and trolls |
+| Amaterasu | `+1` AC while wielded |
+| Quetzalcoatl | kills restore `1` mana |
+| Shango | critical hits stun for `1` turn |
+| Brigid | kills restore `2` HP |
+| Maui | `+2` damage while below half HP |
+
+There is also an 8% chance that a successful `#pray` blesses an eligible
+unblessed melee weapon you are wielding with your patron god's blessing.
+Blessings persist through pickup, dropping, and saving.
+
 ## Class paths (level 10)
 
 When a character reaches level 10, a path-selection screen appears. Press `F`
