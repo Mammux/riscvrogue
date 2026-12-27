@@ -48,6 +48,13 @@ the device tree and isolates board-specific addresses behind drivers.
 - Loading ELF binaries from disk.
 - A general-purpose filesystem, networking, or POSIX layer.
 
+## Porting to Stage
+
+[Porting Rogue to Stage](docs/port-to-stage.md) scopes moving the `game`
+crate to the Stage actor microkernel as a user-mode window application,
+leaving Rogue's kernel behind. It covers the target design, the resource
+and loader limits that must change in Stage, and a phased work plan.
+
 ## Repository layout
 
 ```
