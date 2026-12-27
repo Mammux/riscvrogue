@@ -962,7 +962,7 @@ mod tests {
         state.light_spell_turns = 4;
         state.path_buff_turns = 5;
         state.path_cooldown = 3;
-        state.god = God::Duskfather;
+        state.god = God::Quetzalcoatl;
         state.pray_cooldown = 123;
         state.monsters.clear();
         state.monsters.push(Monster {
@@ -989,7 +989,7 @@ mod tests {
         assert_eq!(loaded.light_spell_turns, 4);
         assert_eq!(loaded.path_buff_turns, 5);
         assert_eq!(loaded.path_cooldown, 3);
-        assert_eq!(loaded.god, God::Duskfather);
+        assert_eq!(loaded.god, God::Quetzalcoatl);
         assert_eq!(loaded.pray_cooldown, 123);
         assert_eq!(loaded.monsters[0].sleep_turns, 7);
         assert_eq!(loaded.monsters[0].curse_turns, 4);

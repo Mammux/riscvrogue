@@ -880,12 +880,33 @@ so a buff protects the caster during the turn it is cast. The debug overlay
 
 ## Gods and prayer
 
-Every character follows one of two patron gods, assigned at character creation
-from the run seed:
+Every character follows one of twelve patron gods, assigned at character
+creation from the run seed. Ten are drawn from human mythology, each with a
+different prayer boon:
 
 - **Dawnmother** — `#pray` restores half your maximum health (at least 12 HP),
   cures poison and disease, and grants Bless for 5 turns.
 - **Duskfather** — `#pray` grants Shield and Bless for 6 turns.
+- **Zeus** (Greek) — calls lightning down on visible foes within 5 squares
+  for `2d8 + level` lightning damage.
+- **Odin** (Norse) — restores all mana, grants Light for 20 turns, and grants
+  Bless for 6 turns.
+- **Ra** (Egyptian) — heals 30% of maximum HP (at least 8), cures poison and
+  disease, and grants Light for 20 turns.
+- **Ishtar** (Mesopotamian) — dazes hostile foes within 4 squares for 2 turns
+  and grants Bless for 5 turns.
+- **Hanuman** (Hindu) — grants Bless for 10 turns and Shield for 6 turns.
+- **Amaterasu** (Japanese) — heals 25% of maximum HP (at least 8), grants
+  Light for 30 turns, and grants Bless for 6 turns.
+- **Quetzalcoatl** (Aztec) — heals 25% of maximum HP (at least 8), cures
+  poison and disease, and restores all mana.
+- **Shango** (Yoruba) — strikes visible foes within 3 squares for
+  `2d6 + level / 2` lightning damage, stuns survivors for 1 turn, and grants
+  Bless for 5 turns.
+- **Brigid** (Celtic) — heals 30% of maximum HP (at least 10), cures poison
+  and disease, and fully sates hunger.
+- **Maui** (Polynesian) — heals 20% of maximum HP (at least 8), fully sates
+  hunger, and grants Bless for 6 turns.
 
 `#pray` is an extended command and consumes a turn. After a successful prayer,
 there is a 30% chance your god also addresses your most pressing problem:
