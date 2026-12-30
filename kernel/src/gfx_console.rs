@@ -198,18 +198,24 @@ impl FramebufferConsole {
 
         let (width, height) = Self::resolution_for(FontMode::Regular8x8);
         let fallback = (WIDTH_8X8, HEIGHT_8X8);
-        let preferred = gpu
+        // EDID timings cannot describe some very large modes. The device still
+        // reports its current size in that case.
+        let (mut display_width, mut display_height) = gpu
             .edid_preferred_resolution()
+            .or_else(|_| gpu.resolution())
             .unwrap_or(fallback);
-        let mut display_width = preferred.0;
-        let mut display_height = preferred.1;
         let max_display_pixels =
             ((DMA_POOL_SIZE - 2 * 1024 * 1024) / 4) as u64;
+        // Halve modes that do not fit in the framebuffer pool, which keeps the
+        // aspect ratio and lets the host scale by a whole number.
+        while (display_width as u64) * (display_height as u64) > max_display_pixels {
+            display_width /= 2;
+            display_height /= 2;
+        }
         if display_width < 320
             || display_height < 200
             || display_width > 8192
             || display_height > 8192
-            || (display_width as u64) * (display_height as u64) > max_display_pixels
         {
             display_width = fallback.0;
             display_height = fallback.1;

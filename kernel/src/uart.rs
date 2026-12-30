@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use spin::Mutex;
 
-use crate::{fdt, plic, timer};
+use crate::{fdt, plic, timer, trap};
 
 const REG_RBR: usize = 0;
 const REG_THR: usize = 0;
@@ -33,6 +33,8 @@ struct Ring {
     tail: usize,
 }
 
+/// Shared with the receive interrupt: outside the handler, only lock this
+/// inside `trap::without_interrupts`.
 static RX: Mutex<Ring> = Mutex::new(Ring {
     bytes: [0; 128],
     head: 0,
@@ -128,18 +130,22 @@ pub fn handle_interrupt() {
 }
 
 pub fn poll_byte() -> Option<u8> {
-    let mut rx = RX.lock();
-    if rx.head == rx.tail {
-        return None;
-    }
-    let byte = rx.bytes[rx.head];
-    rx.head = (rx.head + 1) % rx.bytes.len();
-    Some(byte)
+    trap::without_interrupts(|| {
+        let mut rx = RX.lock();
+        if rx.head == rx.tail {
+            return None;
+        }
+        let byte = rx.bytes[rx.head];
+        rx.head = (rx.head + 1) % rx.bytes.len();
+        Some(byte)
+    })
 }
 
 pub fn has_input() -> bool {
-    let rx = RX.lock();
-    rx.head != rx.tail
+    trap::without_interrupts(|| {
+        let rx = RX.lock();
+        rx.head != rx.tail
+    })
 }
 
 /// Direct UART console used once the driver is online and as the graphical

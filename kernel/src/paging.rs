@@ -15,6 +15,11 @@ use crate::fdt;
 pub const KERNEL_OFFSET: usize = 0xffff_ffff_0000_0000;
 pub const PAGE_SIZE: usize = 4096;
 
+const RAM_BASE: usize = 0x8000_0000;
+const LARGE_PAGE_SIZE: usize = 0x20_0000;
+/// One level-1 table covers 1 GiB. RAM beyond that is left unused.
+const IDENTITY_MAX: usize = 512 * LARGE_PAGE_SIZE;
+
 const PTE_V: u64 = 1 << 0;
 const PTE_R: u64 = 1 << 1;
 const PTE_W: u64 = 1 << 2;
@@ -59,7 +64,7 @@ pub fn init_frames(dtb: usize) {
         addr_of_mut!(__heap_end) as usize
     };
     let mut start = align_up(heap_end.saturating_sub(KERNEL_OFFSET));
-    let mut end = align_down(region.base + region.size);
+    let mut end = align_down(region.base + region.size).min(RAM_BASE + IDENTITY_MAX);
     if dtb > start && dtb < end {
         end = align_down(dtb);
     }
@@ -107,8 +112,11 @@ pub fn init() -> usize {
     let l1_pa = alloc_frame();
     root.0[2] = pte(l1_pa, PTE_V);
     let l1 = unsafe { &mut *(l1_pa as *mut PageTable) };
-    for i in 0..64 {
-        let pa = 0x8000_0000usize + i * 0x20_0000;
+    let ram = fdt::platform().memory[0];
+    let ram_bytes = (ram.base + ram.size).saturating_sub(RAM_BASE);
+    let large_pages = ram_bytes.min(IDENTITY_MAX).div_ceil(LARGE_PAGE_SIZE);
+    for i in 0..large_pages {
+        let pa = RAM_BASE + i * LARGE_PAGE_SIZE;
         l1.0[i] = pte(pa, FLAGS_RW);
     }
 

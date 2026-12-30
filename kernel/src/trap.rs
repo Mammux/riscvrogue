@@ -107,6 +107,24 @@ pub fn init() {
     }
 }
 
+/// Run `f` with supervisor interrupts masked on this hart, then restore the
+/// previous state. Use it around any lock that an interrupt handler also takes:
+/// there is only one hart, so a handler waiting for the interrupted code to
+/// release the lock would wait forever.
+pub fn without_interrupts<T>(f: impl FnOnce() -> T) -> T {
+    const SSTATUS_SIE: usize = 1 << 1;
+    let previous: usize;
+    // No `nomem`: the compiler must not move memory accesses across these.
+    unsafe {
+        core::arch::asm!("csrrc {}, sstatus, {}", out(reg) previous, in(reg) SSTATUS_SIE, options(nostack));
+    }
+    let result = f();
+    unsafe {
+        core::arch::asm!("csrs sstatus, {}", in(reg) previous & SSTATUS_SIE, options(nostack));
+    }
+    result
+}
+
 #[no_mangle]
 extern "C" fn rust_trap_handler(cause: usize, sepc: usize, tval: usize) -> usize {
     if cause & INTERRUPT_BIT != 0 {
