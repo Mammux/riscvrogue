@@ -127,11 +127,9 @@ fn monsters_out_of_sight_are_not_drawn() {
     push_test_monster(&mut state, 50, 25, MonsterKind::Orc, 5);
     let glyph = MonsterKind::Orc.def().glyph;
     let drawn = |state: &mut DungeonState| {
-        let mut console = CaptureConsole { out: Vec::new() };
-        state.render_current(&mut BTerm::new(&mut console));
+        let text = screen(|ctx| state.render_current(ctx));
         // Five rows of messages come before the map.
-        let row = console.out.split(|&b| b == b'\n').nth(5 + 25).unwrap();
-        row[50] == glyph
+        text.lines().nth(5 + 25).unwrap().chars().nth(50) == Some(glyph as char)
     };
     assert!(drawn(&mut state));
     state.lit = vec![false; W * H];
@@ -3565,17 +3563,12 @@ fn killing_blows_name_weapon_in_a_natural_sentence() {
     assert!(!text.iter().any(|m| m.contains("dagger slays")), "{text:?}");
 }
 
-struct CaptureConsole {
-    out: Vec<u8>,
-}
-
-impl Console for CaptureConsole {
-    fn write_byte(&mut self, byte: u8) {
-        self.out.push(byte);
-    }
-    fn poll_byte(&mut self) -> Option<u8> {
-        None
-    }
+/// The screen after drawing, as text.
+fn screen(draw: impl FnOnce(&mut BTerm<'_, KeyConsole>)) -> alloc::string::String {
+    let mut console = KeyConsole { keys: Vec::new() };
+    let mut ctx = BTerm::new(&mut console);
+    draw(&mut ctx);
+    ctx.screen_text()
 }
 
 #[test]
@@ -3585,12 +3578,7 @@ fn death_screen_shows_zero_over_max_hp_and_character_stats() {
     state.hit_points = 0;
     state.money = 17;
     state.xp = 9;
-    let mut console = CaptureConsole { out: Vec::new() };
-    {
-        let mut ctx = BTerm::new(&mut console);
-        state.render_dead(&mut ctx);
-    }
-    let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+    let text = screen(|ctx| state.render_dead(ctx));
     let max_hp = state.max_hp();
     assert!(text.contains(&alloc::format!("HP 0/{}", max_hp)), "{text}");
     assert!(text.contains("Warrior level 1"), "{text}");
@@ -3738,12 +3726,7 @@ fn debug_overlay_renders_stats_to_hit_damage_and_action_log() {
     state.record_debug(alloc::string::String::from(
         "Player attacked a rat with iron longsword, rolled 14 to hit plus 0 magic = 14, hit AC 9.",
     ));
-    let mut console = CaptureConsole { out: Vec::new() };
-    {
-        let mut ctx = BTerm::new(&mut console);
-        state.render_debug(&mut ctx);
-    }
-    let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+    let text = screen(|ctx| state.render_debug(ctx));
     assert!(text.contains("DEBUG"), "{text}");
     assert!(text.contains("to-hit d20 + 0 magic"), "{text}");
     assert!(text.contains("damage"), "{text}");
@@ -5643,23 +5626,13 @@ fn bottom_status_displays_poison_and_disease() {
     state.poisoned_turns = 3;
     state.diseased = true;
     let visibility = vec![false; W * H];
-    let mut console = CaptureConsole { out: Vec::new() };
-    {
-        let mut ctx = BTerm::new(&mut console);
-        state.render(&mut ctx, &visibility);
-    }
-    let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+    let text = screen(|ctx| state.render(ctx, &visibility));
     assert!(text.contains("Status: Poisoned (3 turns), Diseased"), "{text}");
     assert!(text.contains("? Help"), "status line should point to help: {text}");
 
     state.poisoned_turns = 0;
     state.diseased = false;
-    let mut console = CaptureConsole { out: Vec::new() };
-    {
-        let mut ctx = BTerm::new(&mut console);
-        state.render(&mut ctx, &visibility);
-    }
-    let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+    let text = screen(|ctx| state.render(ctx, &visibility));
     assert!(!text.contains("Status:"), "{text}");
     assert!(text.contains("? Help"), "status line should point to help: {text}");
 }
@@ -5957,12 +5930,8 @@ fn look_cursor_mode_describes_map_targets_without_taking_turns() {
 
     // Cursor overlay renders as a yellow X.
     let visibility = vec![true; W * H];
-    let mut console = CaptureConsole { out: Vec::new() };
-    {
-        let mut ctx = BTerm::new(&mut console);
-        state.render(&mut ctx, &visibility);
-    }
-    assert!(console.out.windows(1).any(|window| window == b"X"));
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert!(text.contains("X"));
 
     for _ in 0..3 {
         state.handle_look_cursor(GameKey::Move { dx: 1, dy: 0 });
@@ -6180,14 +6149,11 @@ fn monster_lore_describes_abilities_in_prose_without_stat_blocks() {
 }
 
 struct KeyConsole {
-    out: Vec<u8>,
     keys: Vec<u8>,
 }
 
 impl Console for KeyConsole {
-    fn write_byte(&mut self, byte: u8) {
-        self.out.push(byte);
-    }
+    fn write_byte(&mut self, _byte: u8) {}
     fn poll_byte(&mut self) -> Option<u8> {
         if self.keys.is_empty() {
             None
@@ -6199,7 +6165,6 @@ impl Console for KeyConsole {
 
 fn tick_keys(state: &mut DungeonState, keys: &[u8]) {
     let mut console = KeyConsole {
-        out: Vec::new(),
         keys: keys.to_vec(),
     };
     let mut ctx = BTerm::new(&mut console);
@@ -7643,12 +7608,7 @@ fn eat_quaff_and_equip_prompts_gray_out_inapplicable_inventory_items() {
     state.options.inventory_open = true;
 
     let render = |state: &DungeonState| {
-        let mut console = CaptureConsole { out: Vec::new() };
-        {
-            let mut ctx = BTerm::new(&mut console);
-            state.render_side_panel(&mut ctx);
-        }
-        alloc::string::String::from_utf8_lossy(&console.out).into_owned()
+        screen(|ctx| state.render_side_panel(ctx))
     };
 
     state.item_prompt = Some(ItemPrompt::Eat);

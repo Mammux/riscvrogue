@@ -349,11 +349,11 @@ impl DungeonState {
             line(ctx, row, 96, "INVENTORY");
             row += 1;
             ctx.goto(row, COL);
-            crate::cprint!(ctx.console_mut(), "Gold: {}", self.money);
+            write!(ctx, "Gold: {}", self.money);
             row += 1;
             ctx.goto(row, COL);
-            crate::cprint!(
-                ctx.console_mut(),
+            write!(
+                ctx,
                 "Weight: {}/{}",
                 self.carried_weight(),
                 self.max_carry_weight()
@@ -565,24 +565,24 @@ impl DungeonState {
         ctx.print(" You are dead.\n\n");
         ctx.reset_style();
         let max_hp = compact_count(self.max_hp().max(0) as u64);
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " {} level {}   Depth {}   Turns {}\n",
             self.class_title(),
             compact_count(self.level as u64),
             compact_count(self.depth as u64),
             compact_count(self.turn)
         );
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " HP 0/{}   AC {}   XP {}   Gold {}\n",
             max_hp,
             compact_count(self.armor_class().max(0) as u64),
             compact_count(self.xp.max(0) as u64),
             compact_count(self.money as u64)
         );
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {}\n\n",
             compact_count(self.strength.max(0) as u64),
             compact_count(self.dexterity.max(0) as u64),
@@ -704,27 +704,27 @@ impl DungeonState {
         ctx.cls();
         ctx.put_char(b'\n');
         ctx.set_sgr(96);
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " DEBUG -- {} level {}\n",
             self.class_title(),
             self.level
         );
         ctx.reset_style();
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " Patron: {}  Standing: {}  Prayer ready in {} turns\n",
             self.god.label(),
             self.god_standing,
             self.pray_cooldown
         );
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " Prayer: {}\n",
             self.god.prayer_help()
         );
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " HP {}/{}  AC {}  XP {}/{}  Gold {}  Depth {}  Turns {}\n",
             self.hit_points,
             self.max_hp(),
@@ -735,8 +735,8 @@ impl DungeonState {
             self.depth,
             self.turn
         );
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " STR {} DEX {} CON {} INT {} WIS {} CHA {}\n",
             self.strength,
             self.dexterity,
@@ -751,8 +751,8 @@ impl DungeonState {
             .flatten()
             .map(|gear| gear.kind.gear_ac() + gear.ac_bonus())
             .sum();
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " Speed {}.{}  Gear AC +{}  DEX AC cap +{}  Potions {}  Poison {}\n",
             self.effective_speed() / 10,
             self.effective_speed() % 10,
@@ -761,15 +761,15 @@ impl DungeonState {
             self.total_potions(),
             self.poisoned_turns
         );
-        crate::cprint!(
-            ctx.console_mut(),
+        write!(
+            ctx,
             " Status: {}{}\n",
             if self.diseased { "diseased" } else { "healthy" },
             if self.poisoned_turns > 0 { ", poisoned" } else { "" }
         );
         if self.max_mana() > 0 {
-            crate::cprint!(
-                ctx.console_mut(),
+            write!(
+                ctx,
                 " Mana {}/{}\n",
                 self.mana,
                 self.max_mana()
@@ -789,8 +789,8 @@ impl DungeonState {
             active_buffs.push(alloc::format!("Light {}", self.light_spell_turns));
         }
         if !active_buffs.is_empty() {
-            crate::cprint!(
-                ctx.console_mut(),
+            write!(
+                ctx,
                 " Active: {}\n",
                 active_buffs.join(", ")
             );
@@ -827,8 +827,8 @@ impl DungeonState {
                 None => alloc::string::String::from("bare hands"),
             };
             let parts = self.weapon_damage_parts(*weapon, *penalized);
-            crate::cprint!(
-                ctx.console_mut(),
+            write!(
+                ctx,
                 " {} {}: to-hit d20 + {} magic + {} bless; AC {} (body {} + bonus {})\n",
                 label,
                 weapon_desc,
@@ -838,8 +838,8 @@ impl DungeonState {
                 weapon.map(|gear| gear.kind.gear_ac()).unwrap_or(0),
                 weapon.map(|gear| gear.ac_bonus()).unwrap_or(0)
             );
-            crate::cprint!(
-                ctx.console_mut(),
+            write!(
+                ctx,
                 "   {} damage {}d{} + {} ({} {} + {} magic + {} bless + {} WIS + {} level) = {}-{}{}\n",
                 weapon
                     .map(|gear| gear.damage_type().label())
@@ -861,8 +861,8 @@ impl DungeonState {
         if self.equipment.iter().flatten().any(|gear| !gear.kind.is_weapon() && gear.bonus > 0)
             || self.armor_class() > 10
         {
-            crate::cprint!(
-                ctx.console_mut(),
+            write!(
+                ctx,
                 " Armor total {} (incl. DEX/Paladin bonuses)\n",
                 self.armor_class()
             );
