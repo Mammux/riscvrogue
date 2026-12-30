@@ -1,0 +1,390 @@
+//! Looking at squares and describing encountered monsters.
+
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EncounteredMonster {
+    Kind(MonsterKind),
+    Named(u8),
+    Legend(u16),
+}
+
+impl DungeonState {
+    pub(super) fn note_visible_monsters(&mut self, visibility: &[bool]) {
+        for monster in &self.monsters {
+            if !monster.is_alive() {
+                continue;
+            }
+            let index = monster.y * W + monster.x;
+            if visibility.get(index).copied().unwrap_or(false) {
+                self.encountered_kinds |= 1u64 << (monster.kind as u32);
+                if monster.name_id > 0 {
+                    self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
+                }
+                if monster.legend_id > 0
+                    && !self.encountered_legends.contains(&monster.legend_id)
+                {
+                    self.encountered_legends.push(monster.legend_id);
+                }
+            }
+        }
+    }
+
+    pub(super) fn encountered_monsters(&self) -> Vec<EncounteredMonster> {
+        let mut entries = Vec::new();
+        for index in 0..MONSTERS.len() {
+            if self.encountered_kinds & (1u64 << index as u32) != 0 {
+                if let Some(kind) = MonsterKind::from_u8(index as u8) {
+                    entries.push(EncounteredMonster::Kind(kind));
+                }
+            }
+        }
+        for def in NAMED_MONSTERS {
+            if self.encountered_names & (1u16 << (def.id - 1)) != 0 {
+                entries.push(EncounteredMonster::Named(def.id));
+            }
+        }
+        for id in &self.encountered_legends {
+            entries.push(EncounteredMonster::Legend(*id));
+        }
+        entries
+    }
+
+    pub(super) fn encountered_monster_name(entry: EncounteredMonster) -> &'static str {
+        match entry {
+            EncounteredMonster::Kind(kind) => kind.def().name,
+            EncounteredMonster::Named(id) => named_def(id).map(|d| d.name).unwrap_or("unknown"),
+            EncounteredMonster::Legend(id) => LEGENDS
+                .get(id as usize - 1)
+                .map(|def| def.name)
+                .unwrap_or("unknown"),
+        }
+    }
+
+    pub(super) fn monster_info(&self, entry: EncounteredMonster) -> Vec<alloc::string::String> {
+        let (kind, description) = match entry {
+            EncounteredMonster::Kind(kind) => (kind, kind.def().description),
+            EncounteredMonster::Named(id) => {
+                let def = named_def(id).unwrap();
+                (def.kind, def.description)
+            }
+            EncounteredMonster::Legend(id) => {
+                let def = LEGENDS.get(id as usize - 1).unwrap();
+                (def.base, def.description)
+            }
+        };
+        let name = Self::encountered_monster_name(entry);
+        let mut prose = match entry {
+            EncounteredMonster::Legend(_) => {
+                alloc::format!("{} is {}", name, lowercase_first(description))
+            }
+            _ => alloc::string::String::from(description),
+        };
+        let lower = description.to_ascii_lowercase();
+        let mut sentences: Vec<alloc::string::String> = Vec::new();
+
+        let fast = kind.speed() >= 13;
+        let slow = kind.speed() <= 9;
+        let speed_described = lower.contains("quick")
+            || lower.contains("fast")
+            || lower.contains("slow")
+            || lower.contains("speed")
+            || lower.contains("swift");
+        let regen = kind.regeneration() > 0;
+        let regen_described = lower.contains("regenerat")
+            || lower.contains("knit")
+            || lower.contains("heal");
+        if !speed_described && (fast || slow) && !regen_described && regen {
+            if fast {
+                sentences.push(alloc::string::String::from(
+                    "It moves quickly, and regenerates damage.",
+                ));
+            } else {
+                sentences.push(alloc::string::String::from(
+                    "It moves slowly, and regenerates damage.",
+                ));
+            }
+        } else {
+            if !speed_described && fast {
+                sentences.push(alloc::string::String::from("It moves quickly."));
+            } else if !speed_described && slow {
+                sentences.push(alloc::string::String::from("It moves slowly."));
+            }
+            if !regen_described && regen {
+                if kind.regeneration_period() <= 2 {
+                    sentences.push(alloc::string::String::from(
+                        "It regenerates damage quickly.",
+                    ));
+                } else {
+                    sentences.push(alloc::string::String::from("It regenerates damage."));
+                }
+            }
+        }
+
+        if kind.is_goblinoid()
+            && !lower.contains("warband")
+            && !lower.contains("pack")
+            && !lower.contains("raid")
+        {
+            sentences.push(alloc::string::String::from(
+                "It fights in goblinoid warbands.",
+            ));
+        }
+        if kind.ranged_range() > 0
+            && !lower.contains("shoot")
+            && !lower.contains("arrow")
+            && !lower.contains("marksman")
+            && !lower.contains("ranged")
+            && !lower.contains("distance")
+        {
+            sentences.push(alloc::string::String::from(
+                "It attacks from a distance.",
+            ));
+        }
+        if kind.venom_damage() > 0
+            && !lower.contains("poison")
+            && !lower.contains("venom")
+            && !lower.contains("toxic")
+        {
+            sentences.push(alloc::string::String::from(
+                "Its attacks carry venom.",
+            ));
+        }
+        if kind.life_drain()
+            && !lower.contains("drain")
+            && !lower.contains("steals")
+            && !lower.contains("steal")
+        {
+            sentences.push(alloc::string::String::from(
+                "It drains life from its victims.",
+            ));
+        }
+        if kind.damage_soak() > 0
+            && !lower.contains("bone")
+            && !lower.contains("blunt")
+        {
+            sentences.push(alloc::string::String::from(
+                "Its bones absorb the impact of blows.",
+            ));
+        }
+
+        let mut immune: Vec<&str> = Vec::new();
+        let mut vulnerable: Vec<&str> = Vec::new();
+        for damage_type in ALL_DAMAGE_TYPES {
+            match kind.damage_multiplier(damage_type) {
+                0 => immune.push(damage_type.label()),
+                2 => vulnerable.push(damage_type.label()),
+                _ => {}
+            }
+        }
+        if !immune.is_empty() && !vulnerable.is_empty() {
+            sentences.push(alloc::format!(
+                "It is immune to {} damage, but vulnerable to {} damage.",
+                join_prose_list(&immune),
+                join_prose_list(&vulnerable)
+            ));
+        } else if !immune.is_empty() {
+            sentences.push(alloc::format!(
+                "It is immune to {} damage.",
+                join_prose_list(&immune)
+            ));
+        } else if !vulnerable.is_empty() {
+            sentences.push(alloc::format!(
+                "It is vulnerable to {} damage.",
+                join_prose_list(&vulnerable)
+            ));
+        }
+
+        if matches!(entry, EncounteredMonster::Legend(_)) && !sentences.is_empty() {
+            prose.push(' ');
+            prose.push_str(&join_prose_clauses(&sentences));
+        } else {
+            for sentence in sentences {
+                prose.push(' ');
+                prose.push_str(&sentence);
+            }
+        }
+        vec![prose]
+    }
+
+    pub(super) fn describe_current_space(&mut self) {
+        let items: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.x == self.px && i.y == self.py)
+            .collect();
+        if items.is_empty() {
+            let tile = self.tile(self.px, self.py);
+            let text = match tile {
+                TILE_STAIRS => "You are standing on a staircase leading down.",
+                TILE_DOOR => "You are standing at a closed door.",
+                TILE_DOOR_OPEN => "You are standing in an open doorway.",
+                TILE_CHEST => "You are standing beside a chest.",
+                TILE_CORRIDOR => "You are standing in a corridor.",
+                TILE_BONES => "You are standing among old bones.",
+                TILE_WEB => "You are standing in sticky spider webs.",
+                _ => "The floor here is empty.",
+            };
+            self.set_message(text);
+            return;
+        }
+        let mut msg = alloc::string::String::from("On the ground here: ");
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                msg.push_str(", ");
+            }
+            if item.kind == ItemKind::Gold {
+                msg.push_str(&alloc::format!("{} gold", item.amount.max(1)));
+            } else if item.kind.is_scroll() {
+                msg.push_str(&self.pickup_item_label(item));
+            } else if let Some(gear) = item.gear() {
+                msg.push_str(&gear.name_with_article());
+            } else if let Some(def) = item.myth_def() {
+                msg.push_str(def.name);
+            } else {
+                msg.push_str(item.kind.article());
+                msg.push(' ');
+                msg.push_str(item.kind.name());
+            }
+        }
+        msg.push('.');
+        if self.tile(self.px, self.py) == TILE_STAIRS {
+            msg.push_str(" A staircase leads down here.");
+        }
+        self.set_message(&msg);
+    }
+
+    pub(super) fn start_look_mode(&mut self) {
+        self.look_cursor = Some((self.px, self.py));
+        let description = self.describe_look_at(self.px, self.py);
+        self.replace_message(&description);
+    }
+
+    pub(super) fn handle_look_cursor(&mut self, key: GameKey) {
+        match key {
+            GameKey::Move { dx, dy } | GameKey::Run { dx, dy } => {
+                let Some((cx, cy)) = self.look_cursor else {
+                    return;
+                };
+                let nx = (cx as i32 + dx).clamp(0, W as i32 - 1) as usize;
+                let ny = (cy as i32 + dy).clamp(0, H as i32 - 1) as usize;
+                self.look_cursor = Some((nx, ny));
+                let description = self.describe_look_at(nx, ny);
+                self.replace_message(&description);
+            }
+            GameKey::Char(0x1b)
+            | GameKey::Char(b'/')
+            | GameKey::Char(b'\n')
+            | GameKey::Char(b'\r')
+            | GameKey::Char(b' ') => {
+                self.look_cursor = None;
+            }
+            GameKey::Quit => {
+                self.look_cursor = None;
+                self.confirm_quit = true;
+                self.replace_message("Really quit? [yn]");
+            }
+            _ => {}
+        }
+    }
+
+    fn monster_look_text(monster: &Monster) -> alloc::string::String {
+        let (name, description, kind) = if let Some(legend) = monster.legend() {
+            (legend.name, legend.description, legend.base)
+        } else if let Some(def) = named_def(monster.name_id) {
+            (def.name, def.description, def.kind)
+        } else {
+            let def = monster.kind.def();
+            (def.name, def.description, monster.kind)
+        };
+        alloc::format!(
+            "{}: {} (HP {}/{}, attack {}, AC {}).",
+            name,
+            description,
+            monster.hp.max(0),
+            monster.max_hp,
+            monster.attack,
+            kind.def().ac
+        )
+    }
+
+    fn items_look_text(&self, x: usize, y: usize) -> alloc::string::String {
+        let mut labels: Vec<alloc::string::String> = Vec::new();
+        for item in self.items.iter().filter(|item| item.x == x && item.y == y) {
+            labels.push(self.pickup_item_label(item));
+        }
+        if labels.is_empty() {
+            return alloc::string::String::new();
+        }
+        let mut text = alloc::string::String::from(" On the ground: ");
+        let shown = labels.len().min(3);
+        for (index, label) in labels.iter().take(shown).enumerate() {
+            if index > 0 {
+                text.push_str(", ");
+            }
+            text.push_str(label);
+        }
+        if labels.len() > shown {
+            text.push_str(&alloc::format!(", and {} more", labels.len() - shown));
+        }
+        text.push('.');
+        text
+    }
+
+    pub(super) fn terrain_look_text(tile: u8) -> &'static str {
+        match tile {
+            TILE_WALL | TILE_HIDDEN_DOOR => "A rough stone wall.",
+            TILE_ROCK => "Solid unworked rock.",
+            TILE_ROOM => "An open dungeon floor.",
+            TILE_CORRIDOR => "A narrow corridor.",
+            TILE_DOOR => "A closed door.",
+            TILE_DOOR_OPEN => "An open doorway.",
+            TILE_CHEST => "A sturdy wooden chest.",
+            TILE_STAIRS => "A staircase leading down.",
+            TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
+            TILE_BONES => "Old bones scattered across the floor.",
+            TILE_GRAVE => "A cold stone gravestone.",
+            TILE_WEB => "Thick, sticky spider webs.",
+            TILE_CAMPFIRE => "A crackling campfire.",
+            _ => "Unremarkable ground.",
+        }
+    }
+
+    pub(super) fn describe_look_at(&self, x: usize, y: usize) -> alloc::string::String {
+        let index = y * W + x;
+        let prefix = alloc::format!("({}, {}) ", x + 1, y + 1);
+        if !self.explored[index] {
+            return alloc::format!("{}Unexplored darkness.", prefix);
+        }
+        let visibility = self.compute_visibility();
+        let visible = visibility[index];
+        if x == self.px && y == self.py {
+            let mut text = alloc::format!("{}You are here.", prefix);
+            let terrain = Self::terrain_look_text(self.tile(x, y));
+            if self.tile(x, y) != TILE_ROOM {
+                text.push(' ');
+                text.push_str(terrain);
+            }
+            text.push_str(&self.items_look_text(x, y));
+            return text;
+        }
+        if visible {
+            if let Some(monster) = self
+                .monsters
+                .iter()
+                .find(|m| m.is_alive() && m.x == x && m.y == y)
+            {
+                let mut text = alloc::format!("{}{}", prefix, Self::monster_look_text(monster));
+                text.push_str(&self.items_look_text(x, y));
+                return text;
+            }
+        }
+        let mut text = alloc::format!("{}{}", prefix, Self::terrain_look_text(self.tile(x, y)));
+        if visible {
+            text.push_str(&self.items_look_text(x, y));
+        } else {
+            text.push_str(" (remembered, out of sight)");
+        }
+        text
+    }
+}
