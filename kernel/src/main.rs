@@ -124,9 +124,13 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     }
 
     let mut sbi_console = SbiConsole::new();
+    // Install the trap vector first so that a fault during boot is reported.
+    trap::init();
+    // Read the device tree while the boot page table still maps the first
+    // 1 GiB of RAM: the frame allocator and final mappings depend on it.
+    let platform = fdt::probe(dtb);
     paging::init_frames(dtb);
     let mapped = paging::init();
-    let platform = fdt::probe(dtb);
     timer::set_frequency(platform.timebase_hz);
     timer::init();
 

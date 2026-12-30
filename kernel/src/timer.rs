@@ -8,8 +8,6 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::trap;
-
 static FREQUENCY_HZ: AtomicU64 = AtomicU64::new(10_000_000);
 static TICKS: AtomicU64 = AtomicU64::new(0);
 static TICK_INTERVAL_CYCLES: AtomicU64 = AtomicU64::new(50_000);
@@ -31,9 +29,9 @@ pub fn set_frequency(hz: u64) {
     TICK_INTERVAL_CYCLES.store(hz / 200, Ordering::Relaxed);
 }
 
-/// Configure the timer interrupt and enable interrupts on this hart.
+/// Configure the timer interrupt and enable interrupts on this hart. The trap
+/// vector must already be installed.
 pub fn init() {
-    trap::init();
     schedule_next();
     unsafe {
         // sie.STIE (bit 5) and sstatus.SIE (bit 1).
