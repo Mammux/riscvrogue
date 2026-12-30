@@ -1182,8 +1182,9 @@ impl ItemKind {
         )
     }
 
-    /// Weight in abstract encumbrance units. Every item kind has a positive
-    /// weight; a pile of gold is counted per 100 coins when carried.
+    /// Weight in abstract encumbrance units. Non-jewelry items have a positive
+    /// weight, jewelry is weightless, and a pile of gold is counted per 100
+    /// coins when carried.
     pub(crate) fn weight(self) -> i32 {
         match self {
             ItemKind::Potion
@@ -1240,8 +1241,8 @@ impl ItemKind {
             | ItemKind::LeatherBoots
             | ItemKind::ElvenBoots
             | ItemKind::BootsOfSwiftness
-            | ItemKind::Robes
-            | ItemKind::CopperEarring
+            | ItemKind::Robes => 1,
+            ItemKind::CopperEarring
             | ItemKind::SilverEarring
             | ItemKind::RubyEarring
             | ItemKind::CopperRing
@@ -1263,7 +1264,7 @@ impl ItemKind {
             | ItemKind::RingOfWarding
             | ItemKind::RingOfTheSage
             | ItemKind::RingOfVigor
-            | ItemKind::RingOfSeeking => 1,
+            | ItemKind::RingOfSeeking => 0,
             ItemKind::IronHelmet
             | ItemKind::HelmOfInsight
             | ItemKind::GreatHelm
@@ -4021,6 +4022,23 @@ impl DungeonState {
         true
     }
 
+    fn advance_action_turns(&mut self, turns: u8) {
+        for _ in 0..turns {
+            if self.is_dead() {
+                break;
+            }
+            self.end_turn();
+        }
+    }
+
+    fn equip_turn_cost(kind: ItemKind) -> u8 {
+        if kind.can_be_enchanted_armor() {
+            2
+        } else {
+            1
+        }
+    }
+
     fn handle_item_prompt(&mut self, key: GameKey) {
         let Some(prompt) = self.item_prompt.take() else {
             return;
@@ -4036,16 +4054,27 @@ impl DungeonState {
         match prompt {
             ItemPrompt::Equip => match self.carried_index_for_letter(letter) {
                 Some(index) => {
+                    let turns = self
+                        .inventory
+                        .get(index)
+                        .map(|gear| Self::equip_turn_cost(gear.kind))
+                        .unwrap_or(1);
                     if self.equip_carried(index) {
-                        self.end_turn();
+                        self.advance_action_turns(turns);
                     }
                 }
                 None => self.set_message("No such carried item."),
             },
             ItemPrompt::Unequip => match self.slot_for_letter(letter) {
                 Some(slot) => {
+                    let turns = self
+                        .equipment
+                        .get(slot)
+                        .and_then(|gear| *gear)
+                        .map(|gear| Self::equip_turn_cost(gear.kind))
+                        .unwrap_or(1);
                     if self.unequip_slot(slot) {
-                        self.end_turn();
+                        self.advance_action_turns(turns);
                     }
                 }
                 None => self.set_message("No gear with that letter."),
@@ -9366,6 +9395,7 @@ impl DungeonState {
         let muting_eat = matches!(self.item_prompt, Some(ItemPrompt::Eat));
         let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
         let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
+        let muting_drop = matches!(self.item_prompt, Some(ItemPrompt::Drop));
 
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
@@ -9526,7 +9556,12 @@ impl DungeonState {
                     .map(|slot| slot.short_label())
                     .unwrap_or("slot");
                 let text = alloc::format!("{} - {}: {}", gear.letter as char, label, gear.name());
-                item_line(ctx, row, &text, muting_eat || muting_quaff || muting_equip);
+                item_line(
+                    ctx,
+                    row,
+                    &text,
+                    muting_eat || muting_quaff || muting_equip || muting_drop,
+                );
                 row += 1;
             }
             if let Some(prompt) = self.item_prompt {
@@ -19107,6 +19142,53 @@ mod tests {
     }
 
     #[test]
+    fn wearing_and_removing_armor_takes_two_turns() {
+        let mut state = DungeonState::new_with_seed(93);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        let mut armor = Gear::new(ItemKind::LeatherArmor);
+        armor.letter = b'a';
+        state.inventory.push(armor);
+        let before = state.turn;
+        state.item_prompt = Some(ItemPrompt::Equip);
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        assert_eq!(state.turn, before + 2);
+        assert_eq!(
+            state.equipment[GearSlot::Armor.index()].unwrap().kind,
+            ItemKind::LeatherArmor
+        );
+        let before = state.turn;
+        state.item_prompt = Some(ItemPrompt::Unequip);
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        assert_eq!(state.turn, before + 2);
+        assert_eq!(state.inventory[0].kind, ItemKind::LeatherArmor);
+
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        let mut sword = Gear::new(ItemKind::IronLongsword);
+        sword.letter = b'a';
+        state.inventory.push(sword);
+        let before = state.turn;
+        state.item_prompt = Some(ItemPrompt::Equip);
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        assert_eq!(state.turn, before + 1);
+
+        let mut ring = Gear::new(ItemKind::RingOfPower);
+        ring.letter = b'b';
+        state.inventory.push(ring);
+        let before = state.turn;
+        state.item_prompt = Some(ItemPrompt::Equip);
+        state.handle_item_prompt(GameKey::Char(b'b'));
+        assert_eq!(state.turn, before + 1);
+        assert_eq!(
+            state.equipment[GearSlot::LeftRing.index()].unwrap().kind,
+            ItemKind::RingOfPower
+        );
+    }
+
+    #[test]
     fn killing_blows_name_weapon_in_a_natural_sentence() {
         let mut state = DungeonState::new_with_seed(93);
         state.class = CharacterClass::Warrior;
@@ -22015,7 +22097,11 @@ mod tests {
     #[test]
     fn every_item_has_weight_and_strength_sets_carrying_capacity() {
         for kind in ITEM_KINDS {
-            assert!(kind.weight() > 0, "{} has no weight", kind.name());
+            if kind.is_jewelry() {
+                assert_eq!(kind.weight(), 0, "{} should be weightless", kind.name());
+            } else {
+                assert!(kind.weight() > 0, "{} has no weight", kind.name());
+            }
         }
         assert!(ItemKind::PlateArmor.weight() > ItemKind::Potion.weight());
         let mut state = DungeonState::new_with_seed(213);
@@ -22043,6 +22129,10 @@ mod tests {
         state.money = 250;
         // lantern 2 + sword 3 + 3 potions + 3 weight units of gold
         assert_eq!(state.carried_weight(), 11);
+        let mut ring = Gear::new(ItemKind::RingOfPower);
+        ring.letter = b'd';
+        state.inventory.push(ring);
+        assert_eq!(state.carried_weight(), 11, "jewelry should add no weight");
     }
 
     #[test]
@@ -23162,6 +23252,18 @@ mod tests {
         assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
         assert!(text.contains("\x1b[90mc - "), "{text}");
         assert!(text.contains("\x1b[90md - food ration"), "{text}");
+        assert!(text.contains("e - iron longsword"), "{text}");
+        assert!(!text.contains("\x1b[90me - iron longsword"), "{text}");
+        assert!(text.contains("\x1b[90mf - LH:"), "{text}");
+
+        state.item_prompt = Some(ItemPrompt::Drop);
+        let text = render(&state);
+        assert!(text.contains("b - healing potion"), "{text}");
+        assert!(!text.contains("\x1b[90mb - healing potion"), "{text}");
+        assert!(text.contains("c - "), "{text}");
+        assert!(!text.contains("\x1b[90mc - "), "{text}");
+        assert!(text.contains("d - food ration"), "{text}");
+        assert!(!text.contains("\x1b[90md - food ration"), "{text}");
         assert!(text.contains("e - iron longsword"), "{text}");
         assert!(!text.contains("\x1b[90me - iron longsword"), "{text}");
         assert!(text.contains("\x1b[90mf - LH:"), "{text}");
