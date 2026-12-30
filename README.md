@@ -412,9 +412,10 @@ typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5`. Jewelry never receives a random enhancement; its one listed
-effect is its identity. Found weapons, armor, and jewelry start unidentified:
-their generic enhancement is hidden and they show only their base name (for
-example `rapier`). Obvious magical abilities are never hidden, so a
+effect is its identity. Weapons and armor dropped by monsters are already
+identified. Gear found on the floor or in chests starts unidentified: its
+generic enhancement is hidden and it shows only its base name (for example
+`rapier`). Obvious magical abilities are never hidden, so a
 `flaming longsword` still shows that name. Using an Identify scroll on one
 item reveals its enhancement, showing `rapier +2` for magical gear or
 `longsword +0` for a mundane item, so unidentified items are never confused
@@ -458,9 +459,9 @@ consumed if you are not affected).
 ## Scrolls and spells
 
 Spell scrolls are consumable items (`?`) found as rare floor loot and monster
-drops. Identify scrolls are the most common; Enchant Armor and Enchant Weapon
-scrolls are uncommon, while Destroy Armor and Destroy Weapon scrolls are rarer
-still. Scrolls of the same spell stack like potions in a single inventory slot
+drops. Identify scrolls are the most common (and drop slightly more often than
+before); Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
+Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell stack like potions in a single inventory slot
 with a sticky letter.
 
 At the start of each new game, the five scroll spells are assigned distinct
