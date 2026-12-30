@@ -11790,13 +11790,16 @@ impl DungeonState {
                 } else {
                     ItemKind::GoblinArmor
                 };
-                let drop = roll_magic_bonus(drop_kind, self.depth, &mut self.rng);
+                let mut drop = roll_magic_bonus(drop_kind, self.depth, &mut self.rng);
+                if monster_drop_is_identified(drop.kind) {
+                    drop.bonus_known = true;
+                }
                 self.items.push(Item {
                     x: mx,
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: false,
+                    bonus: drop.bonus, bonus_known: drop.bonus_known,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                     blessing: drop.blessing,
@@ -11812,13 +11815,16 @@ impl DungeonState {
             let drop_chance =
                 (8 + self.depth * 2 + (self.charisma.max(0) / 2) as u32).min(50);
             if self.rng.next_u32() % 100 < drop_chance {
-                let drop = random_magic_gear(self.depth, &mut self.rng);
+                let mut drop = random_magic_gear(self.depth, &mut self.rng);
+                if monster_drop_is_identified(drop.kind) {
+                    drop.bonus_known = true;
+                }
                 self.items.push(Item {
                     x: mx,
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: false,
+                    bonus: drop.bonus, bonus_known: drop.bonus_known,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                     blessing: drop.blessing,
@@ -11844,7 +11850,7 @@ impl DungeonState {
                         y: my,
                         kind: unique.kind,
                         amount: 0,
-                        bonus: unique.bonus, bonus_known: false,
+                        bonus: unique.bonus, bonus_known: monster_drop_is_identified(unique.kind),
                         unique: unique.unique,
                         myth_id: 0,
                         blessing: None,
@@ -11871,7 +11877,7 @@ impl DungeonState {
                         y: my,
                         kind: myth.kind,
                         amount: 0,
-                        bonus: myth.bonus, bonus_known: false,
+                        bonus: myth.bonus, bonus_known: monster_drop_is_identified(myth.kind),
                         unique: 0,
                         myth_id: myth.myth_id,
                         blessing: None,
@@ -14840,16 +14846,20 @@ fn random_meal_kind<R: RngCore>(rng: &mut R) -> ItemKind {
     }
 }
 
+fn monster_drop_is_identified(kind: ItemKind) -> bool {
+    kind.is_weapon() || kind.can_be_enchanted_armor()
+}
+
 fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
-    if roll < 6 {
+    if roll < 8 {
         Some(ItemKind::ScrollIdentify)
-    } else if roll < 11 {
-        Some(ItemKind::ScrollEnchantArmor)
     } else if roll < 13 {
+        Some(ItemKind::ScrollEnchantArmor)
+    } else if roll < 15 {
         Some(ItemKind::ScrollDestroyArmor)
-    } else if roll < 18 {
-        Some(ItemKind::ScrollEnchantWeapon)
     } else if roll < 20 {
+        Some(ItemKind::ScrollEnchantWeapon)
+    } else if roll < 22 {
         Some(ItemKind::ScrollDestroyWeapon)
     } else {
         None
@@ -14857,11 +14867,11 @@ fn scroll_kind_for_roll(roll: u32) -> Option<ItemKind> {
 }
 
 fn monster_scroll_kind_for_roll(roll: u32) -> ItemKind {
-    if roll < 30 {
+    if roll < 35 {
         ItemKind::ScrollIdentify
-    } else if roll < 55 {
+    } else if roll < 58 {
         ItemKind::ScrollEnchantArmor
-    } else if roll < 63 {
+    } else if roll < 65 {
         ItemKind::ScrollDestroyArmor
     } else if roll < 93 {
         ItemKind::ScrollEnchantWeapon
@@ -22435,37 +22445,55 @@ mod tests {
         let (lines, _) = state.wrapped_message_page();
         assert!(lines.iter().any(|line| line.text.contains("Read which scroll")));
 
-        for roll in 0..6 {
+        for roll in 0..8 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollIdentify)
             );
         }
-        for roll in 6..11 {
+        for roll in 8..13 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollEnchantArmor)
             );
         }
-        for roll in 11..13 {
+        for roll in 13..15 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollDestroyArmor)
             );
         }
-        for roll in 13..18 {
+        for roll in 15..20 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollEnchantWeapon)
             );
         }
-        for roll in 18..20 {
+        for roll in 20..22 {
             assert_eq!(
                 scroll_kind_for_roll(roll),
                 Some(ItemKind::ScrollDestroyWeapon)
             );
         }
-        assert_eq!(scroll_kind_for_roll(20), None);
+        assert_eq!(scroll_kind_for_roll(22), None);
+        for roll in 0..35 {
+            assert_eq!(
+                monster_scroll_kind_for_roll(roll),
+                ItemKind::ScrollIdentify
+            );
+        }
+        assert_eq!(
+            monster_scroll_kind_for_roll(35),
+            ItemKind::ScrollEnchantArmor
+        );
+        assert_eq!(
+            monster_scroll_kind_for_roll(92),
+            ItemKind::ScrollEnchantWeapon
+        );
+        assert_eq!(
+            monster_scroll_kind_for_roll(93),
+            ItemKind::ScrollDestroyWeapon
+        );
 
         let mut identify = 0usize;
         let mut enchant_armor = 0usize;
@@ -22561,6 +22589,68 @@ mod tests {
         plate.bonus_known = false;
         state.equipment[GearSlot::Armor.index()] = Some(plate);
         assert_eq!(state.armor_class(), base_ac + 6);
+    }
+
+    #[test]
+    fn monster_dropped_weapons_and_armor_are_identified() {
+        let mut saw_gear_drop = false;
+        for seed in 0..200u64 {
+            let mut state = DungeonState::new_with_seed(300);
+            state.select_class(CharacterClass::Warrior);
+            state.depth = 5;
+            state.charisma = 100;
+            state.items.clear();
+            state.unique_mask = u32::MAX;
+            state.mythic_mask = vec![u64::MAX; state.mythic_mask.len()];
+            state.rng = GameRng::new(seed);
+            state.handle_monster_death(state.px, state.py, MonsterKind::Rat, "rat");
+            let gear_items: Vec<_> = state
+                .items
+                .iter()
+                .filter(|item| item.kind.is_weapon() || item.kind.can_be_enchanted_armor())
+                .collect();
+            if !gear_items.is_empty() {
+                for item in gear_items {
+                    assert!(
+                        item.bonus_known,
+                        "monster-dropped {} should be identified",
+                        item.kind.name()
+                    );
+                }
+                saw_gear_drop = true;
+                break;
+            }
+        }
+        assert!(saw_gear_drop, "expected a monster to drop armor or a weapon");
+
+        let mut saw_goblin_drop = false;
+        for seed in 0..200u64 {
+            let mut state = DungeonState::new_with_seed(301);
+            state.select_class(CharacterClass::Warrior);
+            state.depth = 3;
+            state.charisma = 100;
+            state.items.clear();
+            state.unique_mask = u32::MAX;
+            state.mythic_mask = vec![u64::MAX; state.mythic_mask.len()];
+            state.rng = GameRng::new(seed);
+            state.handle_monster_death(state.px, state.py, MonsterKind::Goblin, "goblin");
+            for item in &state.items {
+                if item.kind == ItemKind::GoblinSword || item.kind == ItemKind::GoblinArmor {
+                    assert!(item.bonus_known, "goblinoid drop should be identified");
+                    saw_goblin_drop = true;
+                }
+            }
+            if saw_goblin_drop {
+                break;
+            }
+        }
+        assert!(saw_goblin_drop, "expected a goblinoid gear drop");
+
+        for seed in 0..200u64 {
+            let mut rng = GameRng::new(seed);
+            let ground_gear = roll_magic_bonus(ItemKind::IronLongsword, 5, &mut rng);
+            assert!(!ground_gear.bonus_known, "ground gear must need identification");
+        }
     }
 
     #[test]
