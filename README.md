@@ -641,28 +641,65 @@ Themed rooms and levels are generated deterministically from the level seed.
 
 ## Threads
 
-Threads are optional stories that run downward across several floors. A run
-currently includes **The Last Survey**, scheduled on normal dungeon floors
-(never on a goblin-camp or spider-hollow level). Missing a site simply ends
-that thread; nothing about the stairs or the rest of the run depends on it.
-Discovered threads appear under `?` Help and in the end-of-run summary.
+Threads are optional stories that run downward across several floors. Each
+run selects **two of the three** threads from its seed. Sites are scheduled on
+normal dungeon floors whenever enough exist; a goblin camp or spider hollow is
+used only as a last-resort fallback when there are too few normal floors for a
+thread. Missing a site simply ends that thread; nothing about the stairs or
+the rest of the run depends on it. Discovered threads appear under `?` Help
+and in the end-of-run summary, and their sites are marked in amber.
 
-- **The Last Survey: the survey camp** — an amber `^` marks a cold camp on a
-  floor at depth 1–3. Step onto it to take the unfinished chart and start the
-  thread.
-- **The Last Survey: the missing cairn** — an amber `&` marks a survey cairn
-  on a later floor. Step onto it and choose `k` to take the surveyor's kit (a
-  healing potion), or `b` to copy the bearings (marks this floor's stairs on
-  the automap immediately). Esc cancels the prompt and leaves the cairn in
-  place. Whichever you choose, the next site is the blank spot.
-- **The Last Survey: the blank spot** — an amber `?` marks a floor further
-  down. **The Unmapped**, a named rakshasa, guards it. Defeat it to complete
-  the thread.
+### The Last Survey
+
+- **The survey camp** (`^`, depth 1–3) — step onto it to take the unfinished
+  chart and start the thread.
+- **The missing cairn** (`&`, later floor) — step onto it and choose `k` to
+  take the surveyor's kit (a healing potion), or `b` to copy the bearings
+  (marks this floor's stairs on the automap immediately). Esc cancels the
+  prompt and leaves the cairn in place. Whichever you choose, the next site is
+  the blank spot.
+- **The blank spot** (`?`, further down) — **The Unmapped**, a named rakshasa,
+  guards it. Defeat it to complete the thread.
 - **Boon: The Completed Chart** — after completion, the stairs on every newly
   entered floor start marked on the automap. Room contents are not revealed.
 
-Thread progress, the cairn choice, and any active site on the current floor
-are stored in the save. The save format version is 36.
+### The Unpaid Toll
+
+- **The wrecked wagon** (`x`, depth 2–4) — step onto it and read the waybill
+  to start the thread. It names Nib's counting house.
+- **The toll house** (`$`, later floor) — step onto it and choose `p` to pay
+  60 gold for a stamped receipt, or `r` to tear up the demand. Refusing sends
+  two hobgoblin bailiffs at you. Esc steps away and leaves the choice open;
+  if you cannot afford the toll, you can still refuse. Paying removes the
+  bailiffs from the final fight, but not Nib himself.
+- **The counting house** (`$`, further down) — **Nib the Tallyman**, a named
+  bugbear, always fights. He is alone if you paid; if you refused, two
+  hobgoblin clerks fight beside him. Defeating Nib completes the thread.
+- **Boon: Paid in Full** — gold picked up from floor piles and chests is
+  increased by 20%, rounded up.
+
+### The Empty Seat
+
+- **The laid table** (`=`, depth 4–5) — step onto it and take the place card
+  bearing your name. This is the first proof of invitation and starts the
+  thread. One more proof is needed to be admitted at the head of the table.
+- **The larder** (`!`, depth 5–6) — **The Cook**, a named ogre, guards the key.
+  Defeating him gives the second proof. The larder marker is not a prompt.
+- **The cellar** (`"`, depth 6–7) — step onto it and choose `d` to drink the
+  Steward's toast (a short blessing and the second proof) or `t` to take the
+  bottle (also the second proof, but it wakes **The Steward**, a named wraith).
+  Esc leaves the choice open. You still get the second proof even if you pass
+  up the fight with the Steward.
+- **The head of the table** (`=`, further down) — appears only if you have the
+  place card and at least one additional proof. **The Host**, a named
+  jiangshi, fights there. With exactly two proofs, two skeleton diners rise
+  with him; with all three proofs (both larder and cellar), they stay seated
+  and the Host fights alone. Defeating the Host completes the thread.
+- **Boon: The Empty Seat** — the first lethal damage of the run leaves you at
+  1 HP instead, once. The boon is consumed on use.
+
+Thread progress, choices, larder/cellar proofs, schedules, and any active site
+on the current floor are stored in the save. The save format version is 37.
 
 ## Monsters
 

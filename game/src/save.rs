@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 36;
+const VERSION: u16 = 37;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -220,9 +220,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(thread.id);
         payload.push(thread.stage);
         payload.push(thread.branch);
-        payload.push(thread.start_depth);
-        payload.push(thread.cairn_depth);
-        payload.push(thread.final_depth);
+        payload.push(thread.flags);
+        payload.extend_from_slice(&thread.sites);
     }
     payload.push(state.plot_sites.len() as u8);
     for site in &state.plot_sites {
@@ -668,9 +667,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             id: r.u8()?,
             stage: r.u8()?,
             branch: r.u8()?,
-            start_depth: r.u8()?,
-            cairn_depth: r.u8()?,
-            final_depth: r.u8()?,
+            flags: r.u8()?,
+            sites: [r.u8()?, r.u8()?, r.u8()?, r.u8()?],
         };
         if !thread.is_valid() || threads.iter().any(|existing: &ThreadSlot| existing.id == thread.id) {
             return None;
@@ -958,8 +956,22 @@ mod tests {
         rapier.letter = b'q';
         state.inventory.push(rapier);
         state.unique_mask = (1u32 << 25) | 1;
-        state.threads[0].stage = plotlines::STAGE_CAIRN_RESOLVED;
-        state.threads[0].branch = plotlines::BRANCH_KIT;
+        state.threads = vec![
+            ThreadSlot {
+                id: plotlines::LAST_SURVEY_ID,
+                stage: plotlines::STAGE_MIDDLE,
+                branch: plotlines::SURVEY_BRANCH_KIT,
+                flags: 0,
+                sites: [1, 4, 6, 0],
+            },
+            ThreadSlot {
+                id: plotlines::EMPTY_SEAT_ID,
+                stage: plotlines::STAGE_MIDDLE,
+                branch: 0,
+                flags: plotlines::SEAT_PROOF_LARDER | plotlines::SEAT_PROOF_CELLAR,
+                sites: [4, 5, 6, 9],
+            },
+        ];
         state.plot_sites.clear();
         state.plot_sites.push(PlotSite {
             x: 12,
