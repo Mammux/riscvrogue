@@ -38,6 +38,6 @@ impl game::io::Console for SbiConsole {
     }
 
     fn wait_until(&mut self, deadline_ms: Option<u64>) {
-        timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
+        timer::wait_for_interrupt(deadline_ms, || false);
     }
 }

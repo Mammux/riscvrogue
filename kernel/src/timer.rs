@@ -8,9 +8,9 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crate::trap;
+
 static FREQUENCY_HZ: AtomicU64 = AtomicU64::new(10_000_000);
-static TICKS: AtomicU64 = AtomicU64::new(0);
-static TICK_INTERVAL_CYCLES: AtomicU64 = AtomicU64::new(50_000);
 
 #[inline]
 pub fn read_time() -> u64 {
@@ -26,13 +26,12 @@ pub fn set_frequency(hz: u64) {
         return;
     }
     FREQUENCY_HZ.store(hz, Ordering::Relaxed);
-    TICK_INTERVAL_CYCLES.store(hz / 200, Ordering::Relaxed);
 }
 
 /// Configure the timer interrupt and enable interrupts on this hart. The trap
 /// vector must already be installed.
 pub fn init() {
-    schedule_next();
+    cancel();
     unsafe {
         // sie.STIE (bit 5) and sstatus.SIE (bit 1).
         asm!("csrs sie, {stie}", "csrs sstatus, {sie}",
@@ -42,15 +41,14 @@ pub fn init() {
     }
 }
 
-fn schedule_next() {
-    let next = read_time().saturating_add(TICK_INTERVAL_CYCLES.load(Ordering::Relaxed));
-    let _ = sbi_rt::set_timer(next);
+/// Also clears a pending timer interrupt.
+fn cancel() {
+    let _ = sbi_rt::set_timer(u64::MAX);
 }
 
 /// Called from the trap handler to acknowledge a timer interrupt.
 pub fn on_timer_interrupt() {
-    TICKS.fetch_add(1, Ordering::Relaxed);
-    schedule_next();
+    cancel();
 }
 
 pub fn now_ms() -> u64 {
@@ -58,13 +56,22 @@ pub fn now_ms() -> u64 {
     read_time().saturating_mul(1000) / hz
 }
 
-/// Sleep until `deadline_ms` on the monotonic millisecond clock.
+/// Sleep until an interrupt arrives or `deadline_ms` on the `now_ms` clock has
+/// passed. Returns at once if `ready` says that there is something to do.
 ///
-/// Timer interrupts provide periodic wake-ups; `wfi` keeps the hart idle in
-/// between. `u64::MAX` waits indefinitely (until another interrupt).
-pub fn wait_until_ms(deadline_ms: u64) {
-    while deadline_ms != u64::MAX && now_ms() < deadline_ms {
-        // Interrupts are enabled, so a pending timer trap interrupts `wfi`.
+/// `ready` must report what interrupt handlers have done. It is called with
+/// interrupts masked, so nothing can arrive unnoticed between that check and
+/// falling asleep: `wfi` also wakes up for an interrupt that is masked.
+pub fn wait_for_interrupt(deadline_ms: Option<u64>, ready: impl FnOnce() -> bool) {
+    trap::without_interrupts(|| {
+        if ready() {
+            return;
+        }
+        if let Some(deadline) = deadline_ms {
+            let hz = FREQUENCY_HZ.load(Ordering::Relaxed);
+            let cycles = (deadline as u128 * hz as u128).div_ceil(1000);
+            let _ = sbi_rt::set_timer(cycles.min(u64::MAX as u128) as u64);
+        }
         unsafe { asm!("wfi", options(nomem, nostack)) };
-    }
+    });
 }

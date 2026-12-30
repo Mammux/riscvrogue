@@ -83,18 +83,39 @@ pub fn frame_count() -> usize {
     FRAME_BYTES.load(Ordering::Relaxed) / PAGE_SIZE
 }
 
-/// Allocate one zeroed physical page, returning its physical address. The
-/// low identity mapping makes that address directly accessible.
-fn alloc_frame() -> usize {
+/// Bytes that `alloc_frames` can still hand out.
+pub fn free_bytes() -> usize {
+    let frames = FRAMES.lock();
+    frames.end - frames.next
+}
+
+/// Allocate zeroed, contiguous physical pages, returning the address of the
+/// first. The low identity mapping makes that address directly accessible.
+pub fn alloc_frames(count: usize) -> usize {
     let mut frames = FRAMES.lock();
-    if frames.next + PAGE_SIZE > frames.end {
+    let bytes = count * PAGE_SIZE;
+    if bytes > frames.end - frames.next {
         panic!("out of physical frames");
     }
     let address = frames.next;
-    frames.next += PAGE_SIZE;
+    frames.next += bytes;
     drop(frames);
-    unsafe { core::ptr::write_bytes(address as *mut u8, 0, PAGE_SIZE) };
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0, bytes) };
     address
+}
+
+/// Return pages from `alloc_frames`. They can only be used again if they were
+/// the last ones handed out, which is enough for a framebuffer that turns out
+/// to be too large for the device.
+pub fn free_frames(address: usize, count: usize) {
+    let mut frames = FRAMES.lock();
+    if address + count * PAGE_SIZE == frames.next {
+        frames.next = address;
+    }
+}
+
+fn alloc_frame() -> usize {
+    alloc_frames(1)
 }
 
 fn pte(pa: usize, flags: u64) -> u64 {

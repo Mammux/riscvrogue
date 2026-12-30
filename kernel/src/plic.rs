@@ -32,10 +32,11 @@ pub fn init() {
     }
 }
 
-pub fn enable_irq(irq: u32) {
+/// Let a device interrupt this hart. Returns whether that is possible.
+pub fn enable_irq(irq: u32) -> bool {
     let base = BASE.load(Ordering::Relaxed);
     if base == 0 || irq == 0 || irq >= 1024 {
-        return;
+        return false;
     }
     unsafe {
         write_volatile((base + 4 * irq as usize) as *mut u32, 1);
@@ -45,6 +46,7 @@ pub fn enable_irq(irq: u32) {
         let address = enable.add(word);
         write_volatile(address, read_volatile(address) | bit);
     }
+    true
 }
 
 pub fn claim() -> u32 {
