@@ -154,8 +154,10 @@ features implemented by the game:
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
   item (or the last potion in the stack) is dropped.
-- `w` or `W`, then an item letter: equip carried gear.
-- `T`, then an equipment letter: unequip gear.
+- `w` or `W`, then an item letter: equip carried gear. While choosing, the
+  inventory overlay grays out items that cannot be equipped. Wearing or
+  removing armor takes two turns; other gear takes one.
+- `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
 - `e`, then a food letter: eat one food item from that stack. While choosing,
   the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
@@ -175,8 +177,9 @@ features implemented by the game:
   requested, the inventory overlay opens and lists all carried and equipped
   items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
-  food item from its stack. Potions, scrolls, and food stack by type, each with
-  its own sticky inventory letter.
+  food item from its stack. While choosing, the inventory overlay grays out
+  equipped items. Potions, scrolls, and food stack by type, each with its own
+  sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items and hidden doors.
   Searching consumes one turn.
 - `.`: wait one turn.
@@ -274,10 +277,10 @@ items and creatures have a 2-square radius. These lights still respect walls.
 
 ## Encumbrance
 
-Every item has a weight. Carried inventory, equipped/worn gear, potions (each
-potion in a stack counts), and gold (100 coins per unit, rounding partial
-hundreds up) all contribute to the player's total carried weight. Maximum
-weight without penalty is `STR × 2`.
+Most items have weight; jewelry is weightless. Carried inventory,
+equipped/worn gear, potions (each potion in a stack counts), and gold (100
+coins per unit, rounding partial hundreds up) all contribute to the player's
+total carried weight. Maximum weight without penalty is `STR × 2`.
 
 Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
 overweight, with an additional 0.1 for each full additional multiple of the
