@@ -8579,15 +8579,7 @@ impl DungeonState {
         if x < 0 || y < 0 || x >= W as i32 || y >= H as i32 {
             return false;
         }
-        matches!(
-            self.tiles[(y as usize) * W + (x as usize)],
-            TILE_ROOM
-                | TILE_BONES
-                | TILE_WEB
-                | TILE_CORRIDOR
-                | TILE_DOOR_OPEN
-                | TILE_STAIRS
-        )
+        is_walkable_tile(self.tiles[(y as usize) * W + (x as usize)])
     }
 
     fn max_hp(&self) -> i32 {
@@ -9974,12 +9966,10 @@ impl DungeonState {
     }
 
     fn try_descend(&mut self) {
-        if let Some((sx, sy)) = self.stairs_pos() {
-            if self.px == sx && self.py == sy {
-                self.descend();
-            } else {
-                self.set_message("There are no stairs here.");
-            }
+        if self.stairs_pos() == Some((self.px, self.py)) {
+            self.descend();
+        } else {
+            self.set_message("There are no stairs here.");
         }
     }
 
@@ -13465,7 +13455,59 @@ impl Room {
     }
 }
 
+/// Layouts to try before accepting an unfinishable one. Fewer than one layout
+/// in a thousand is rejected, so this bound is never reached in practice.
+const MAX_LEVEL_ATTEMPTS: u64 = 32;
+
+/// Generate a level whose stairs can be reached from the first room. Layouts
+/// that fail the check are replaced by another one derived from the same seed,
+/// so the result is still fully determined by `seed` and `depth`.
 fn generate_level(
+    seed: u64,
+    depth: u32,
+) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind, Vec<bool>) {
+    let mut level = generate_level_layout(seed, depth);
+    for attempt in 1..MAX_LEVEL_ATTEMPTS {
+        if stairs_reachable(&level.0, &level.1) {
+            break;
+        }
+        let retry_seed = seed ^ attempt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        level = generate_level_layout(retry_seed, depth);
+    }
+    level
+}
+
+/// Whether the player can walk from the first room to the stairs, opening
+/// doors and finding hidden ones along the way.
+fn stairs_reachable(tiles: &[u8], rooms: &[Room]) -> bool {
+    let Some((x, y)) = rooms.first().map(Room::center) else {
+        return false;
+    };
+    let mut visited = vec![false; W * H];
+    let start = y as usize * W + x as usize;
+    visited[start] = true;
+    let mut stack = vec![start];
+    while let Some(index) = stack.pop() {
+        if tiles[index] == TILE_STAIRS {
+            return true;
+        }
+        let (x, y) = (index % W, index / W);
+        for ny in y.saturating_sub(1)..=(y + 1).min(H - 1) {
+            for nx in x.saturating_sub(1)..=(x + 1).min(W - 1) {
+                let next = ny * W + nx;
+                let passable = is_walkable_tile(tiles[next])
+                    || matches!(tiles[next], TILE_DOOR | TILE_HIDDEN_DOOR);
+                if passable && !visited[next] {
+                    visited[next] = true;
+                    stack.push(next);
+                }
+            }
+        }
+    }
+    false
+}
+
+fn generate_level_layout(
     seed: u64,
     depth: u32,
 ) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind, Vec<bool>) {
@@ -15342,7 +15384,7 @@ fn decorate_minotaur_maze<R: RngCore>(tiles: &mut [u8], room: &Room, rng: &mut R
                 continue;
             }
             let index = (y as usize) * W + x as usize;
-            if tiles[index] != TILE_DOOR && tiles[index] != TILE_DOOR_OPEN {
+            if !matches!(tiles[index], TILE_DOOR | TILE_DOOR_OPEN | TILE_HIDDEN_DOOR) {
                 continue;
             }
             let (ix, iy) = if x == room.x1 {
@@ -15539,11 +15581,13 @@ fn carve_room_link<R: RngCore>(tiles: &mut [u8], a: &Room, b: &Room, rng: &mut R
     set_corridor_floor(tiles, x1, y1);
     set_corridor_floor(tiles, x2, y2);
 
-    // One extra step away from each wall before the long run.
-    x1 += a_door.out_dx;
-    y1 += a_door.out_dy;
-    x2 += b_door.out_dx;
-    y2 += b_door.out_dy;
+    // One extra step away from each wall before the long run. A door can face
+    // the map edge, so stay inside it: squares outside are silently skipped,
+    // which would leave a gap in the corridor.
+    x1 = (x1 + a_door.out_dx).clamp(1, W as i32 - 2);
+    y1 = (y1 + a_door.out_dy).clamp(1, H as i32 - 2);
+    x2 = (x2 + b_door.out_dx).clamp(1, W as i32 - 2);
+    y2 = (y2 + b_door.out_dy).clamp(1, H as i32 - 2);
 
     set_corridor_floor(tiles, x1, y1);
     set_corridor_floor(tiles, x2, y2);
@@ -15707,6 +15751,10 @@ fn is_opaque(tile: u8) -> bool {
     )
 }
 
+fn is_walkable_tile(tile: u8) -> bool {
+    is_room_floor(tile) || matches!(tile, TILE_CORRIDOR | TILE_DOOR_OPEN | TILE_STAIRS)
+}
+
 fn is_room_floor(tile: u8) -> bool {
     matches!(tile, TILE_ROOM | TILE_BONES | TILE_WEB)
 }
@@ -15804,6 +15852,31 @@ mod tests {
         assert!(a.tiles.contains(&TILE_STAIRS));
         assert!(a.is_walkable(a.px as i32, a.py as i32));
         assert!(a.monsters.iter().all(|m| m.x < W && m.y < H));
+    }
+
+    #[test]
+    fn stairs_are_reachable_on_every_level() {
+        for n in 0..4000u64 {
+            let seed = GameRng::new(n).next_u64();
+            let depth = 1 + (n % 12) as u32;
+            let (tiles, rooms, _, _, _) = generate_level(seed, depth);
+            assert!(
+                stairs_reachable(&tiles, &rooms),
+                "seed {seed} depth {depth} cannot be finished"
+            );
+        }
+    }
+
+    #[test]
+    fn unfinishable_layouts_are_replaced() {
+        // The first layout has a single room and no stairs; the corridor to
+        // the stairs is blocked in the second.
+        for (seed, depth) in [(1002036849063315980, 1), (5570724929741484614, 5)] {
+            let (tiles, rooms, _, _, _) = generate_level_layout(seed, depth);
+            assert!(!stairs_reachable(&tiles, &rooms));
+            let (tiles, rooms, _, _, _) = generate_level(seed, depth);
+            assert!(stairs_reachable(&tiles, &rooms));
+        }
     }
 
     #[test]
