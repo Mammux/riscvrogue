@@ -880,12 +880,33 @@ so a buff protects the caster during the turn it is cast. The debug overlay
 
 ## Gods and prayer
 
-Every character follows one of two patron gods, assigned at character creation
-from the run seed:
+Every character follows one of twelve patron gods, assigned at character
+creation from the run seed. Ten are drawn from human mythology, each with a
+different prayer boon:
 
 - **Dawnmother** — `#pray` restores half your maximum health (at least 12 HP),
   cures poison and disease, and grants Bless for 5 turns.
 - **Duskfather** — `#pray` grants Shield and Bless for 6 turns.
+- **Zeus** (Greek) — calls lightning down on visible foes within 5 squares
+  for `2d8 + level` lightning damage.
+- **Odin** (Norse) — restores all mana, grants Light for 20 turns, and grants
+  Bless for 6 turns.
+- **Ra** (Egyptian) — heals 30% of maximum HP (at least 8), cures poison and
+  disease, and grants Light for 20 turns.
+- **Ishtar** (Mesopotamian) — dazes hostile foes within 4 squares for 2 turns
+  and grants Bless for 5 turns.
+- **Hanuman** (Hindu) — grants Bless for 10 turns and Shield for 6 turns.
+- **Amaterasu** (Japanese) — heals 25% of maximum HP (at least 8), grants
+  Light for 30 turns, and grants Bless for 6 turns.
+- **Quetzalcoatl** (Aztec) — heals 25% of maximum HP (at least 8), cures
+  poison and disease, and restores all mana.
+- **Shango** (Yoruba) — strikes visible foes within 3 squares for
+  `2d6 + level / 2` lightning damage, stuns survivors for 1 turn, and grants
+  Bless for 5 turns.
+- **Brigid** (Celtic) — heals 30% of maximum HP (at least 10), cures poison
+  and disease, and fully sates hunger.
+- **Maui** (Polynesian) — heals 20% of maximum HP (at least 8), fully sates
+  hunger, and grants Bless for 6 turns.
 
 `#pray` is an extended command and consumes a turn. After a successful prayer,
 there is a 30% chance your god also addresses your most pressing problem:
@@ -894,7 +915,36 @@ fully healing low health. Your god then falls silent for a long random cooldown
 of 350–650 turns (500 ± 150), reduced slightly by half your Wisdom. Calling on
 your god too early adds 100 turns of penance to the remaining cooldown. The
 remaining cooldown is tracked in the save file and shown in the debug overlay
-(`D`) along with your patron and prayer effect.
+(`D`) along with your patron and prayer effect. Every character also tracks
+their standing with their patron god, beginning at 0. Calling on your god too
+early reduces standing by 5 (and can drive it negative); standing is persisted
+in saves and shown in the debug overlay.
+
+### Weapon blessings
+
+Rarely (1% of generated melee weapons), a weapon carries a divine blessing from
+one specific god. Blessed weapons display the god in their name (for example,
+`iron longsword of Zeus`), and examining one describes its effect. Each god
+grants a small weapon-specific advantage:
+
+| God | Weapon blessing |
+| --- | --- |
+| Dawnmother | `+2` damage against undead |
+| Duskfather | `+2` damage against sleeping foes |
+| Zeus | `+1` to hit |
+| Odin | `+3` damage on critical hits |
+| Ra | sheds light radius `+2` while wielded |
+| Ishtar | `+2` damage against uninjured foes |
+| Hanuman | `+2` damage against ogres and trolls |
+| Amaterasu | `+1` AC while wielded |
+| Quetzalcoatl | kills restore `1` mana |
+| Shango | critical hits stun for `1` turn |
+| Brigid | kills restore `2` HP |
+| Maui | `+2` damage while below half HP |
+
+There is also a 2% chance that a successful `#pray` blesses an eligible
+unblessed melee weapon you are wielding with your patron god's blessing.
+Blessings persist through pickup, dropping, and saving.
 
 ## Class paths (level 10)
 

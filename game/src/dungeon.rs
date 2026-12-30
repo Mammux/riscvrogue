@@ -2034,13 +2034,15 @@ pub(crate) struct Gear {
     pub(crate) unique: u8,
     /// Imported mythological object id (0 for ordinary gear).
     pub(crate) myth_id: u16,
+    /// Patron god whose divine blessing empowers this weapon, if any.
+    pub(crate) blessing: Option<God>,
     /// Whether this item's generic magical enhancement (+N) is known.
     pub(crate) bonus_known: bool,
 }
 
 impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
-        Self { kind, bonus: 0, letter: 0, unique: 0, myth_id: 0, bonus_known: false }
+        Self { kind, blessing: None, bonus: 0, letter: 0, unique: 0, myth_id: 0, bonus_known: false }
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
@@ -2048,7 +2050,7 @@ impl Gear {
         // +6 is the highest enhancement that can survive scroll enchantment;
         // random loot still caps at +5.
         let bonus = if kind.is_jewelry() { 0 } else { bonus.min(6) };
-        Self { kind, bonus, letter: 0, unique: 0, myth_id: 0, bonus_known: true }
+        Self { kind, blessing: None, bonus, letter: 0, unique: 0, myth_id: 0, bonus_known: true }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
@@ -2058,10 +2060,74 @@ impl Gear {
         if let Some(def) = self.myth_def() {
             return alloc::string::String::from(def.name);
         }
-        if self.kind.is_identifiable_gear() && self.bonus_known {
+        let base = if self.kind.is_identifiable_gear() && self.bonus_known {
             alloc::format!("{} +{}", self.kind.name(), self.bonus)
         } else {
             alloc::string::String::from(self.kind.name())
+        };
+        if let Some(god) = self.blessing {
+            alloc::format!("{} of {}", base, god.label())
+        } else {
+            base
+        }
+    }
+
+    pub(crate) fn blessing_to_hit(&self) -> i32 {
+        match self.blessing {
+            Some(God::Zeus) => 1,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn blessing_crit_bonus(&self) -> i32 {
+        match self.blessing {
+            Some(God::Odin) => 3,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn blessing_extra_damage(
+        &self,
+        kind: MonsterKind,
+        target_asleep: bool,
+        target_full: bool,
+        below_half: bool,
+    ) -> i32 {
+        match self.blessing {
+            Some(God::Dawnmother) if kind.is_undead() => 2,
+            Some(God::Duskfather) if target_asleep => 2,
+            Some(God::Ishtar) if target_full => 2,
+            Some(God::Hanuman)
+                if matches!(
+                    kind,
+                    MonsterKind::Ogre
+                        | MonsterKind::Troll
+                        | MonsterKind::FrostTroll
+                        | MonsterKind::Oni
+                ) =>
+            {
+                2
+            }
+            Some(God::Maui) if below_half => 2,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn blessing_stuns_on_crit(&self) -> bool {
+        matches!(self.blessing, Some(God::Shango))
+    }
+
+    pub(crate) fn blessing_kill_heal(&self) -> i32 {
+        match self.blessing {
+            Some(God::Brigid) => 2,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn blessing_kill_mana(&self) -> i32 {
+        match self.blessing {
+            Some(God::Quetzalcoatl) => 1,
+            _ => 0,
         }
     }
 
@@ -2110,6 +2176,9 @@ impl Gear {
         let mut radius = self.sight_bonus();
         if self.kind.is_weapon() && self.damage_type() == DamageType::Fire {
             radius += FLAME_LIGHT_RADIUS;
+        }
+        if self.kind.is_weapon() && self.blessing == Some(God::Ra) {
+            radius += 2;
         }
         radius
     }
@@ -2399,6 +2468,7 @@ pub(crate) struct Item {
     pub(crate) bonus: u8,
     pub(crate) unique: u8,
     pub(crate) myth_id: u16,
+    pub(crate) blessing: Option<God>,
     pub(crate) bonus_known: bool,
 }
 
@@ -2431,6 +2501,7 @@ impl Item {
             let mut gear = Gear::with_bonus(self.kind, self.bonus);
             gear.unique = self.unique;
             gear.myth_id = self.myth_id;
+            gear.blessing = self.blessing;
             gear.bonus_known = self.bonus_known;
             Some(gear)
         } else {
@@ -2473,6 +2544,10 @@ const PRAY_COOLDOWN_BASE: i32 = 500;
 const PRAY_COOLDOWN_JITTER: i32 = 150;
 const PRAY_EARLY_PENALTY_TURNS: u16 = 100;
 const PRAY_PROBLEM_HELP_CHANCE: u32 = 30;
+const PRAYER_WEAPON_BLESSING_CHANCE: u32 = 2;
+const WEAPON_BLESSING_CHANCE: u32 = 1;
+const GOD_STANDING_START: i32 = 0;
+const PRAY_EARLY_STANDING_PENALTY: i32 = 5;
 const LIGHT_SPELL_DURATION: u8 = 30;
 const BLINK_DISTANCE: i32 = 6;
 const TURN_UNDEAD_RADIUS: i32 = 3;
@@ -2607,13 +2682,48 @@ pub(crate) enum EncounteredMonster {
 pub enum God {
     Dawnmother = 0,
     Duskfather = 1,
+    Zeus = 2,
+    Odin = 3,
+    Ra = 4,
+    Ishtar = 5,
+    Hanuman = 6,
+    Amaterasu = 7,
+    Quetzalcoatl = 8,
+    Shango = 9,
+    Brigid = 10,
+    Maui = 11,
 }
 
 impl God {
+    pub(crate) const ALL: [Self; 12] = [
+        Self::Dawnmother,
+        Self::Duskfather,
+        Self::Zeus,
+        Self::Odin,
+        Self::Ra,
+        Self::Ishtar,
+        Self::Hanuman,
+        Self::Amaterasu,
+        Self::Quetzalcoatl,
+        Self::Shango,
+        Self::Brigid,
+        Self::Maui,
+    ];
+
     pub(crate) fn from_u8(value: u8) -> Option<Self> {
         match value {
             0 => Some(Self::Dawnmother),
             1 => Some(Self::Duskfather),
+            2 => Some(Self::Zeus),
+            3 => Some(Self::Odin),
+            4 => Some(Self::Ra),
+            5 => Some(Self::Ishtar),
+            6 => Some(Self::Hanuman),
+            7 => Some(Self::Amaterasu),
+            8 => Some(Self::Quetzalcoatl),
+            9 => Some(Self::Shango),
+            10 => Some(Self::Brigid),
+            11 => Some(Self::Maui),
             _ => None,
         }
     }
@@ -2622,6 +2732,16 @@ impl God {
         match self {
             Self::Dawnmother => "Dawnmother",
             Self::Duskfather => "Duskfather",
+            Self::Zeus => "Zeus",
+            Self::Odin => "Odin",
+            Self::Ra => "Ra",
+            Self::Ishtar => "Ishtar",
+            Self::Hanuman => "Hanuman",
+            Self::Amaterasu => "Amaterasu",
+            Self::Quetzalcoatl => "Quetzalcoatl",
+            Self::Shango => "Shango",
+            Self::Brigid => "Brigid",
+            Self::Maui => "Maui",
         }
     }
 
@@ -2629,6 +2749,33 @@ impl God {
         match self {
             Self::Dawnmother => "heals half max HP, cures ailments, grants Bless",
             Self::Duskfather => "grants Shield and Bless for 6 turns",
+            Self::Zeus => "calls lightning down on nearby foes",
+            Self::Odin => "restores mana, grants Light and Bless",
+            Self::Ra => "heals 30% HP, cures ailments, grants Light",
+            Self::Ishtar => "dazes nearby foes and grants Bless",
+            Self::Hanuman => "grants Bless 10 turns and Shield 6",
+            Self::Amaterasu => "heals 25% HP, grants Light and Bless",
+            Self::Quetzalcoatl => "cures ailments, restores 25% HP and mana",
+            Self::Shango => "strikes nearby foes with thunder, grants Bless",
+            Self::Brigid => "heals 30% HP, cures ailments, sates hunger",
+            Self::Maui => "heals 20% HP, sates hunger, grants Bless",
+        }
+    }
+
+    pub(crate) fn weapon_blessing_help(self) -> &'static str {
+        match self {
+            Self::Dawnmother => "+2 damage against undead",
+            Self::Duskfather => "+2 damage against sleeping foes",
+            Self::Zeus => "+1 to hit",
+            Self::Odin => "+3 damage on critical hits",
+            Self::Ra => "sheds light radius +2",
+            Self::Ishtar => "+2 damage against uninjured foes",
+            Self::Hanuman => "+2 damage against ogres and trolls",
+            Self::Amaterasu => "+1 AC while wielded",
+            Self::Quetzalcoatl => "kills restore 1 mana",
+            Self::Shango => "critical hits stun for 1 turn",
+            Self::Brigid => "kills restore 2 HP",
+            Self::Maui => "+2 damage while below half HP",
         }
     }
 }
@@ -2701,6 +2848,7 @@ pub struct DungeonState {
     pub(crate) class: CharacterClass,
     pub(crate) class_path: Option<ClassPath>,
     pub(crate) god: God,
+    pub(crate) god_standing: i32,
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -2781,11 +2929,8 @@ impl DungeonState {
         equipment[GearSlot::LeftHand.index()] = Some(starter_lantern);
         let mut scroll_label_rng = GameRng::new(seed ^ 0x5C40_11A5_7EED);
         let scroll_labels = randomize_scroll_labels(&mut scroll_label_rng);
-        let god = if (seed.rotate_left(17) ^ seed) & 1 == 0 {
-            God::Dawnmother
-        } else {
-            God::Duskfather
-        };
+        let mut patron_rng = GameRng::new(seed ^ 0x0DDB_1A5E_5BAD_5EED);
+        let god = God::ALL[(patron_rng.next_u32() as usize) % God::ALL.len()];
 
         Self {
             tiles,
@@ -2812,6 +2957,7 @@ impl DungeonState {
             class: CharacterClass::Warrior,
             class_path: None,
             god,
+            god_standing: GOD_STANDING_START,
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -3646,6 +3792,7 @@ impl DungeonState {
             bonus: gear.bonus,
             unique: gear.unique,
             myth_id: gear.myth_id,
+            blessing: gear.blessing,
             bonus_known: gear.bonus_known,
         });
         let msg = if gear.is_named() {
@@ -3672,7 +3819,7 @@ impl DungeonState {
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
+        self.items.push(Item { blessing: None, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
         let msg = if let Some(def) = myth_def(myth_id) {
             alloc::format!("You drop {}.", def.name)
         } else {
@@ -3697,6 +3844,7 @@ impl DungeonState {
             self.scroll_stacks.remove(index);
         }
         self.items.push(Item {
+            blessing: None,
             x: self.px,
             y: self.py,
             kind,
@@ -3726,6 +3874,7 @@ impl DungeonState {
             self.food_stacks.remove(index);
         }
         self.items.push(Item {
+            blessing: None,
             x: self.px,
             y: self.py,
             kind,
@@ -4498,6 +4647,13 @@ impl DungeonState {
             text.push_str(&alloc::format!(
                 "It increases hunger rate by {}%. ",
                 gear.hunger_increase_percent()
+            ));
+        }
+        if let Some(god) = gear.blessing {
+            text.push_str(&alloc::format!(
+                "It carries the blessing of {}: {}. ",
+                god.label(),
+                god.weapon_blessing_help()
             ));
         }
 
@@ -8694,7 +8850,9 @@ impl DungeonState {
 
     fn player_attack_roll(&mut self, weapon: Option<Gear>) -> (i32, i32, i32) {
         let raw = ((self.rng.next_u32() % 20) + 1) as i32;
-        let magic = weapon.map(|gear| gear.to_hit_bonus()).unwrap_or(0);
+        let magic = weapon
+            .map(|gear| gear.to_hit_bonus() + gear.blessing_to_hit())
+            .unwrap_or(0);
         let mut bless = if self.bless_turns > 0 { 2 } else { 0 };
         if self.class_path == Some(ClassPath::Berserker) && self.path_buff_turns > 0 {
             bless += 2;
@@ -8740,6 +8898,14 @@ impl DungeonState {
             ac += contribution;
         }
         ac += self.dexterity_armor_bonus();
+        if self
+            .equipment
+            .iter()
+            .flatten()
+            .any(|gear| gear.kind.is_weapon() && gear.blessing == Some(God::Amaterasu))
+        {
+            ac += 1;
+        }
         if self.class == CharacterClass::Paladin {
             ac += self.wisdom.max(0) / 10;
         }
@@ -9690,7 +9856,10 @@ impl DungeonState {
         for y in 0..H {
             for x in 0..W {
                 let index = y * W + x;
-                if !matches!(self.tiles[index], TILE_WALL | TILE_DOOR) {
+                if !matches!(
+                    self.tiles[index],
+                    TILE_WALL | TILE_HIDDEN_DOOR | TILE_DOOR
+                ) {
                     continue;
                 }
                 let mut borders_visible_open = false;
@@ -10036,6 +10205,114 @@ impl DungeonState {
         true
     }
 
+    fn prayer_heal(&mut self, percent: i32, minimum: i32) -> i32 {
+        let before = self.hit_points;
+        let max_hp = self.max_hp();
+        let amount = ((max_hp * percent) / 100).max(minimum);
+        self.hit_points = (self.hit_points + amount).min(max_hp);
+        self.hit_points - before
+    }
+
+    fn prayer_cure_ailments(&mut self) -> bool {
+        let cured = self.poisoned_turns > 0 || self.diseased;
+        self.poisoned_turns = 0;
+        self.diseased = false;
+        cured
+    }
+
+    fn prayer_visible_hostiles_within(&self, radius: i32) -> Vec<usize> {
+        let px = self.px as i32;
+        let py = self.py as i32;
+        self.monsters
+            .iter()
+            .enumerate()
+            .filter(|(_, monster)| {
+                monster.is_alive()
+                    && !monster.friendly
+                    && (monster.x as i32 - px).abs().max((monster.y as i32 - py).abs())
+                        <= radius
+                    && self.has_line_of_sight(px, py, monster.x as i32, monster.y as i32)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn prayer_lightning(&mut self, radius: i32, raw: i32, stun_turns: u8) -> (usize, i32) {
+        let targets = self.prayer_visible_hostiles_within(radius);
+        let mut deaths: Vec<(usize, usize, MonsterKind, &'static str)> = Vec::new();
+        let mut struck = 0usize;
+        let mut total_damage = 0i32;
+        for monster_index in targets {
+            let kind = self.monsters[monster_index].kind;
+            let name = self.monsters[monster_index].name();
+            let mx = self.monsters[monster_index].x;
+            let my = self.monsters[monster_index].y;
+            let (damage, _, dead) =
+                self.apply_typed_spell_damage(monster_index, DamageType::Lightning, raw);
+            if !dead && stun_turns > 0 {
+                self.monsters[monster_index].sleep_turns =
+                    self.monsters[monster_index].sleep_turns.max(stun_turns);
+            }
+            total_damage += damage;
+            struck += 1;
+            if dead {
+                deaths.push((mx, my, kind, name));
+            }
+        }
+        for (mx, my, kind, name) in deaths {
+            self.handle_monster_death(mx, my, kind, name);
+        }
+        (struck, total_damage)
+    }
+
+    fn prayer_daze(&mut self, radius: i32, turns: u8) -> usize {
+        let targets = self.prayer_visible_hostiles_within(radius);
+        let affected = targets.len();
+        for monster_index in targets {
+            self.monsters[monster_index].sleep_turns =
+                self.monsters[monster_index].sleep_turns.max(turns);
+        }
+        affected
+    }
+
+    fn prayer_bless_wielded_weapon(&mut self) -> bool {
+        let candidates: Vec<usize> = ALL_SLOTS
+            .iter()
+            .map(|slot| slot.index())
+            .filter(|&slot| {
+                self.equipment[slot]
+                    .map(|gear| {
+                        gear.kind.is_weapon()
+                            && !gear.kind.is_ranged_weapon()
+                            && !gear.is_named()
+                            && gear.blessing.is_none()
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        if candidates.is_empty() {
+            return false;
+        }
+        if self.rng.next_u32() % 100 >= PRAYER_WEAPON_BLESSING_CHANCE {
+            return false;
+        }
+        let slot = candidates[(self.rng.next_u32() as usize) % candidates.len()];
+        let god = self.god;
+        let old_name = self.equipment[slot].unwrap().name();
+        self.equipment[slot].as_mut().unwrap().blessing = Some(god);
+        self.set_message(&alloc::format!(
+            "Your devotion is rewarded: {} is blessed by {}!",
+            old_name,
+            god.label()
+        ));
+        self.record_debug(alloc::format!(
+            "Prayer to {} blessed the wielded {}.",
+            god.label(),
+            old_name
+        ));
+        true
+    }
+
     fn roll_pray_cooldown(&mut self) -> u16 {
         let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
         let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
@@ -10050,18 +10327,26 @@ impl DungeonState {
             self.pray_cooldown = self
                 .pray_cooldown
                 .saturating_add(PRAY_EARLY_PENALTY_TURNS);
+            let standing_before = self.god_standing;
+            self.god_standing = self
+                .god_standing
+                .saturating_sub(PRAY_EARLY_STANDING_PENALTY);
             let msg = alloc::format!(
-                "{} is silent for now ({} turns remaining). Your impatience adds {} turns of penance ({} remaining).",
+                "{} is silent for now ({} turns remaining). Your impatience adds {} turns of penance ({} remaining). Your standing with {} falls to {}.",
                 self.god.label(),
                 remaining,
                 PRAY_EARLY_PENALTY_TURNS,
-                self.pray_cooldown
+                self.pray_cooldown,
+                self.god.label(),
+                self.god_standing
             );
             self.replace_message(&msg);
             self.record_debug(alloc::format!(
-                "Prayed too early; cooldown extended from {} to {} turns.",
+                "Prayed too early; cooldown extended from {} to {} turns and standing fell from {} to {}.",
                 remaining,
-                self.pray_cooldown
+                self.pray_cooldown,
+                standing_before,
+                self.god_standing
             ));
             return false;
         }
@@ -10105,6 +10390,220 @@ impl DungeonState {
                     "Prayer to Duskfather granted Shield and Bless for 6 turns.",
                 ));
             }
+            God::Zeus => {
+                let roll = Dice::new(2, 8).roll(&mut self.rng);
+                let level = self.level.max(1).min(i32::MAX as u32) as i32;
+                let raw = roll + level;
+                let (struck, damage) = self.prayer_lightning(5, raw, 0);
+                let msg = if struck == 0 {
+                    alloc::string::String::from(
+                        "Zeus answers your prayer, but no foes stand in the storm.",
+                    )
+                } else {
+                    alloc::format!(
+                        "Zeus answers your prayer, smiting {} foe(s) for {} lightning damage.",
+                        struck,
+                        damage
+                    )
+                };
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Zeus struck {} foe(s) for {} lightning damage (2d8 rolled {} + level {} = {} raw).",
+                    struck,
+                    damage,
+                    roll,
+                    level,
+                    raw
+                ));
+            }
+            God::Odin => {
+                self.mana = self.max_mana();
+                self.light_spell_turns = self.light_spell_turns.max(20);
+                self.bless_turns = self.bless_turns.max(6);
+                self.set_message(
+                    "Odin answers your prayer, filling your mind with runes and sharpening your strikes.",
+                );
+                self.record_debug(alloc::string::String::from(
+                    "Prayer to Odin restored mana, granted Light for 20 turns, and granted Bless for 6 turns.",
+                ));
+            }
+            God::Ra => {
+                let restored = self.prayer_heal(30, 8);
+                let cured = self.prayer_cure_ailments();
+                self.light_spell_turns = self.light_spell_turns.max(20);
+                let mut msg = if restored > 0 {
+                    alloc::format!(
+                        "Ra answers your prayer, restoring {} hit points in the sunlight.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from("Ra answers your prayer, bathing you in sunlight.")
+                };
+                if cured {
+                    msg.push_str(" Your ailments fade.");
+                }
+                msg.push_str(" A bright light surrounds you.");
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Ra restored {} HP, cured ailments: {}, and granted Light for 20 turns.",
+                    restored,
+                    cured
+                ));
+            }
+            God::Ishtar => {
+                let dazed = self.prayer_daze(4, 2);
+                self.bless_turns = self.bless_turns.max(5);
+                let msg = if dazed > 0 {
+                    alloc::format!(
+                        "Ishtar answers your prayer, dazing {} nearby foe(s) and blessing you.",
+                        dazed
+                    )
+                } else {
+                    alloc::string::String::from(
+                        "Ishtar answers your prayer, blessing you with allure and resolve.",
+                    )
+                };
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Ishtar dazed {} foe(s) for 2 turns and granted Bless for 5 turns.",
+                    dazed
+                ));
+            }
+            God::Hanuman => {
+                self.bless_turns = self.bless_turns.max(10);
+                self.shield_turns = self.shield_turns.max(6);
+                self.set_message(
+                    "Hanuman answers your prayer, filling you with courage and guarding you from harm.",
+                );
+                self.record_debug(alloc::string::String::from(
+                    "Prayer to Hanuman granted Bless for 10 turns and Shield for 6 turns.",
+                ));
+            }
+            God::Amaterasu => {
+                let restored = self.prayer_heal(25, 8);
+                self.light_spell_turns = self.light_spell_turns.max(30);
+                self.bless_turns = self.bless_turns.max(6);
+                let msg = if restored > 0 {
+                    alloc::format!(
+                        "Amaterasu answers your prayer, dawn light restoring {} hit points.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from(
+                        "Amaterasu answers your prayer, bathing you in dawn light.",
+                    )
+                };
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Amaterasu restored {} HP, granted Light for 30 turns, and granted Bless for 6 turns.",
+                    restored
+                ));
+            }
+            God::Quetzalcoatl => {
+                let restored = self.prayer_heal(25, 8);
+                let cured = self.prayer_cure_ailments();
+                let max_mana = self.max_mana();
+                let mana_before = self.mana;
+                self.mana = max_mana;
+                let mana_restored = self.mana - mana_before;
+                let mut msg = if restored > 0 {
+                    alloc::format!(
+                        "Quetzalcoatl answers your prayer, restoring {} hit points.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from("Quetzalcoatl answers your prayer.")
+                };
+                if cured {
+                    msg.push_str(" Your ailments fade.");
+                }
+                if mana_restored > 0 {
+                    msg.push_str(&alloc::format!(
+                        " {} mana returns to you.",
+                        mana_restored
+                    ));
+                }
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Quetzalcoatl restored {} HP, cured ailments: {}, and restored {} mana.",
+                    restored,
+                    cured,
+                    mana_restored
+                ));
+            }
+            God::Shango => {
+                let roll = Dice::new(2, 6).roll(&mut self.rng);
+                let level = self.level.max(1).min(i32::MAX as u32) as i32;
+                let raw = roll + level / 2;
+                let (struck, damage) = self.prayer_lightning(3, raw, 1);
+                self.bless_turns = self.bless_turns.max(5);
+                let msg = if struck == 0 {
+                    alloc::string::String::from(
+                        "Shango answers your prayer, thunder rolling in the distance as you feel blessed.",
+                    )
+                } else {
+                    alloc::format!(
+                        "Shango answers your prayer, smiting {} foe(s) with thunder for {} lightning damage and blessing you.",
+                        struck,
+                        damage
+                    )
+                };
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Shango struck {} foe(s) for {} lightning damage (2d6 rolled {} + level/2 {} = {} raw), stunned survivors, and granted Bless for 5 turns.",
+                    struck,
+                    damage,
+                    roll,
+                    level / 2,
+                    raw
+                ));
+            }
+            God::Brigid => {
+                let restored = self.prayer_heal(30, 10);
+                let cured = self.prayer_cure_ailments();
+                self.satiety = MAX_SATIETY;
+                let mut msg = if restored > 0 {
+                    alloc::format!(
+                        "Brigid answers your prayer, hearth-fire restoring {} hit points.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from(
+                        "Brigid answers your prayer, kindling the warmth of the hearth.",
+                    )
+                };
+                if cured {
+                    msg.push_str(" Your ailments fade.");
+                }
+                msg.push_str(" You feel fully sated.");
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Brigid restored {} HP, cured ailments: {}, and sated hunger.",
+                    restored,
+                    cured
+                ));
+            }
+            God::Maui => {
+                let restored = self.prayer_heal(20, 8);
+                self.satiety = MAX_SATIETY;
+                self.bless_turns = self.bless_turns.max(6);
+                let mut msg = if restored > 0 {
+                    alloc::format!(
+                        "Maui answers your prayer, restoring {} hit points with island bounty.",
+                        restored
+                    )
+                } else {
+                    alloc::string::String::from(
+                        "Maui answers your prayer, sharing the bounty of the islands.",
+                    )
+                };
+                msg.push_str(" You feel sated and blessed.");
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Prayer to Maui restored {} HP, sated hunger, and granted Bless for 6 turns.",
+                    restored
+                ));
+            }
         }
         if let Some(problem) = self.biggest_prayer_problem() {
             if self.rng.next_u32() % 100 < PRAY_PROBLEM_HELP_CHANCE {
@@ -10123,6 +10622,7 @@ impl DungeonState {
             }
         }
         self.pray_cooldown = self.roll_pray_cooldown();
+        let _ = self.prayer_bless_wielded_weapon();
         true
     }
 
@@ -10288,8 +10788,9 @@ impl DungeonState {
         ctx.reset_style();
         crate::cprint!(
             ctx.console_mut(),
-            " Patron: {}  Prayer ready in {} turns\n",
+            " Patron: {}  Standing: {}  Prayer ready in {} turns\n",
             self.god.label(),
+            self.god_standing,
             self.pray_cooldown
         );
         crate::cprint!(
@@ -10818,6 +11319,16 @@ impl DungeonState {
             let target_asleep = self.monsters[monster_index].sleep_turns > 0;
             let target_full = self.monsters[monster_index].hp
                 == self.monsters[monster_index].max_hp;
+            let weapon_blessing_damage = weapon
+                .map(|gear| {
+                    gear.blessing_extra_damage(
+                        kind,
+                        target_asleep,
+                        target_full,
+                        self.hit_points * 2 < self.max_hp(),
+                    )
+                })
+                .unwrap_or(0);
             let sneak = if self.class == CharacterClass::Rogue {
                 let eligible = target_asleep
                     || target_full
@@ -10835,7 +11346,14 @@ impl DungeonState {
                 0
             };
             let normal_damage = resolved.total + sneak;
-            let crit_damage = normal_damage * crit_multiplier;
+            let crit_bonus = if critical {
+                weapon
+                    .map(|gear| gear.blessing_crit_bonus())
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let crit_damage = normal_damage * crit_multiplier + crit_bonus;
             let damage_type = weapon
                 .map(|gear| gear.damage_type())
                 .unwrap_or(DamageType::Bludgeoning);
@@ -10862,13 +11380,22 @@ impl DungeonState {
             } else {
                 0
             };
-            let damage = base_damage + poison_bonus + curse_bonus;
+            let damage = base_damage + poison_bonus + curse_bonus + weapon_blessing_damage;
             self.monsters[monster_index].hp -= damage;
             if damage > 0 {
                 self.monsters[monster_index].sleep_turns = 0;
             }
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
+            let thunderstruck = critical
+                && !dead
+                && weapon
+                    .map(|gear| gear.blessing_stuns_on_crit())
+                    .unwrap_or(false);
+            if thunderstruck {
+                self.monsters[monster_index].sleep_turns =
+                    self.monsters[monster_index].sleep_turns.max(1);
+            }
             let mut text =
                 self.attack_description(weapon, offhand, dead, monster_name, monster_proper);
             if sneak > 0 {
@@ -10876,6 +11403,9 @@ impl DungeonState {
             }
             if critical {
                 text.push_str(" Critical hit!");
+            }
+            if thunderstruck {
+                text.push_str(" Shango's thunder stuns it!");
             }
             if type_multiplier == 0 {
                 text.push_str(&alloc::format!(
@@ -10939,9 +11469,56 @@ impl DungeonState {
             ));
 
             if dead {
+                self.apply_weapon_kill_blessing(weapon);
                 self.handle_monster_death(mx, my, kind, monster_name);
                 break;
             }
+        }
+    }
+
+    fn apply_weapon_kill_blessing(&mut self, weapon: Option<Gear>) {
+        let Some(gear) = weapon else {
+            return;
+        };
+        let Some(god) = gear.blessing else {
+            return;
+        };
+        match god {
+            God::Brigid => {
+                let heal = gear.blessing_kill_heal();
+                let max_hp = self.max_hp();
+                if heal > 0 && self.hit_points > 0 && self.hit_points < max_hp {
+                    let before = self.hit_points;
+                    self.hit_points = (self.hit_points + heal).min(max_hp);
+                    let healed = self.hit_points - before;
+                    if healed > 0 {
+                        self.record_debug(alloc::format!(
+                            "Brigid's blessing healed {} hit point(s) on the kill ({}/{}).",
+                            healed,
+                            self.hit_points,
+                            max_hp
+                        ));
+                    }
+                }
+            }
+            God::Quetzalcoatl => {
+                let gain = gear.blessing_kill_mana();
+                let max_mana = self.max_mana();
+                if gain > 0 && self.mana < max_mana {
+                    let before = self.mana;
+                    self.mana = (self.mana + gain).min(max_mana);
+                    let restored = self.mana - before;
+                    if restored > 0 {
+                        self.record_debug(alloc::format!(
+                            "Quetzalcoatl's blessing restored {} mana on the kill ({}/{}).",
+                            restored,
+                            self.mana,
+                            max_mana
+                        ));
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -11012,7 +11589,8 @@ impl DungeonState {
         let raw_roll = ((self.rng.next_u32() % 20) + 1) as i32;
         let ranger_bonus = if self.class == CharacterClass::Ranger { 2 } else { 0 }
             + if self.class_path == Some(ClassPath::Hunter) { 2 } else { 0 };
-        let total_roll = raw_roll + weapon.to_hit_bonus() + range_penalty + ranger_bonus;
+        let total_roll =
+            raw_roll + weapon.to_hit_bonus() + weapon.blessing_to_hit() + range_penalty + ranger_bonus;
         let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
         if !hit {
             let mut text = alloc::format!(
@@ -11038,9 +11616,18 @@ impl DungeonState {
             ));
             return true;
         }
+        let target_asleep = self.monsters[monster_index].sleep_turns > 0;
+        let target_full =
+            self.monsters[monster_index].hp == self.monsters[monster_index].max_hp;
+        let weapon_blessing_damage = weapon.blessing_extra_damage(
+            monster_kind,
+            target_asleep,
+            target_full,
+            self.hit_points * 2 < self.max_hp(),
+        );
         let parts = self.weapon_damage_parts(Some(weapon), false);
         let roll = parts.dice.roll(&mut self.rng);
-        let mut base_damage = parts.total_for(roll);
+        let mut base_damage = parts.total_for(roll) + weapon_blessing_damage;
         if self.class == CharacterClass::Ranger {
             base_damage += 2;
         }
@@ -11113,6 +11700,7 @@ impl DungeonState {
             self.monsters[monster_index].hp.max(0)
         ));
         if dead {
+            self.apply_weapon_kill_blessing(Some(weapon));
             let mx = self.monsters[monster_index].x;
             let my = self.monsters[monster_index].y;
             self.handle_monster_death(mx, my, monster_kind, monster_name);
@@ -11168,6 +11756,7 @@ impl DungeonState {
                     bonus: drop.bonus, bonus_known: false,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
+                    blessing: drop.blessing,
                 });
                 let mut msg = alloc::string::String::from("It drops ");
                 msg.push_str(drop.kind.article());
@@ -11189,6 +11778,7 @@ impl DungeonState {
                     bonus: drop.bonus, bonus_known: false,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
+                    blessing: drop.blessing,
                 });
                 let mut msg = alloc::string::String::from("It drops ");
                 msg.push_str(drop.kind.article());
@@ -11214,6 +11804,7 @@ impl DungeonState {
                         bonus: unique.bonus, bonus_known: false,
                         unique: unique.unique,
                         myth_id: 0,
+                        blessing: None,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(&name);
@@ -11240,6 +11831,7 @@ impl DungeonState {
                         bonus: myth.bonus, bonus_known: false,
                         unique: 0,
                         myth_id: myth.myth_id,
+                        blessing: None,
                     });
                     let msg = alloc::format!("It drops {}!", name);
                     self.set_message(&msg);
@@ -11261,6 +11853,7 @@ impl DungeonState {
                     bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
+                    blessing: None,
                 });
                 self.set_message(&alloc::format!("It drops {}.", label));
                 self.record_debug(alloc::format!(
@@ -11273,6 +11866,7 @@ impl DungeonState {
                 if self.rng.next_u32() % 100 < 25 {
                     let label = alloc::format!("{} {}", food.article(), food.name());
                     self.items.push(Item {
+                        blessing: None,
                         x: mx,
                         y: my,
                         kind: food,
@@ -11302,6 +11896,7 @@ impl DungeonState {
                     bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
+                    blessing: None,
                 });
                 self.set_message(&alloc::format!("It drops a {}.", label));
                 self.record_debug(alloc::format!(
@@ -13628,6 +14223,7 @@ fn place_item<R: RngCore>(
     unique: u8,
     amount: u16,
     myth_id: u16,
+    blessing: Option<God>,
 ) -> bool {
     for _ in 0..16 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
@@ -13636,7 +14232,17 @@ fn place_item<R: RngCore>(
             continue;
         }
         if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known: false });
+            items.push(Item {
+                x,
+                y,
+                kind,
+                amount,
+                bonus,
+                unique,
+                myth_id,
+                blessing,
+                bonus_known: false,
+            });
             return true;
         }
     }
@@ -13654,6 +14260,7 @@ fn place_item<R: RngCore>(
                     bonus,
                     unique,
                     myth_id,
+                    blessing,
                     bonus_known: false,
                 });
                 return true;
@@ -13707,19 +14314,19 @@ fn place_blocked_item<R: RngCore>(
 
 fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
     let roll = rng.next_u32() % 100;
-    let (kind, amount, bonus, bonus_known) = if roll < 40 {
+    let (kind, amount, bonus, blessing, bonus_known) = if roll < 40 {
         let gear = random_magic_gear(depth, rng);
-        (gear.kind, 0, gear.bonus, gear.bonus_known)
+        (gear.kind, 0, gear.bonus, gear.blessing, gear.bonus_known)
     } else if roll < 65 {
         let amount = (3 + rng.next_u32() % (15 + depth * 5)) as u16;
-        (ItemKind::Gold, amount, 0, false)
+        (ItemKind::Gold, amount, 0, None, false)
     } else if roll < 80 {
-        (random_potion_kind(depth, rng), 0, 0, false)
+        (random_potion_kind(depth, rng), 0, 0, None, false)
     } else if roll < 92 {
-        (random_food_kind(rng), 0, 0, false)
+        (random_food_kind(rng), 0, 0, None, false)
     } else {
         let kind = scroll_kind_for_roll(rng.next_u32() % 100).unwrap_or(ItemKind::Potion);
-        (kind, 0, 0, false)
+        (kind, 0, 0, None, false)
     };
     Item {
         x: 0,
@@ -13729,6 +14336,7 @@ fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
         bonus,
         unique: 0,
         myth_id: 0,
+        blessing,
         bonus_known,
     }
 }
@@ -13890,10 +14498,23 @@ pub(crate) fn random_gear_loot<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind 
 /// Deeper levels make magic more likely and allow larger bonuses.
 pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut R) -> Gear {
     let chance = (5 + depth * 4).min(55);
-    let mut gear = if kind.is_gear() && !kind.is_jewelry() && rng.next_u32() % 100 < chance {
-        let max_bonus = (1 + depth / 2).clamp(1, 5) as u32;
-        let bonus = 1 + (rng.next_u32() % max_bonus) as u8;
-        Gear::with_bonus(kind, bonus)
+    let mut gear = if kind.is_gear() && !kind.is_jewelry() {
+        let roll = rng.next_u32();
+        let mut gear = if roll % 100 < chance {
+            let max_bonus = (1 + depth / 2).clamp(1, 5) as u32;
+            let bonus = 1 + (rng.next_u32() % max_bonus) as u8;
+            Gear::with_bonus(kind, bonus)
+        } else {
+            Gear::new(kind)
+        };
+        if kind.is_weapon()
+            && !kind.is_ranged_weapon()
+            && (roll >> 16) % 100 < WEAPON_BLESSING_CHANCE
+        {
+            let god = God::ALL[((roll >> 8) as usize) % God::ALL.len()];
+            gear.blessing = Some(god);
+        }
+        gear
     } else {
         Gear::new(kind)
     };
@@ -14221,26 +14842,48 @@ fn spawn_items<R: RngCore>(
         }
         if rng.next_u32() % 100 < 35 {
             let kind = random_potion_kind(depth, rng);
-            place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0);
+            place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0, None);
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
-            place_item(tiles, &mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0);
+            place_item(tiles, &mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0, None);
         }
         if rng.next_u32() % 100 < 25 {
             let food = random_food_kind(rng);
-            place_item(tiles, &mut items, room, rng, food, 0, 0, 0, 0);
+            place_item(tiles, &mut items, room, rng, food, 0, 0, 0, 0, None);
         }
         if rng.next_u32() % 100 < 45 {
             let gear = random_magic_gear(depth, rng);
-            place_item(tiles, &mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                gear.kind,
+                gear.bonus,
+                0,
+                0,
+                0,
+                gear.blessing,
+            );
         }
     }
     if rooms.len() > 1 {
         // Guarantee at least one piece of gear on every level.
         let room = &rooms[1];
         let gear = random_magic_gear(depth, rng);
-        place_item(tiles, &mut items, room, rng, gear.kind, gear.bonus, 0, 0, 0);
+        place_item(
+            tiles,
+            &mut items,
+            room,
+            rng,
+            gear.kind,
+            gear.bonus,
+            0,
+            0,
+            0,
+            gear.blessing,
+        );
     }
     if rooms.len() > 1 {
         if let Some(kind) = scroll_kind_for_roll(rng.next_u32() % 100) {
@@ -14248,7 +14891,7 @@ fn spawn_items<R: RngCore>(
             let start = (rng.next_u32() as usize) % room_count;
             for offset in 0..room_count {
                 let room = &rooms[1 + (start + offset) % room_count];
-                if place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0) {
+                if place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0, None) {
                     break;
                 }
             }
@@ -14270,6 +14913,7 @@ fn spawn_items<R: RngCore>(
                     unique.unique,
                     0,
                     0,
+                    unique.blessing,
                 ) {
                     break;
                 }
@@ -14292,6 +14936,7 @@ fn spawn_items<R: RngCore>(
                     0,
                     0,
                     myth.myth_id,
+                    myth.blessing,
                 ) {
                     break;
                 }
@@ -15220,7 +15865,7 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
@@ -15244,7 +15889,7 @@ mod tests {
     fn gold_is_picked_up_into_money_not_inventory() {
         let mut state = DungeonState::new_with_seed(12);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
         state.inventory.clear();
         state.money = 3;
         assert!(state.pick_item_at_player());
@@ -15297,6 +15942,29 @@ mod tests {
     }
 
     #[test]
+    fn hidden_doors_reveal_like_walls_beside_visible_floor() {
+        let mut state = DungeonState::new_with_seed(6);
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.px = 5;
+        state.py = 5;
+        state.tiles[5 * W + 5] = TILE_ROOM;
+        state.tiles[5 * W + 6] = TILE_ROOM;
+        state.tiles[5 * W + 7] = TILE_HIDDEN_DOOR;
+        state.monsters.clear();
+        let visible = state.compute_visibility();
+        assert!(
+            visible[5 * W + 7],
+            "hidden door beside visible floor is visible as a wall"
+        );
+        state.update_explored(&visible);
+        assert!(state.explored[5 * W + 7]);
+        assert_eq!(
+            DungeonState::terrain_look_text(TILE_HIDDEN_DOOR),
+            "A rough stone wall."
+        );
+    }
+
+    #[test]
     fn walls_do_not_reveal_further_walls_without_visible_open_square() {
         let mut state = DungeonState::new_with_seed(6);
         state.tiles = vec![TILE_ROCK; W * H];
@@ -15334,17 +16002,19 @@ mod tests {
 
     #[test]
     fn gods_prayer_help_and_long_cooldown_work() {
-        let mut saw_dawnmother = false;
-        let mut saw_duskfather = false;
-        for seed in 0..32u64 {
+        let mut seen = [false; God::ALL.len()];
+        for seed in 0..256u64 {
             let state = DungeonState::new_with_seed(seed);
             assert_eq!(state.pray_cooldown, 0);
-            match state.god {
-                God::Dawnmother => saw_dawnmother = true,
-                God::Duskfather => saw_duskfather = true,
-            }
+            assert_eq!(state.god_standing, GOD_STANDING_START);
+            seen[state.god as usize] = true;
         }
-        assert!(saw_dawnmother && saw_duskfather);
+        assert!(seen.iter().all(|&found| found), "{seen:?}");
+        for god in God::ALL {
+            assert_eq!(God::from_u8(god as u8), Some(god));
+            assert!(!god.label().is_empty());
+            assert!(!god.prayer_help().is_empty());
+        }
 
         let mut fail_seed = 0u64;
         for seed in 0..1000u64 {
@@ -15383,6 +16053,7 @@ mod tests {
         assert!(msg.contains("blessed"), "{msg}");
 
         state.hit_points = 1;
+        assert_eq!(state.god_standing, GOD_STANDING_START);
         let cooldown_before = state.pray_cooldown;
         assert!(!state.pray());
         assert_eq!(state.hit_points, 1);
@@ -15390,9 +16061,14 @@ mod tests {
             state.pray_cooldown,
             cooldown_before + PRAY_EARLY_PENALTY_TURNS
         );
+        assert_eq!(
+            state.god_standing,
+            GOD_STANDING_START - PRAY_EARLY_STANDING_PENALTY
+        );
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("silent") && msg.contains("turns remaining"), "{msg}");
         assert!(msg.contains("penance"), "{msg}");
+        assert!(msg.contains("standing"), "{msg}");
 
         // Cooldown rolls vary randomly and Wisdom shaves a small amount off.
         let mut roller = DungeonState::new_with_seed(3);
@@ -15537,10 +16213,345 @@ mod tests {
     }
 
     #[test]
+    fn mythology_gods_grant_their_prayer_boons() {
+        fn last_msg(state: &DungeonState) -> &str {
+            core::str::from_utf8(state.messages.last().unwrap()).unwrap()
+        }
+        let mut fail_seed = 0u64;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            if rng.next_u32() % 100 >= PRAY_PROBLEM_HELP_CHANCE {
+                fail_seed = seed;
+                break;
+            }
+        }
+        let make = |god: God| {
+            let mut state = DungeonState::new_with_seed(20);
+            state.god = god;
+            state.monsters.clear();
+            state.rng = GameRng::new(fail_seed);
+            state.tiles = vec![TILE_ROOM; W * H];
+            state.px = 10;
+            state.py = 10;
+            state.pray_cooldown = 0;
+            state
+        };
+
+        let mut zeus = make(God::Zeus);
+        zeus.level = 5;
+        let mut foe = Monster::new(MonsterKind::Goblin, 12, 10, 1);
+        foe.hp = 200;
+        foe.max_hp = 200;
+        zeus.monsters.push(foe);
+        assert!(zeus.pray());
+        assert!(zeus.monsters[0].hp < 200);
+        assert!(last_msg(&zeus).contains("Zeus"));
+
+        let mut odin = make(God::Odin);
+        odin.select_class(CharacterClass::Wizard);
+        odin.rng = GameRng::new(fail_seed);
+        odin.mana = 0;
+        odin.light_spell_turns = 0;
+        odin.bless_turns = 0;
+        let max_mana = odin.max_mana();
+        assert!(max_mana > 0);
+        assert!(odin.pray());
+        assert_eq!(odin.mana, max_mana);
+        assert_eq!(odin.light_spell_turns, 20);
+        assert_eq!(odin.bless_turns, 6);
+
+        let mut ra = make(God::Ra);
+        ra.hit_points = 1;
+        ra.poisoned_turns = 4;
+        ra.diseased = true;
+        ra.light_spell_turns = 0;
+        let max_hp = ra.max_hp();
+        assert!(ra.pray());
+        assert_eq!(ra.hit_points, (1 + ((max_hp * 30) / 100).max(8)).min(max_hp));
+        assert_eq!(ra.poisoned_turns, 0);
+        assert!(!ra.diseased);
+        assert_eq!(ra.light_spell_turns, 20);
+
+        let mut ishtar = make(God::Ishtar);
+        let mut foe = Monster::new(MonsterKind::Goblin, 11, 10, 1);
+        foe.sleep_turns = 0;
+        ishtar.monsters.push(foe);
+        ishtar.bless_turns = 0;
+        assert!(ishtar.pray());
+        assert_eq!(ishtar.monsters[0].sleep_turns, 2);
+        assert_eq!(ishtar.bless_turns, 5);
+
+        let mut hanuman = make(God::Hanuman);
+        hanuman.bless_turns = 0;
+        hanuman.shield_turns = 0;
+        assert!(hanuman.pray());
+        assert_eq!(hanuman.bless_turns, 10);
+        assert_eq!(hanuman.shield_turns, 6);
+
+        let mut amaterasu = make(God::Amaterasu);
+        amaterasu.hit_points = 1;
+        amaterasu.light_spell_turns = 0;
+        amaterasu.bless_turns = 0;
+        let max_hp = amaterasu.max_hp();
+        assert!(amaterasu.pray());
+        assert_eq!(
+            amaterasu.hit_points,
+            (1 + ((max_hp * 25) / 100).max(8)).min(max_hp)
+        );
+        assert_eq!(amaterasu.light_spell_turns, 30);
+        assert_eq!(amaterasu.bless_turns, 6);
+
+        let mut quetzalcoatl = make(God::Quetzalcoatl);
+        quetzalcoatl.select_class(CharacterClass::Wizard);
+        quetzalcoatl.rng = GameRng::new(fail_seed);
+        quetzalcoatl.hit_points = 1;
+        quetzalcoatl.poisoned_turns = 3;
+        quetzalcoatl.diseased = true;
+        quetzalcoatl.mana = 0;
+        let max_hp = quetzalcoatl.max_hp();
+        let max_mana = quetzalcoatl.max_mana();
+        assert!(max_mana > 0);
+        assert!(quetzalcoatl.pray());
+        assert_eq!(
+            quetzalcoatl.hit_points,
+            (1 + ((max_hp * 25) / 100).max(8)).min(max_hp)
+        );
+        assert_eq!(quetzalcoatl.poisoned_turns, 0);
+        assert!(!quetzalcoatl.diseased);
+        assert_eq!(quetzalcoatl.mana, max_mana);
+
+        let mut shango = make(God::Shango);
+        let mut foe = Monster::new(MonsterKind::Goblin, 11, 10, 1);
+        foe.hp = 200;
+        foe.max_hp = 200;
+        foe.sleep_turns = 0;
+        shango.monsters.push(foe);
+        shango.bless_turns = 0;
+        assert!(shango.pray());
+        assert!(shango.monsters[0].hp < 200);
+        assert!(shango.monsters[0].sleep_turns >= 1);
+        assert_eq!(shango.bless_turns, 5);
+
+        let mut brigid = make(God::Brigid);
+        brigid.hit_points = 1;
+        brigid.poisoned_turns = 3;
+        brigid.diseased = true;
+        brigid.satiety = 10;
+        let max_hp = brigid.max_hp();
+        assert!(brigid.pray());
+        assert_eq!(
+            brigid.hit_points,
+            (1 + ((max_hp * 30) / 100).max(10)).min(max_hp)
+        );
+        assert_eq!(brigid.poisoned_turns, 0);
+        assert!(!brigid.diseased);
+        assert_eq!(brigid.satiety, MAX_SATIETY);
+
+        let mut maui = make(God::Maui);
+        maui.hit_points = 1;
+        maui.satiety = 10;
+        maui.bless_turns = 0;
+        let max_hp = maui.max_hp();
+        assert!(maui.pray());
+        assert_eq!(maui.hit_points, (1 + ((max_hp * 20) / 100).max(8)).min(max_hp));
+        assert_eq!(maui.satiety, MAX_SATIETY);
+        assert_eq!(maui.bless_turns, 6);
+    }
+
+    #[test]
+    fn weapon_blessings_have_deity_specific_advantages() {
+        let blessed = |god: God| {
+            let mut gear = Gear::new(ItemKind::IronLongsword);
+            gear.blessing = Some(god);
+            gear
+        };
+        assert_eq!(blessed(God::Zeus).blessing_to_hit(), 1);
+        assert_eq!(blessed(God::Odin).blessing_to_hit(), 0);
+        assert_eq!(blessed(God::Odin).blessing_crit_bonus(), 3);
+        assert!(blessed(God::Shango).blessing_stuns_on_crit());
+        assert!(!blessed(God::Odin).blessing_stuns_on_crit());
+        assert_eq!(
+            blessed(God::Dawnmother).blessing_extra_damage(
+                MonsterKind::Skeleton,
+                false,
+                true,
+                false
+            ),
+            2
+        );
+        assert_eq!(
+            blessed(God::Dawnmother).blessing_extra_damage(
+                MonsterKind::Rat,
+                false,
+                true,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            blessed(God::Duskfather).blessing_extra_damage(
+                MonsterKind::Rat,
+                true,
+                false,
+                false
+            ),
+            2
+        );
+        assert_eq!(
+            blessed(God::Duskfather).blessing_extra_damage(
+                MonsterKind::Rat,
+                false,
+                true,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            blessed(God::Ishtar).blessing_extra_damage(
+                MonsterKind::Rat,
+                false,
+                true,
+                false
+            ),
+            2
+        );
+        assert_eq!(
+            blessed(God::Ishtar).blessing_extra_damage(
+                MonsterKind::Rat,
+                false,
+                false,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            blessed(God::Hanuman).blessing_extra_damage(
+                MonsterKind::Ogre,
+                false,
+                false,
+                false
+            ),
+            2
+        );
+        assert_eq!(
+            blessed(God::Hanuman).blessing_extra_damage(
+                MonsterKind::Troll,
+                false,
+                false,
+                false
+            ),
+            2
+        );
+        assert_eq!(
+            blessed(God::Hanuman).blessing_extra_damage(
+                MonsterKind::Goblin,
+                false,
+                false,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            blessed(God::Maui).blessing_extra_damage(
+                MonsterKind::Rat,
+                false,
+                false,
+                true
+            ),
+            2
+        );
+        assert_eq!(
+            blessed(God::Maui).blessing_extra_damage(
+                MonsterKind::Rat,
+                false,
+                false,
+                false
+            ),
+            0
+        );
+        assert_eq!(blessed(God::Ra).light_radius(), 2);
+        assert_eq!(Gear::new(ItemKind::IronLongsword).light_radius(), 0);
+        assert_eq!(blessed(God::Brigid).blessing_kill_heal(), 2);
+        assert_eq!(blessed(God::Quetzalcoatl).blessing_kill_mana(), 1);
+
+        let mut state = DungeonState::new_with_seed(1);
+        state.monsters.clear();
+        let slot = GearSlot::RightHand.index();
+        state.equipment[slot] = Some(Gear::new(ItemKind::IronLongsword));
+        let base_ac = state.armor_class();
+        state.equipment[slot] = Some(blessed(God::Amaterasu));
+        assert_eq!(state.armor_class(), base_ac + 1);
+
+        state.select_class(CharacterClass::Wizard);
+        state.hit_points = 1;
+        state.mana = 0;
+        assert!(state.max_mana() > 0);
+        state.apply_weapon_kill_blessing(Some(blessed(God::Brigid)));
+        assert_eq!(state.hit_points, 3);
+        state.apply_weapon_kill_blessing(Some(blessed(God::Quetzalcoatl)));
+        assert_eq!(state.mana, 1);
+    }
+
+    #[test]
+    fn weapon_blessings_generate_rarely_and_prayer_can_grant_one() {
+        let mut blessed_count = 0usize;
+        for seed in 0..2000u64 {
+            let mut rng = GameRng::new(seed);
+            let gear = roll_magic_bonus(ItemKind::IronLongsword, 3, &mut rng);
+            if gear.blessing.is_some() {
+                blessed_count += 1;
+            }
+        }
+        assert!(blessed_count > 0);
+        assert!(
+            blessed_count < 500,
+            "blessings should be rare, got {}",
+            blessed_count
+        );
+        for seed in 0..500u64 {
+            let mut rng = GameRng::new(seed);
+            assert!(roll_magic_bonus(ItemKind::Bow, 5, &mut rng)
+                .blessing
+                .is_none());
+            let mut rng = GameRng::new(seed);
+            assert!(roll_magic_bonus(ItemKind::LeatherArmor, 5, &mut rng)
+                .blessing
+                .is_none());
+        }
+
+        let mut success_seed = None;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            let _ = rng.next_u32();
+            if rng.next_u32() % 100 < PRAYER_WEAPON_BLESSING_CHANCE {
+                success_seed = Some(seed);
+                break;
+            }
+        }
+        let success_seed = success_seed.unwrap();
+        let mut state = DungeonState::new_with_seed(7);
+        state.monsters.clear();
+        state.god = God::Odin;
+        state.select_class(CharacterClass::Wizard);
+        state.rng = GameRng::new(success_seed);
+        state.hit_points = state.max_hp();
+        state.satiety = MAX_SATIETY;
+        state.pray_cooldown = 0;
+        let slot = GearSlot::RightHand.index();
+        state.equipment[slot] = Some(Gear::new(ItemKind::IronLongsword));
+        assert!(state.pray());
+        assert_eq!(state.equipment[slot].unwrap().blessing, Some(God::Odin));
+        assert!(state.equipment[slot].unwrap().name().contains("Odin"));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("blessed by Odin"), "{msg}");
+    }
+
+    #[test]
     fn looking_at_current_square_does_not_take_a_turn() {
         let mut state = DungeonState::new_with_seed(21);
         state.items.clear();
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::Gold,
@@ -15807,6 +16818,7 @@ mod tests {
         state.potion_stacks.clear();
         for _ in 0..3 {
             state.items.push(Item {
+                blessing: None,
                 x: state.px,
                 y: state.py,
                 kind: ItemKind::Potion,
@@ -15841,9 +16853,9 @@ mod tests {
         state.inventory.clear();
         state.potion_stacks.clear();
         state.money = 0;
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
 
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
@@ -18005,6 +19017,7 @@ mod tests {
         state.items.clear();
         state.inventory.clear();
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::ClothGloves,
@@ -18018,6 +19031,7 @@ mod tests {
 
         state.inventory.clear();
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::LeatherArmor,
@@ -18031,6 +19045,7 @@ mod tests {
 
         state.inventory.clear();
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::IronBoots,
@@ -18392,6 +19407,7 @@ mod tests {
 
         let place = |state: &mut DungeonState, kind: ItemKind| {
             state.items.push(Item {
+                blessing: None,
                 x: state.px,
                 y: state.py,
                 kind,
@@ -18456,6 +19472,7 @@ mod tests {
         state.items.clear();
         state.tiles[state.py * W + state.px] = TILE_STAIRS;
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::IronHelmet,
@@ -18682,6 +19699,7 @@ mod tests {
             ItemKind::Potion,
         ] {
             state.items.push(Item {
+                blessing: None,
                 x: state.px,
                 y: state.py,
                 kind,
@@ -19323,9 +20341,9 @@ mod tests {
         state.items.clear();
         state.inventory.clear();
         state.potion_stacks.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { blessing: None, x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
 
         assert!(!state.start_pickup());
         assert!(state.pickup_list);
@@ -19552,6 +20570,7 @@ mod tests {
         state.tiles[10 * W + 11] = TILE_HIDDEN_DOOR;
         state.hidden_items = vec![
             Item {
+                blessing: None,
                 x: 11,
                 y: 10,
                 kind: ItemKind::Gold,
@@ -19562,6 +20581,7 @@ mod tests {
                 bonus_known: false,
             },
             Item {
+                blessing: None,
                 x: 15,
                 y: 10,
                 kind: ItemKind::Potion,
@@ -19624,6 +20644,7 @@ mod tests {
                 Some(Gear::new(ItemKind::RingOfSeeking));
             state.tiles[10 * W + 9] = TILE_HIDDEN_DOOR;
             state.hidden_items.push(Item {
+                blessing: None,
                 x: 11,
                 y: 10,
                 kind: ItemKind::Gold,
@@ -19698,6 +20719,7 @@ mod tests {
             y: chest_y,
             contents: vec![
                 Item {
+                    blessing: None,
                     x: 0,
                     y: 0,
                     kind: ItemKind::Gold,
@@ -19708,6 +20730,7 @@ mod tests {
                     bonus_known: false,
                 },
                 Item {
+                    blessing: None,
                     x: 0,
                     y: 0,
                     kind: ItemKind::Potion,
@@ -19757,6 +20780,7 @@ mod tests {
         state.equipment = [None; SLOT_COUNT];
         let emberbrand = Gear::unique_gear(3).unwrap();
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: emberbrand.kind,
@@ -19959,6 +20983,7 @@ mod tests {
         assert_eq!(state.pickup_item_label(dropped), "Aegis");
         state.items.retain(|item| item.myth_id != id);
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::TowerShield,
@@ -19982,6 +21007,7 @@ mod tests {
         let id = MYTH_ITEMS.iter().position(|def| def.name == "Aether").unwrap() as u16 + 1;
         let def = myth_def(id).unwrap();
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::Potion,
@@ -20457,6 +21483,7 @@ mod tests {
         state.py = 10;
         state.turn = 7;
         state.items.push(Item {
+            blessing: None,
             x: 10,
             y: 10,
             kind: ItemKind::Gold,
@@ -20606,6 +21633,7 @@ mod tests {
 
         // A burning sword on the ground illuminates itself and nearby squares.
         state.items.push(Item {
+            blessing: None,
             x: 15,
             y: 10,
             kind: ItemKind::FlamingLongsword,
@@ -21124,6 +22152,7 @@ mod tests {
 
         for _ in 0..2 {
             state.items.push(Item {
+                blessing: None,
                 x: state.px,
                 y: state.py,
                 kind: ItemKind::ScrollEnchantArmor,
@@ -21456,13 +22485,21 @@ mod tests {
             assert!(!gear.bonus_known);
             if gear.bonus > 0 {
                 saw_magic = true;
-                assert_eq!(gear.name(), "iron longsword");
+                if let Some(god) = gear.blessing {
+                    assert_eq!(
+                        gear.name(),
+                        alloc::format!("iron longsword of {}", god.label())
+                    );
+                } else {
+                    assert_eq!(gear.name(), "iron longsword");
+                }
                 assert_eq!(gear.to_hit_bonus(), 0);
                 assert_eq!(gear.damage_bonus(), 0);
             }
         }
         assert!(saw_magic);
         let hidden = Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::IronLongsword,
@@ -21484,6 +22521,7 @@ mod tests {
         assert_eq!(parts.magic, 1);
 
         let obvious_magic = Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ItemKind::FlamingLongsword,
@@ -21795,6 +22833,7 @@ mod tests {
         state.equipment = [None; SLOT_COUNT];
         for _ in 0..2 {
             state.items.push(Item {
+                blessing: None,
                 x: state.px,
                 y: state.py,
                 kind: ItemKind::FoodApple,
@@ -22131,6 +23170,7 @@ mod tests {
         let golden = myth_def(golden_id).unwrap();
         assert!(golden.food);
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: golden.base,
@@ -22172,6 +23212,7 @@ mod tests {
         let ambrosia = myth_def(ambrosia_id).unwrap();
         assert!(!ambrosia.food);
         state.items.push(Item {
+            blessing: None,
             x: state.px,
             y: state.py,
             kind: ambrosia.base,
