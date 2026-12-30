@@ -27,6 +27,7 @@ pub mod input;
 pub(crate) mod legendary;
 mod map;
 pub(crate) mod mythic_items;
+pub(crate) mod plotlines;
 mod rng;
 pub mod save;
 

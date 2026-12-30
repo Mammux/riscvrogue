@@ -8,6 +8,7 @@ use crate::input::GameKey;
 use crate::io::Console;
 use crate::legendary::{LegendDef, LEGENDS};
 use crate::mythic_items::{MythItemDef, MYTH_ITEMS};
+use crate::plotlines;
 use crate::rng::GameRng;
 
 pub(crate) const W: usize = 60;
@@ -2452,6 +2453,7 @@ impl Monster {
         }
         named_def(self.name_id)
             .map(|def| def.name)
+            .or_else(|| plotlines::opponent_by_name_id(self.name_id).map(|def| def.name))
             .unwrap_or(self.kind.def().name)
     }
 
@@ -2819,6 +2821,7 @@ pub(crate) enum ItemPrompt {
     Examine,
     Pickup,
     Monster,
+    SurveyCairn,
 }
 
 pub struct DungeonState {
@@ -2859,6 +2862,8 @@ pub struct DungeonState {
     pub(crate) items: Vec<Item>,
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
+    pub(crate) threads: Vec<plotlines::ThreadSlot>,
+    pub(crate) plot_sites: Vec<plotlines::PlotSite>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
@@ -2906,6 +2911,9 @@ impl DungeonState {
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
         let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
+        let threads = plotlines::initial_threads(seed, |depth| {
+            level_kind_at_depth(seed, depth) == LevelKind::Normal
+        });
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
         let monsters =
@@ -2933,7 +2941,7 @@ impl DungeonState {
         let mut patron_rng = GameRng::new(seed ^ 0x0DDB_1A5E_5BAD_5EED);
         let god = God::ALL[(patron_rng.next_u32() as usize) % God::ALL.len()];
 
-        Self {
+        let mut state = Self {
             tiles,
             explored: vec![false; W * H],
             lit,
@@ -2968,6 +2976,8 @@ impl DungeonState {
             items,
             hidden_items,
             chests,
+            threads,
+            plot_sites: Vec::new(),
             unique_mask,
             mythic_mask,
             named_mask,
@@ -3008,7 +3018,9 @@ impl DungeonState {
             fire_mode: false,
             autorunning: false,
             pending_path_spell: 0,
-        }
+        };
+        state.place_plot_sites(&rooms);
+        state
     }
 
     pub(crate) fn stairs_pos(&self) -> Option<(usize, usize)> {
@@ -3110,7 +3122,7 @@ impl DungeonState {
             let index = monster.y * W + monster.x;
             if visibility.get(index).copied().unwrap_or(false) {
                 self.encountered_kinds |= 1u64 << (monster.kind as u32);
-                if monster.name_id > 0 {
+                if named_def(monster.name_id).is_some() {
                     self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
                 }
                 if monster.legend_id > 0
@@ -3599,6 +3611,10 @@ impl DungeonState {
             .filter(|i| i.x == self.px && i.y == self.py)
             .collect();
         if items.is_empty() {
+            if let Some(site) = self.plot_site_at(self.px, self.py) {
+                self.set_message(site.kind.look_text());
+                return;
+            }
             let tile = self.tile(self.px, self.py);
             let text = match tile {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
@@ -3678,6 +3694,8 @@ impl DungeonState {
             (legend.name, legend.description, legend.base)
         } else if let Some(def) = named_def(monster.name_id) {
             (def.name, def.description, def.kind)
+        } else if let Some(def) = plotlines::opponent_by_name_id(monster.name_id) {
+            (def.name, def.description, def.kind)
         } else {
             let def = monster.kind.def();
             (def.name, def.description, monster.kind)
@@ -3745,6 +3763,10 @@ impl DungeonState {
         let visible = visibility[index];
         if x == self.px && y == self.py {
             let mut text = alloc::format!("{}You are here.", prefix);
+            if let Some(site) = self.plot_site_at(x, y) {
+                text.push(' ');
+                text.push_str(site.kind.look_text());
+            }
             let terrain = Self::terrain_look_text(self.tile(x, y));
             if self.tile(x, y) != TILE_ROOM {
                 text.push(' ');
@@ -3763,6 +3785,17 @@ impl DungeonState {
                 text.push_str(&self.items_look_text(x, y));
                 return text;
             }
+            if let Some(site) = self.plot_site_at(x, y) {
+                let mut text = alloc::format!("{}{}", prefix, site.kind.look_text());
+                text.push_str(&self.items_look_text(x, y));
+                return text;
+            }
+        } else if let Some(site) = self.plot_site_at(x, y) {
+            return alloc::format!(
+                "{}{} (remembered, out of sight)",
+                prefix,
+                site.kind.look_text()
+            );
         }
         let mut text = alloc::format!("{}{}", prefix, Self::terrain_look_text(self.tile(x, y)));
         if visible {
@@ -4052,6 +4085,20 @@ impl DungeonState {
         };
         let letter = ch.to_ascii_lowercase();
         match prompt {
+            ItemPrompt::SurveyCairn => {
+                if matches!(letter, b'k' | b'b') {
+                    if self.resolve_survey_cairn(letter) {
+                        self.end_turn();
+                    } else {
+                        self.set_message("There is nothing here to resolve.");
+                    }
+                } else {
+                    self.item_prompt = Some(ItemPrompt::SurveyCairn);
+                    self.replace_message(
+                        "Take the surveyor's kit [k] or copy the bearings [b]? Esc leaves it.",
+                    );
+                }
+            }
             ItemPrompt::Equip => match self.carried_index_for_letter(letter) {
                 Some(index) => {
                     let turns = self
@@ -8583,8 +8630,269 @@ impl DungeonState {
         self.py = py as usize;
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
+        self.place_plot_sites(&rooms);
+        self.apply_completed_chart();
         let depth = self.depth;
         self.record_debug(alloc::format!("Player descended to depth {}.", depth));
+    }
+
+    /// The Last Survey's boon marks only the stairs, not the floor's contents.
+    fn apply_completed_chart(&mut self) {
+        if !self.threads.iter().any(|thread| thread.is_complete()) {
+            return;
+        }
+        if let Some((sx, sy)) = self.stairs_pos() {
+            self.explored[sy * W + sx] = true;
+        }
+    }
+
+    fn place_plot_sites(&mut self, rooms: &[Room]) {
+        self.plot_sites.clear();
+        let due: Vec<plotlines::PlotSiteKind> = self
+            .threads
+            .iter()
+            .filter_map(|thread| thread.site_for_depth(self.depth))
+            .collect();
+        for (slot_index, kind) in due.into_iter().enumerate() {
+            let Some(room_index) = self.pick_plot_room(rooms, slot_index) else {
+                continue;
+            };
+            let room = rooms[room_index];
+            let mut rng = GameRng::new(
+                self.seed
+                    ^ 0x706c_6f74_7369_7465
+                    ^ ((self.depth as u64) << 24)
+                    ^ slot_index as u64,
+            );
+            let mut occupied: Vec<(usize, usize)> = self
+                .items
+                .iter()
+                .map(|item| (item.x, item.y))
+                .chain(self.hidden_items.iter().map(|item| (item.x, item.y)))
+                .chain(self.monsters.iter().map(|monster| (monster.x, monster.y)))
+                .chain(self.chests.iter().map(|chest| (chest.x, chest.y)))
+                .chain(self.plot_sites.iter().map(|site| (site.x, site.y)))
+                .collect();
+            occupied.push((self.px, self.py));
+            if let Some(stairs) = self.stairs_pos() {
+                occupied.push(stairs);
+            }
+            let Some((x, y)) = find_free_floor_spot(&self.tiles, &room, &occupied, &mut rng) else {
+                continue;
+            };
+            self.plot_sites.push(plotlines::PlotSite { x, y, kind });
+
+            if kind == plotlines::PlotSiteKind::BlankSpot {
+                occupied.push((x, y));
+                let (mx, my) = find_free_floor_spot(&self.tiles, &room, &occupied, &mut rng)
+                    .unwrap_or((x, y));
+                let def = plotlines::unmapped_def();
+                let mut monster = Monster::new(def.kind, mx, my, self.depth);
+                monster.hp += def.hp_bonus;
+                monster.max_hp += def.hp_bonus;
+                monster.attack += def.attack_bonus;
+                monster.name_id = def.name_id;
+                self.monsters.push(monster);
+            }
+        }
+    }
+
+    fn pick_plot_room(&self, rooms: &[Room], slot_index: usize) -> Option<usize> {
+        let mut candidates: Vec<usize> = rooms
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, room)| {
+                room.theme == RoomTheme::Ordinary
+                    && room.x2 - room.x1 >= 4
+                    && room.y2 - room.y1 >= 4
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if candidates.is_empty() {
+            // A generated floor can be unusually cramped or fully themed.
+            // Falling back keeps a thread from stalling on a placement rule.
+            candidates = rooms
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter(|(_, room)| room.x2 - room.x1 >= 4 && room.y2 - room.y1 >= 4)
+                .map(|(index, _)| index)
+                .collect();
+        }
+        if candidates.is_empty() {
+            candidates = (1..rooms.len()).collect();
+        }
+        if candidates.is_empty() {
+            candidates = (0..rooms.len()).collect();
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        let mut rng = GameRng::new(
+            self.seed ^ 0x726f_6f6d_7069_636b ^ ((self.depth as u64) << 16) ^ slot_index as u64,
+        );
+        Some(candidates[(rng.next_u32() as usize) % candidates.len()])
+    }
+
+    fn plot_site_at(&self, x: usize, y: usize) -> Option<plotlines::PlotSite> {
+        self.plot_sites
+            .iter()
+            .copied()
+            .find(|site| site.x == x && site.y == y)
+    }
+
+    fn interactive_plot_site_at(&self, x: usize, y: usize) -> bool {
+        self.plot_site_at(x, y)
+            .map(|site| site.kind.is_interactive())
+            .unwrap_or(false)
+    }
+
+    fn trigger_plot_site(&mut self) {
+        let Some(site) = self.plot_site_at(self.px, self.py) else {
+            return;
+        };
+        match site.kind {
+            plotlines::PlotSiteKind::SurveyCamp => {
+                let Some(thread) = self.threads.iter_mut().find(|thread| {
+                    thread.id == plotlines::LAST_SURVEY_ID
+                        && thread.stage == 0
+                        && thread.start_depth as u32 == self.depth
+                }) else {
+                    return;
+                };
+                thread.stage = plotlines::STAGE_CHART_TAKEN;
+                self.plot_sites.retain(|s| s.kind != plotlines::PlotSiteKind::SurveyCamp);
+                self.set_message(
+                    "A surveyor's camp, abandoned in a hurry. You take the unfinished chart.",
+                );
+                self.set_message(
+                    "One landmark is missing from it: the cairn that should come next.",
+                );
+                self.record_debug(alloc::string::String::from(
+                    "Player discovered the thread The Last Survey.",
+                ));
+            }
+            plotlines::PlotSiteKind::SurveyCairn => {
+                let ready = self.threads.iter().any(|thread| {
+                    thread.id == plotlines::LAST_SURVEY_ID
+                        && thread.stage == plotlines::STAGE_CHART_TAKEN
+                        && thread.cairn_depth as u32 == self.depth
+                });
+                if !ready {
+                    return;
+                }
+                self.item_prompt = Some(ItemPrompt::SurveyCairn);
+                self.replace_message(
+                    "Take the surveyor's kit [k] or copy the bearings [b]? Esc leaves it.",
+                );
+            }
+            plotlines::PlotSiteKind::BlankSpot => {}
+        }
+    }
+
+    /// Resolve the cairn's choice. The site is only removed once a choice is
+    /// actually taken, so cancelling the prompt lets the player come back.
+    fn resolve_survey_cairn(&mut self, letter: u8) -> bool {
+        if self.plot_site_at(self.px, self.py).map(|site| site.kind)
+            != Some(plotlines::PlotSiteKind::SurveyCairn)
+        {
+            return false;
+        }
+        let Some(slot) = self.threads.iter().position(|thread| {
+            thread.id == plotlines::LAST_SURVEY_ID
+                && thread.stage == plotlines::STAGE_CHART_TAKEN
+                && thread.cairn_depth as u32 == self.depth
+        }) else {
+            return false;
+        };
+        let branch = match letter {
+            b'k' => plotlines::BRANCH_KIT,
+            b'b' => plotlines::BRANCH_BEARINGS,
+            _ => return false,
+        };
+        if branch == plotlines::BRANCH_KIT {
+            let delivered = if let Some(stack) = self
+                .potion_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == ItemKind::Potion && stack.myth_id == 0)
+            {
+                stack.count = stack.count.saturating_add(1);
+                true
+            } else if self.carried_len() < MAX_CARRY {
+                match self.allocate_letter() {
+                    Some(letter) => {
+                        self.potion_stacks.push(PotionStack {
+                            kind: ItemKind::Potion,
+                            count: 1,
+                            letter,
+                            myth_id: 0,
+                        });
+                        true
+                    }
+                    None => false,
+                }
+            } else {
+                false
+            };
+            if delivered {
+                self.set_message("You take a healing potion from the surveyor's kit.");
+            } else {
+                self.items.push(Item {
+                    x: self.px,
+                    y: self.py,
+                    kind: ItemKind::Potion,
+                    amount: 0,
+                    bonus: 0,
+                    unique: 0,
+                    myth_id: 0,
+                    blessing: None,
+                    bonus_known: false,
+                });
+                self.set_message(
+                    "The kit holds a healing potion, but your pack is full. You leave it at your feet.",
+                );
+            }
+        } else {
+            if let Some((sx, sy)) = self.stairs_pos() {
+                self.explored[sy * W + sx] = true;
+            }
+            self.set_message("You copy the bearings. The stairs on this floor appear on your map.");
+        }
+        self.threads[slot].stage = plotlines::STAGE_CAIRN_RESOLVED;
+        self.threads[slot].branch = branch;
+        self.plot_sites.retain(|site| site.kind != plotlines::PlotSiteKind::SurveyCairn);
+        self.record_debug(alloc::format!(
+            "Player chose {} at the survey cairn.",
+            if branch == plotlines::BRANCH_KIT { "the kit" } else { "the bearings" }
+        ));
+        true
+    }
+
+    fn complete_plot_opponent_if_needed(&mut self, monster_name: &str) {
+        let Some(def) = plotlines::opponent_by_name(monster_name) else {
+            return;
+        };
+        if def.name_id != plotlines::UNMAPPED_NAME_ID {
+            return;
+        }
+        let Some(thread) = self.threads.iter_mut().find(|thread| {
+            thread.id == plotlines::LAST_SURVEY_ID
+                && thread.stage == plotlines::STAGE_CAIRN_RESOLVED
+        }) else {
+            return;
+        };
+        thread.stage = plotlines::STAGE_COMPLETE;
+        self.plot_sites.retain(|site| site.kind != plotlines::PlotSiteKind::BlankSpot);
+        self.set_message(
+            "The Unmapped unravels. The blank spaces on the chart fill themselves in.",
+        );
+        self.set_message(
+            "Thread complete: The Last Survey. New floors will show their stairs.",
+        );
+        self.record_debug(alloc::string::String::from(
+            "Player completed the thread The Last Survey.",
+        ));
     }
 
     fn tile(&self, x: usize, y: usize) -> u8 {
@@ -9322,6 +9630,9 @@ impl DungeonState {
                         item.kind.color()
                     };
                     self.draw_tile(ctx, item.glyph(), color);
+                } else if let Some(site) = self.plot_site_at(x, y) {
+                    let color = if visible { 93 } else { 90 };
+                    self.draw_tile(ctx, site.kind.glyph(), color);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -9407,6 +9718,22 @@ impl DungeonState {
             ] {
                 line(ctx, row, 97, text);
                 row += 1;
+            }
+            row += 1;
+            line(ctx, row, 96, "THREADS");
+            row += 1;
+            let mut any_lead = false;
+            for thread in &self.threads {
+                if let Some((title, lead)) = thread.lead_text() {
+                    line(ctx, row, 93, title);
+                    row += 1;
+                    line(ctx, row, 97, lead);
+                    row += 1;
+                    any_lead = true;
+                }
+            }
+            if !any_lead {
+                line(ctx, row, 90, "None discovered yet.");
             }
             return;
         }
@@ -9572,6 +9899,7 @@ impl DungeonState {
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
                         ItemPrompt::Monster => "Which monster? [a-r] < >",
+                        ItemPrompt::SurveyCairn => "Survey cairn: [k]it or [b]earings?",
                     },
                 );
                 row += 1;
@@ -9704,6 +10032,19 @@ impl DungeonState {
             compact_count(self.wisdom.max(0) as u64),
             compact_count(self.charisma.max(0) as u64)
         );
+        let mut any_thread = false;
+        for thread in &self.threads {
+            if let Some((title, lead)) = thread.lead_text() {
+                if !any_thread {
+                    ctx.print(" Threads:\n");
+                    any_thread = true;
+                }
+                crate::cprint!(ctx.console_mut(), "  {} - {}\n", title, lead);
+            }
+        }
+        if any_thread {
+            ctx.put_char(b'\n');
+        }
         ctx.print(" Press SPACE to leave the game.\n");
     }
 
@@ -11176,6 +11517,7 @@ impl DungeonState {
             self.px = nx;
             self.py = ny;
             let _ = self.auto_pickup_at_player();
+            self.trigger_plot_site();
             self.end_turn();
         }
     }
@@ -11195,6 +11537,7 @@ impl DungeonState {
             let ny = self.py as i32 + dy;
             if !self.is_walkable(nx, ny)
                 || self.find_monster_at(nx as usize, ny as usize).is_some()
+                || self.interactive_plot_site_at(nx as usize, ny as usize)
             {
                 break;
             }
@@ -11938,6 +12281,7 @@ impl DungeonState {
                     label
                 ));
             }
+            self.complete_plot_opponent_if_needed(monster_name);
     }
 
     fn monster_turn(&mut self, index: usize) {
@@ -13518,6 +13862,33 @@ impl Room {
 /// in a thousand is rejected, so this bound is never reached in practice.
 const MAX_LEVEL_ATTEMPTS: u64 = 32;
 
+/// The run seed is advanced before every descent, so the seed that generates
+/// floor `depth` depends on all preceding floors.
+fn level_seed_at_depth(mut seed: u64, depth: u32) -> u64 {
+    for next_depth in 2..=depth {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(next_depth as u64);
+    }
+    seed
+}
+
+fn level_kind_at_depth(seed: u64, depth: u32) -> LevelKind {
+    level_kind_for(level_seed_at_depth(seed, depth), depth)
+}
+
+fn level_kind_for(seed: u64, depth: u32) -> LevelKind {
+    let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
+    let special_roll = rng.next_u32() % 100;
+    if depth >= 2 && depth <= 8 && special_roll < 18 {
+        LevelKind::GoblinCamp
+    } else if depth >= 3 && depth <= 7 && special_roll < 30 {
+        LevelKind::SpiderHollow
+    } else {
+        LevelKind::Normal
+    }
+}
+
 /// Generate a level whose stairs can be reached from the first room. Layouts
 /// that fail the check are replaced by another one derived from the same seed,
 /// so the result is still fully determined by `seed` and `depth`.
@@ -13572,14 +13943,8 @@ fn generate_level_layout(
 ) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind, Vec<bool>) {
     let mut tiles = vec![TILE_ROCK; W * H];
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
-    let special_roll = rng.next_u32() % 100;
-    let level_kind = if depth >= 2 && depth <= 8 && special_roll < 18 {
-        LevelKind::GoblinCamp
-    } else if depth >= 3 && depth <= 7 && special_roll < 30 {
-        LevelKind::SpiderHollow
-    } else {
-        LevelKind::Normal
-    };
+    let _ = rng.next_u32();
+    let level_kind = level_kind_for(seed, depth);
     let rooms = match level_kind {
         LevelKind::Normal => generate_nethackish_rooms(&mut tiles, depth, &mut rng),
         LevelKind::GoblinCamp => generate_goblin_camp(&mut tiles, &mut rng),
@@ -23817,6 +24182,230 @@ mod tests {
         assert!(lines.iter().any(|line| line.text.contains("Fire which direction")));
         tick_keys(&mut prompt_state, b"l");
         assert!(!prompt_state.fire_mode);
+    }
+
+    fn isolated_plot_state(seed: u64) -> DungeonState {
+        let mut state = DungeonState::new_with_seed(seed);
+        state.select_class(CharacterClass::Warrior);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.explored = vec![false; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.hidden_items.clear();
+        state.chests.clear();
+        state.plot_sites.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.px = 5;
+        state.py = 5;
+        state.threads = vec![plotlines::ThreadSlot {
+            id: plotlines::LAST_SURVEY_ID,
+            stage: 0,
+            branch: 0,
+            start_depth: 1,
+            cairn_depth: 4,
+            final_depth: 6,
+        }];
+        state
+    }
+
+    fn last_message<'a>(state: &'a DungeonState) -> &'a str {
+        core::str::from_utf8(state.messages.last().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn last_survey_camp_and_cairn_choices_advance_the_thread() {
+        let mut camp = isolated_plot_state(1);
+        camp.plot_sites.push(plotlines::PlotSite {
+            x: 6,
+            y: 5,
+            kind: plotlines::PlotSiteKind::SurveyCamp,
+        });
+        camp.player_move(1, 0);
+        assert_eq!(camp.threads[0].stage, plotlines::STAGE_CHART_TAKEN);
+        assert!(camp.plot_sites.is_empty());
+        assert!(camp.messages.iter().any(|message| {
+            core::str::from_utf8(message)
+                .unwrap()
+                .contains("unfinished chart")
+        }));
+
+        let mut kit = isolated_plot_state(2);
+        kit.depth = 4;
+        kit.threads[0].stage = plotlines::STAGE_CHART_TAKEN;
+        kit.plot_sites.push(plotlines::PlotSite {
+            x: 6,
+            y: 5,
+            kind: plotlines::PlotSiteKind::SurveyCairn,
+        });
+        kit.player_move(1, 0);
+        assert!(matches!(kit.item_prompt, Some(ItemPrompt::SurveyCairn)));
+        assert_eq!(kit.threads[0].stage, plotlines::STAGE_CHART_TAKEN);
+        assert!(kit.plot_sites.len() == 1);
+        kit.handle_item_prompt(GameKey::Char(b'k'));
+        assert_eq!(kit.threads[0].stage, plotlines::STAGE_CAIRN_RESOLVED);
+        assert_eq!(kit.threads[0].branch, plotlines::BRANCH_KIT);
+        assert!(kit.potion_stacks.iter().any(|stack| stack.kind == ItemKind::Potion));
+        assert!(kit.plot_sites.is_empty());
+        assert!(last_message(&kit).contains("healing potion"));
+
+        let mut bearings = isolated_plot_state(3);
+        bearings.depth = 4;
+        bearings.threads[0].stage = plotlines::STAGE_CHART_TAKEN;
+        bearings.tiles[10 * W + 10] = TILE_STAIRS;
+        bearings.plot_sites.push(plotlines::PlotSite {
+            x: 6,
+            y: 5,
+            kind: plotlines::PlotSiteKind::SurveyCairn,
+        });
+        bearings.player_move(1, 0);
+        bearings.handle_item_prompt(GameKey::Char(b'b'));
+        assert_eq!(bearings.threads[0].stage, plotlines::STAGE_CAIRN_RESOLVED);
+        assert_eq!(bearings.threads[0].branch, plotlines::BRANCH_BEARINGS);
+        assert!(bearings.explored[10 * W + 10]);
+        assert!(!bearings.explored[0]);
+        assert!(last_message(&bearings).contains("stairs on this floor"));
+    }
+
+    #[test]
+    fn last_survey_cancelling_the_cairn_prompt_leaves_the_choice_available() {
+        let mut state = isolated_plot_state(4);
+        state.depth = 4;
+        state.threads[0].stage = plotlines::STAGE_CHART_TAKEN;
+        state.plot_sites.push(plotlines::PlotSite {
+            x: 6,
+            y: 5,
+            kind: plotlines::PlotSiteKind::SurveyCairn,
+        });
+        state.player_move(1, 0);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::SurveyCairn)));
+        state.item_prompt = None;
+        assert_eq!(state.threads[0].stage, plotlines::STAGE_CHART_TAKEN);
+        assert_eq!(state.plot_sites.len(), 1);
+        state.item_prompt = Some(ItemPrompt::SurveyCairn);
+        state.handle_item_prompt(GameKey::Char(b'k'));
+        assert_eq!(state.threads[0].stage, plotlines::STAGE_CAIRN_RESOLVED);
+    }
+
+    #[test]
+    fn last_survey_opponent_completion_unlocks_the_chart_boon() {
+        let mut state = isolated_plot_state(5);
+        state.depth = 6;
+        state.threads[0].stage = plotlines::STAGE_CAIRN_RESOLVED;
+        state.threads[0].branch = plotlines::BRANCH_BEARINGS;
+        state.plot_sites.push(plotlines::PlotSite {
+            x: 10,
+            y: 10,
+            kind: plotlines::PlotSiteKind::BlankSpot,
+        });
+        state.handle_monster_death(10, 10, MonsterKind::Rakshasa, "The Unmapped");
+        assert_eq!(state.threads[0].stage, plotlines::STAGE_COMPLETE);
+        assert!(state.plot_sites.is_empty());
+        assert!(state.messages.iter().any(|message| {
+            core::str::from_utf8(message)
+                .unwrap()
+                .starts_with("Thread complete: The Last Survey")
+        }));
+
+        // A normal kill does not touch the thread.
+        let mut ordinary = isolated_plot_state(6);
+        ordinary.threads[0].stage = plotlines::STAGE_CAIRN_RESOLVED;
+        ordinary.threads[0].branch = plotlines::BRANCH_KIT;
+        ordinary.handle_monster_death(5, 5, MonsterKind::Goblin, "goblin");
+        assert_eq!(ordinary.threads[0].stage, plotlines::STAGE_CAIRN_RESOLVED);
+
+        // The real melee path passes the monster's proper name through to
+        // death handling, which must complete the thread too.
+        let mut melee = isolated_plot_state(7);
+        melee.threads[0].stage = plotlines::STAGE_CAIRN_RESOLVED;
+        melee.threads[0].branch = plotlines::BRANCH_KIT;
+        melee.plot_sites.push(plotlines::PlotSite {
+            x: 6,
+            y: 5,
+            kind: plotlines::PlotSiteKind::BlankSpot,
+        });
+        let def = plotlines::unmapped_def();
+        let mut opponent = Monster::new(def.kind, 6, 5, 6);
+        opponent.hp = 1;
+        opponent.max_hp = 1;
+        opponent.name_id = def.name_id;
+        melee.monsters.push(opponent);
+        melee.rng = rng_with_first_d20(20);
+        melee.attack_monster(0);
+        assert_eq!(melee.threads[0].stage, plotlines::STAGE_COMPLETE);
+        assert!(melee.plot_sites.is_empty());
+
+        state.depth = 7;
+        state.descend();
+        let (sx, sy) = state.stairs_pos().expect("new level has stairs");
+        assert!(state.explored[sy * W + sx]);
+    }
+
+    #[test]
+    fn last_survey_sites_appear_on_the_scheduled_generated_floors() {
+        for seed in [11u64, 202, 9001] {
+            let mut state = DungeonState::new_with_seed(seed);
+            let thread = state.threads[0];
+            assert!(thread.is_valid());
+            for depth in 1..=thread.final_depth as u32 {
+                assert_eq!(state.depth, depth);
+                if depth == thread.start_depth as u32 {
+                    let site = *state
+                        .plot_sites
+                        .iter()
+                        .find(|site| site.kind == plotlines::PlotSiteKind::SurveyCamp)
+                        .expect("camp should be placed by its scheduled floor");
+                    state.px = site.x;
+                    state.py = site.y;
+                    state.trigger_plot_site();
+                    assert_eq!(state.threads[0].stage, plotlines::STAGE_CHART_TAKEN);
+                }
+                if depth == thread.cairn_depth as u32 {
+                    let site = *state
+                        .plot_sites
+                        .iter()
+                        .find(|site| site.kind == plotlines::PlotSiteKind::SurveyCairn)
+                        .expect("cairn should be placed by its scheduled floor");
+                    state.px = site.x;
+                    state.py = site.y;
+                    state.trigger_plot_site();
+                    assert!(state.resolve_survey_cairn(b'b'));
+                    state.item_prompt = None;
+                }
+                if depth == thread.final_depth as u32 {
+                    assert!(state
+                        .plot_sites
+                        .iter()
+                        .any(|site| site.kind == plotlines::PlotSiteKind::BlankSpot));
+                    assert!(state
+                        .monsters
+                        .iter()
+                        .any(|monster| monster.is_alive() && monster.name() == "The Unmapped"));
+                } else {
+                    state.descend();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn last_survey_schedules_only_normal_run_floors() {
+        for seed in 0..200u64 {
+            let threads = plotlines::initial_threads(seed, |depth| {
+                level_kind_at_depth(seed, depth) == LevelKind::Normal
+            });
+            let thread = threads[0];
+            for depth in [thread.start_depth, thread.cairn_depth, thread.final_depth] {
+                assert_eq!(
+                    level_kind_at_depth(seed, depth as u32),
+                    LevelKind::Normal,
+                    "seed {seed} depth {depth}"
+                );
+            }
+        }
     }
 
 }

@@ -34,8 +34,8 @@ the device tree and isolates board-specific addresses behind drivers.
   potions, level-scaled randomized gear (specific materials and types),
   jewelry and magic items, loot for head/ear/ring/hand/armor/glove/trouser/
   boot slots, turn-based equipment swapping, goblin drops, stronger
-  monsters and new monster types at depth, stairs, options, and a versioned
-  checksummed save codec.
+  monsters and new monster types at depth, optional multi-floor threads,
+  stairs, options, and a versioned checksummed save codec.
 - **Storage:** a VirtIO block driver with two alternating raw save slots,
   sequence numbers, and checksums. No filesystem is required.
 - **Tests:** host unit tests for game rules and save encoding, plus a headless
@@ -638,6 +638,31 @@ Some levels are also themed for a specific monster type:
   spiders and scattered prey remains.
 
 Themed rooms and levels are generated deterministically from the level seed.
+
+## Threads
+
+Threads are optional stories that run downward across several floors. A run
+currently includes **The Last Survey**, scheduled on normal dungeon floors
+(never on a goblin-camp or spider-hollow level). Missing a site simply ends
+that thread; nothing about the stairs or the rest of the run depends on it.
+Discovered threads appear under `?` Help and in the end-of-run summary.
+
+- **The Last Survey: the survey camp** — an amber `^` marks a cold camp on a
+  floor at depth 1–3. Step onto it to take the unfinished chart and start the
+  thread.
+- **The Last Survey: the missing cairn** — an amber `&` marks a survey cairn
+  on a later floor. Step onto it and choose `k` to take the surveyor's kit (a
+  healing potion), or `b` to copy the bearings (marks this floor's stairs on
+  the automap immediately). Esc cancels the prompt and leaves the cairn in
+  place. Whichever you choose, the next site is the blank spot.
+- **The Last Survey: the blank spot** — an amber `?` marks a floor further
+  down. **The Unmapped**, a named rakshasa, guards it. Defeat it to complete
+  the thread.
+- **Boon: The Completed Chart** — after completion, the stairs on every newly
+  entered floor start marked on the automap. Room contents are not revealed.
+
+Thread progress, the cairn choice, and any active site on the current floor
+are stored in the save. The save format version is 36.
 
 ## Monsters
 
