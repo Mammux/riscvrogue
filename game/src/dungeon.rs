@@ -78,14 +78,8 @@ pub(crate) enum ItemPrompt {
     ReadScroll,
     IdentifyTarget,
     CastSpell,
-    MagicMissileTarget,
-    SmiteTarget,
-    PathDirectionTarget,
-    FireboltTarget,
-    SleepTarget,
-    BlinkTarget,
-    DrainLifeTarget,
-    SacredFlameTarget,
+    /// Choosing a direction for the spell with this key.
+    SpellTarget(u8),
     Eat,
     Examine,
     Pickup,
@@ -166,7 +160,6 @@ pub struct DungeonState {
     pub(crate) look_cursor: Option<(usize, usize)>,
     pub(crate) fire_mode: bool,
     pub(crate) autorunning: bool,
-    pub(crate) pending_path_spell: u8,
 }
 
 impl DungeonState {
@@ -274,7 +267,6 @@ impl DungeonState {
             look_cursor: None,
             fire_mode: false,
             autorunning: false,
-            pending_path_spell: 0,
         }
     }
 
@@ -454,361 +446,16 @@ impl DungeonState {
                 }
             }
             ItemPrompt::CastSpell => {
-                let Some(required_level) = self.required_spell_level(letter) else {
-                    self.set_message("You do not know that spell.");
-                    return;
-                };
-                if self.level < required_level {
-                    let spell = self.spell_name_for_key(letter);
-                    self.set_message(&alloc::format!(
-                        "You have not learned {} yet (level {}).",
-                        spell, required_level
-                    ));
-                    return;
-                }
-                let cost = self.spell_cost(letter).unwrap_or(0);
-                if self.mana < cost {
-                    self.set_message("Not enough mana.");
-                    return;
-                }
-                if self.path_spell_uses_cooldown(letter) && self.path_cooldown > 0 {
-                    self.set_message(&alloc::format!(
-                        "That ability is not ready yet ({} turns).",
-                        self.path_cooldown
-                    ));
-                    return;
-                }
-                match (self.class, letter) {
-                    (CharacterClass::Wizard, b'm') => {
-                        self.item_prompt = Some(ItemPrompt::MagicMissileTarget);
-                        self.replace_message("Magic Missile at which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Wizard, b'i') => {
-                        let _ = self.cast_identify_spell();
-                    }
-                    (CharacterClass::Wizard, b'f') => {
-                        self.item_prompt = Some(ItemPrompt::FireboltTarget);
-                        self.replace_message("Firebolt at which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Wizard, b's') => {
-                        if self.cast_shield_spell() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Wizard, b'z') => {
-                        self.item_prompt = Some(ItemPrompt::SleepTarget);
-                        self.replace_message("Sleep at which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Wizard, b'b') => {
-                        self.item_prompt = Some(ItemPrompt::BlinkTarget);
-                        self.replace_message("Blink in which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Wizard, b'd') => {
-                        self.item_prompt = Some(ItemPrompt::DrainLifeTarget);
-                        self.replace_message("Drain Life at which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Paladin | CharacterClass::Cleric, b'h') => {
-                        if self.cast_heal_spell() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Cleric, b'd') => {
-                        if self.cast_cure_disease_spell() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Cleric, b'p') => {
-                        if self.cast_cure_poison_spell() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Cleric, b'f') => {
-                        self.item_prompt = Some(ItemPrompt::SacredFlameTarget);
-                        self.replace_message("Sacred Flame at which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Cleric, b'l') => {
-                        if self.cast_light_spell() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Cleric | CharacterClass::Paladin, b's') => {
-                        self.item_prompt = Some(ItemPrompt::SmiteTarget);
-                        self.replace_message("Smite which direction? [move key, Esc cancels]");
-                    }
-                    (CharacterClass::Cleric, b't') => {
-                        if self.cast_turn_undead() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Cleric | CharacterClass::Paladin, b'b') => {
-                        if self.cast_bless_spell() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Paladin, b'w') => {
-                        if self.cast_divine_ward() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Bard, b'd')
-                    | (CharacterClass::Druid, b'f' | b'e' | b's')
-                    | (CharacterClass::Wizard, b'x' | b'o')
-                    | (CharacterClass::Paladin, b'j') => {
-                        self.pending_path_spell = letter;
-                        self.item_prompt = Some(ItemPrompt::PathDirectionTarget);
-                        let name = self.spell_name_for_key(letter);
-                        self.replace_message(&alloc::format!(
-                            "{} in which direction? [move key, Esc cancels]",
-                            name
-                        ));
-                    }
-                    (CharacterClass::Cleric, b'g') => {
-                        if self.cast_celestial_shield() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Cleric, b'w') => {
-                        if self.cast_divine_word() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Druid, b'g') => {
-                        if self.cast_regrowth() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Bard, b't') => {
-                        if self.cast_heroic_ballad() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Bard, b'o') => {
-                        if self.cast_cacophony() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Paladin, b'r') => {
-                        if self.cast_divine_retribution() {
-                            self.end_turn();
-                        }
-                    }
-                    (CharacterClass::Bard, b'i') => {
-                        let _ = self.cast_identify_spell();
-                    }
-                    (CharacterClass::Bard, b'v') => {
-                        if self.cast_inspire() {
-                            self.end_turn();
-                        }
-                    }
-                    _ => match (self.class_path, letter) {
-                        (Some(ClassPath::Berserker), b'r') => {
-                            if self.cast_rage() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Bulwark), b'b')
-                        | (Some(ClassPath::Assassin), b's' | b'v')
-                        | (Some(ClassPath::Arcanist), b'q' | b'l')
-                        | (Some(ClassPath::Necromancer), b'c')
-                        | (Some(ClassPath::Exorcist), b'q' | b'x')
-                        | (Some(ClassPath::Hunter), b'm' | b's')
-                        | (Some(ClassPath::Minstrel), b'y')
-                        | (Some(ClassPath::Swordsinger), b'f' | b's')
-                        | (Some(ClassPath::Shapeshifter), b'r')
-                        | (Some(ClassPath::GroveWarden), b'q') => {
-                            self.pending_path_spell = letter;
-                            self.item_prompt = Some(ItemPrompt::PathDirectionTarget);
-                            let name = self.spell_name_for_key(letter);
-                            self.replace_message(&alloc::format!(
-                                "{} in which direction? [move key, Esc cancels]",
-                                name
-                            ));
-                        }
-                        (Some(ClassPath::Bulwark), b'v') => {
-                            if self.cast_bulwark_stance() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Shadowdancer), b'x') => {
-                            if self.cast_smoke_bomb() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Shadowdancer), b'm') => {
-                            if self.cast_mirror_image() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Crusader), b'e') => {
-                            if self.cast_consecrate() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Warden), b'a') => {
-                            if self.cast_warden_aegis() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Warden), b'e') => {
-                            if self.cast_warden_sanctuary() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Arcanist), b'g') => {
-                            if self.cast_greater_shield() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Arcanist), b'h') => {
-                            if self.cast_haste() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Necromancer), b'a') => {
-                            if self.cast_bone_armor() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Necromancer), b'r') => {
-                            if self.cast_animate_dead() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Bishop), b'm') => {
-                            if self.cast_mass_heal() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Bishop), b'y') => {
-                            if self.cast_bishop_sanctuary() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Beastmaster), b'c') => {
-                            if self.cast_call_companion() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Beastmaster), b'h') => {
-                            if self.cast_mend_beast() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Minstrel), b'h') => {
-                            if self.cast_soothing_song() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::Shapeshifter), b'w') => {
-                            if self.cast_wild_shape() {
-                                self.end_turn();
-                            }
-                        }
-                        (Some(ClassPath::GroveWarden), b'b') => {
-                            if self.cast_barkskin() {
-                                self.end_turn();
-                            }
-                        }
-                        _ => self.set_message("You do not know that spell."),
-                    },
-                }
-            }
-            ItemPrompt::PathDirectionTarget => {
-                let spell_letter = self.pending_path_spell;
-                self.pending_path_spell = 0;
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                let used = match (self.class, self.class_path, spell_letter) {
-                    (CharacterClass::Bard, _, b'd') => self.cast_dissonant_whisper(dx, dy),
-                    (CharacterClass::Druid, _, b'f') => self.cast_thorn_bolt(dx, dy),
-                    (CharacterClass::Druid, _, b'e') => self.cast_entangle(dx, dy),
-                    (CharacterClass::Druid, _, b's') => self.cast_sunbeam(dx, dy),
-                    (CharacterClass::Wizard, _, b'x') => self.cast_disintegrate(dx, dy),
-                    (CharacterClass::Wizard, _, b'o') => self.cast_meteor_swarm(dx, dy),
-                    (CharacterClass::Paladin, _, b'j') => self.cast_hammer_of_justice(dx, dy),
-                    (_, Some(ClassPath::Bulwark), b'b') => self.cast_shield_bash(dx, dy),
-                    (_, Some(ClassPath::Assassin), b's') => self.cast_shadow_strike(dx, dy),
-                    (_, Some(ClassPath::Assassin), b'v') => self.cast_venom_cloud(dx, dy),
-                    (_, Some(ClassPath::Arcanist), b'q') => self.cast_fireball(dx, dy),
-                    (_, Some(ClassPath::Arcanist), b'l') => self.cast_chain_lightning(dx, dy),
-                    (_, Some(ClassPath::Necromancer), b'c') => self.cast_curse(dx, dy),
-                    (_, Some(ClassPath::Exorcist), b'q') => self.cast_holy_fire(dx, dy),
-                    (_, Some(ClassPath::Exorcist), b'x') => self.cast_banish(dx, dy),
-                    (_, Some(ClassPath::Hunter), b'm') => self.cast_hunters_mark(dx, dy),
-                    (_, Some(ClassPath::Hunter), b's') => self.cast_aimed_shot(dx, dy),
-                    (_, Some(ClassPath::Minstrel), b'y') => self.cast_lullaby(dx, dy),
-                    (_, Some(ClassPath::Swordsinger), b'f') => self.cast_blade_flourish(dx, dy),
-                    (_, Some(ClassPath::Swordsinger), b's') => self.cast_sonic_slash(dx, dy),
-                    (_, Some(ClassPath::Shapeshifter), b'r') => self.cast_rend(dx, dy),
-                    (_, Some(ClassPath::GroveWarden), b'q') => self.cast_call_lightning(dx, dy),
-                    _ => false,
-                };
-                if used {
+                if self.choose_spell(letter) {
                     self.end_turn();
                 }
             }
-            ItemPrompt::MagicMissileTarget => {
+            ItemPrompt::SpellTarget(spell) => {
                 let Some((dx, dy)) = Self::command_direction(letter) else {
                     self.replace_message("Cancelled.");
                     return;
                 };
-                if self.cast_magic_missile(dx, dy) {
-                    self.end_turn();
-                }
-            }
-            ItemPrompt::SmiteTarget => {
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                if self.cast_smite(dx, dy) {
-                    self.end_turn();
-                }
-            }
-            ItemPrompt::FireboltTarget => {
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                if self.cast_firebolt(dx, dy) {
-                    self.end_turn();
-                }
-            }
-            ItemPrompt::SleepTarget => {
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                if self.cast_sleep(dx, dy) {
-                    self.end_turn();
-                }
-            }
-            ItemPrompt::BlinkTarget => {
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                if self.cast_blink(dx, dy) {
-                    self.end_turn();
-                }
-            }
-            ItemPrompt::DrainLifeTarget => {
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                if self.cast_drain_life(dx, dy) {
-                    self.end_turn();
-                }
-            }
-            ItemPrompt::SacredFlameTarget => {
-                let Some((dx, dy)) = Self::command_direction(letter) else {
-                    self.replace_message("Cancelled.");
-                    return;
-                };
-                if self.cast_sacred_flame(dx, dy) {
+                if self.cast(spell, dx, dy) {
                     self.end_turn();
                 }
             }
@@ -1779,7 +1426,6 @@ impl GameState for DungeonState {
                 self.options.help_open = false;
                 self.options.debug_open = false;
                 self.item_prompt = None;
-                self.pending_path_spell = 0;
                 self.pickup_list = false;
                 self.monster_list = false;
                 self.pickup_edit = None;
@@ -1931,15 +1577,7 @@ impl GameState for DungeonState {
                         self.replace_message("Read which scroll? [a-z]");
                     }
                     GameKey::Char(b'c') => {
-                        if matches!(
-                            self.class,
-                            CharacterClass::Wizard
-                                | CharacterClass::Paladin
-                                | CharacterClass::Cleric
-                                | CharacterClass::Bard
-                                | CharacterClass::Druid
-                        ) || self.class_path.is_some()
-                        {
+                        if self.has_spells() {
                             self.item_prompt = Some(ItemPrompt::CastSpell);
                             let prompt = self.cast_prompt_text();
                             self.replace_message(&prompt);

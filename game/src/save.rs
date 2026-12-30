@@ -622,7 +622,6 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         look_cursor: None,
         fire_mode: false,
         autorunning: false,
-        pending_path_spell: 0,
     })
 }
 

@@ -112,9 +112,9 @@ fn arrows_and_magic_missile_pass_allies() {
     state.mana = 50;
     push_test_monster(&mut state, 8, 15, MonsterKind::Wolf, 1);
     state.monsters[0].friendly = true;
-    assert!(!state.cast_magic_missile(1, 0));
+    assert!(!state.cast(b'm', 1, 0));
     push_test_monster(&mut state, 9, 15, MonsterKind::Rat, 1);
-    assert!(state.cast_magic_missile(1, 0));
+    assert!(state.cast(b'm', 1, 0));
     assert!(state.monsters[0].is_alive());
     assert!(!state.monsters[1].is_alive());
 }
@@ -158,6 +158,7 @@ fn autorun_in_a_room_stops_when_a_monster_is_in_view() {
 #[test]
 fn animate_dead_skips_occupied_squares() {
     let mut state = open_room(CharacterClass::Wizard);
+    state.level = 10;
     state.class_path = Some(ClassPath::Necromancer);
     state.mana = 50;
     push_test_monster(&mut state, 7, 15, MonsterKind::Orc, 10);
@@ -165,10 +166,10 @@ fn animate_dead_skips_occupied_squares() {
     state.monsters[0].hp = 0;
     state.monsters[1].hp = 0;
     push_test_monster(&mut state, 7, 15, MonsterKind::Rat, 5);
-    assert!(!state.cast_animate_dead());
+    assert!(!state.cast(b'r', 0, 0));
     assert_eq!(state.mana, 50);
     state.monsters[2].x = 8;
-    assert!(state.cast_animate_dead());
+    assert!(state.cast(b'r', 0, 0));
     assert!(state.monsters[0].is_alive());
 }
 
@@ -1511,7 +1512,7 @@ fn paladin_has_a_small_mana_pool_and_healing_spell() {
     assert!(lines.iter().any(|line| line.text.contains("h Heal")));
     tick_keys(&mut heal_state, b"h");
     assert!(heal_state.item_prompt.is_none());
-    assert_eq!(heal_state.mana, mana_before - HEAL_SPELL_COST);
+    assert_eq!(heal_state.mana, mana_before - 4);
     assert_eq!(heal_state.hit_points, 1 + 8 + wisdom / 2);
     assert_eq!(heal_state.turn, turn_before + 1);
     let msg = core::str::from_utf8(heal_state.messages.last().unwrap()).unwrap();
@@ -1521,7 +1522,7 @@ fn paladin_has_a_small_mana_pool_and_healing_spell() {
     heal_state.hit_points = heal_state.max_hp();
     let mana_before = heal_state.mana;
     let turn_before = heal_state.turn;
-    assert!(!heal_state.cast_heal_spell());
+    assert!(!heal_state.cast(b'h', 0, 0));
     assert_eq!(heal_state.mana, mana_before);
     assert_eq!(heal_state.turn, turn_before);
     let msg = core::str::from_utf8(heal_state.messages.last().unwrap()).unwrap();
@@ -1529,10 +1530,10 @@ fn paladin_has_a_small_mana_pool_and_healing_spell() {
 
     // Low mana refuses the spell.
     heal_state.hit_points = 1;
-    heal_state.mana = HEAL_SPELL_COST - 1;
-    assert!(!heal_state.cast_heal_spell());
+    heal_state.mana = 4 - 1;
+    assert!(!heal_state.cast(b'h', 0, 0));
     assert_eq!(heal_state.hit_points, 1);
-    assert_eq!(heal_state.mana, HEAL_SPELL_COST - 1);
+    assert_eq!(heal_state.mana, 4 - 1);
     let msg = core::str::from_utf8(heal_state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("Not enough mana"), "{msg}");
 
@@ -1668,13 +1669,13 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     let (lines, _) = state.wrapped_message_page();
     assert!(lines.iter().any(|line| line.text.contains("Cast which spell")));
     tick_keys(&mut state, b"m");
-    assert!(matches!(state.item_prompt, Some(ItemPrompt::MagicMissileTarget)));
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::SpellTarget(b'm'))));
     let mana_before = state.mana;
     let hp_before = state.monsters[0].hp;
     let turn_before = state.turn;
     tick_keys(&mut state, b"l");
     assert!(state.item_prompt.is_none());
-    assert_eq!(state.mana, mana_before - MAGIC_MISSILE_COST);
+    assert_eq!(state.mana, mana_before - 3);
     let damage = hp_before - state.monsters[0].hp;
     let int_bonus = state.intelligence.max(0) / 4;
     assert!(
@@ -1701,7 +1702,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     // A wall between wizard and monster blocks the spell.
     state.tiles[10 * W + 12] = TILE_WALL;
     let mana_before = state.mana;
-    assert!(!state.cast_magic_missile(1, 0));
+    assert!(!state.cast(b'm', 1, 0));
     assert_eq!(state.mana, mana_before);
     state.tiles[10 * W + 12] = TILE_ROOM;
 
@@ -1709,7 +1710,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     state.level = 5;
     state.mana = state.max_mana();
     let hp_before = state.monsters[0].hp;
-    assert!(state.cast_magic_missile(1, 0));
+    assert!(state.cast(b'm', 1, 0));
     let damage = hp_before - state.monsters[0].hp;
     let int_bonus = state.intelligence.max(0) / 4;
     assert!(
@@ -1718,11 +1719,11 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     );
 
     // Low mana refuses the spell.
-    state.mana = MAGIC_MISSILE_COST - 1;
+    state.mana = 3 - 1;
     let hp_before = state.monsters[0].hp;
-    assert!(!state.cast_magic_missile(1, 0));
+    assert!(!state.cast(b'm', 1, 0));
     assert_eq!(state.monsters[0].hp, hp_before);
-    assert_eq!(state.mana, MAGIC_MISSILE_COST - 1);
+    assert_eq!(state.mana, 3 - 1);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("Not enough mana"), "{msg}");
 
@@ -1730,7 +1731,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     state.monsters[0].hp = 1;
     state.mana = state.max_mana();
     let xp_before = state.xp;
-    assert!(state.cast_magic_missile(1, 0));
+    assert!(state.cast(b'm', 1, 0));
     assert!(!state.monsters[0].is_alive());
     assert!(state.xp > xp_before);
 
@@ -1753,10 +1754,10 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
         legend_id: 0,
         kind: MonsterKind::Skeleton,
     });
-    assert!(!warrior.cast_magic_missile(1, 0));
+    assert!(!warrior.cast(b'm', 1, 0));
     assert_eq!(warrior.mana, 10);
     let msg = core::str::from_utf8(warrior.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("Only wizards"), "{msg}");
+    assert!(msg.contains("do not know that spell"), "{msg}");
 }
 
 #[test]
@@ -1799,7 +1800,7 @@ fn cleric_has_wisdom_mana_and_heal_cure_spells() {
     let mana_before = heal.mana;
     tick_keys(&mut heal, b"c");
     tick_keys(&mut heal, b"h");
-    assert_eq!(heal.mana, mana_before - HEAL_SPELL_COST);
+    assert_eq!(heal.mana, mana_before - 4);
     assert_eq!(heal.hit_points, 1 + 8 + wisdom / 2);
     let msg = core::str::from_utf8(heal.messages.last().unwrap()).unwrap();
     assert!(msg.contains("healing spell restores"), "{msg}");
@@ -1814,7 +1815,7 @@ fn cleric_has_wisdom_mana_and_heal_cure_spells() {
     tick_keys(&mut cures, b"c");
     tick_keys(&mut cures, b"d");
     assert!(!cures.diseased);
-    assert_eq!(cures.mana, mana_before - CURE_DISEASE_COST);
+    assert_eq!(cures.mana, mana_before - 3);
     assert_eq!(cures.turn, turn_before + 1);
     let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
     assert!(msg.contains("disease is cured"), "{msg}");
@@ -1835,7 +1836,7 @@ fn cleric_has_wisdom_mana_and_heal_cure_spells() {
     tick_keys(&mut cures, b"c");
     tick_keys(&mut cures, b"p");
     assert_eq!(cures.poisoned_turns, 0);
-    assert_eq!(cures.mana, mana_before - CURE_POISON_COST);
+    assert_eq!(cures.mana, mana_before - 3);
     assert_eq!(cures.turn, turn_before + 1);
     let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
     assert!(msg.contains("poison leaves your body"), "{msg}");
@@ -1850,11 +1851,11 @@ fn cleric_has_wisdom_mana_and_heal_cure_spells() {
 
     // Low mana refuses Cure Disease.
     cures.diseased = true;
-    cures.mana = CURE_DISEASE_COST - 1;
+    cures.mana = 3 - 1;
     tick_keys(&mut cures, b"c");
     tick_keys(&mut cures, b"d");
     assert!(cures.diseased);
-    assert_eq!(cures.mana, CURE_DISEASE_COST - 1);
+    assert_eq!(cures.mana, 3 - 1);
     let msg = core::str::from_utf8(cures.messages.last().unwrap()).unwrap();
     assert!(msg.contains("Not enough mana"), "{msg}");
 
@@ -1902,7 +1903,6 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
     };
 
     let mut cleric2 = setup(CharacterClass::Cleric, 2, 295);
-    assert!(!cleric2.has_smite());
     tick_keys(&mut cleric2, b"c");
     let raw = core::str::from_utf8(cleric2.messages.last().unwrap()).unwrap();
     assert!(!raw.contains("Smite"), "{raw}");
@@ -1913,17 +1913,16 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
     assert!(msg.contains("not learned Smite"), "{msg}");
 
     let mut cleric3 = setup(CharacterClass::Cleric, 3, 296);
-    assert!(cleric3.has_smite());
     tick_keys(&mut cleric3, b"c");
     let raw = core::str::from_utf8(cleric3.messages.last().unwrap()).unwrap();
     assert!(raw.contains("Smite"), "{raw}");
     tick_keys(&mut cleric3, b"s");
-    assert!(matches!(cleric3.item_prompt, Some(ItemPrompt::SmiteTarget)));
+    assert!(matches!(cleric3.item_prompt, Some(ItemPrompt::SpellTarget(b's'))));
     let mana_before = cleric3.mana;
     let turn_before = cleric3.turn;
     tick_keys(&mut cleric3, b"l");
     assert_eq!(cleric3.turn, turn_before + 1);
-    assert_eq!(cleric3.mana, mana_before - SMITE_SPELL_COST);
+    assert_eq!(cleric3.mana, mana_before - 5);
     let cleric_damage = 100 - cleric3.monsters[0].hp;
     assert!(
         (5..=15).contains(&cleric_damage),
@@ -1948,7 +1947,7 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
     cleric3.monsters[0].kind = MonsterKind::Skeleton;
     cleric3.monsters[0].hp = 100;
     cleric3.mana = cleric3.max_mana();
-    assert!(cleric3.cast_smite(1, 0));
+    assert!(cleric3.cast(b's', 1, 0));
     let skeleton_damage = 100 - cleric3.monsters[0].hp;
     assert!(
         (10..=30).contains(&skeleton_damage) && skeleton_damage % 2 == 0,
@@ -1958,7 +1957,6 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
     assert!(msg.contains("vulnerable to holy damage"), "{msg}");
 
     let mut paladin4 = setup(CharacterClass::Paladin, 4, 297);
-    assert!(!paladin4.has_smite());
     tick_keys(&mut paladin4, b"c");
     let raw = core::str::from_utf8(paladin4.messages.last().unwrap()).unwrap();
     assert!(!raw.contains("Smite"), "{raw}");
@@ -1967,14 +1965,13 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
     assert!(msg.contains("level 5"), "{msg}");
 
     let mut paladin5 = setup(CharacterClass::Paladin, 5, 298);
-    assert!(paladin5.has_smite());
     tick_keys(&mut paladin5, b"c");
     let raw = core::str::from_utf8(paladin5.messages.last().unwrap()).unwrap();
     assert!(raw.contains("Smite"), "{raw}");
     tick_keys(&mut paladin5, b"s");
     let mana_before = paladin5.mana;
     tick_keys(&mut paladin5, b"l");
-    assert_eq!(paladin5.mana, mana_before - SMITE_SPELL_COST);
+    assert_eq!(paladin5.mana, mana_before - 5);
     let paladin_damage = 100 - paladin5.monsters[0].hp;
     assert!(
         (3..=8).contains(&paladin_damage),
@@ -2021,8 +2018,8 @@ fn wizard_firebolt_respects_fire_immunity_and_targeting() {
     let mut state = spell_combat_state(300, CharacterClass::Wizard, 1);
     push_test_monster(&mut state, 14, 10, MonsterKind::Ogre, 100);
     let mana_before = state.mana;
-    assert!(state.cast_firebolt(1, 0));
-    assert_eq!(state.mana, mana_before - FIREBOLT_COST);
+    assert!(state.cast(b'f', 1, 0));
+    assert_eq!(state.mana, mana_before - 2);
     let damage = 100 - state.monsters[0].hp;
     let int_bonus = state.intelligence.max(0) / 3;
     assert!(
@@ -2035,7 +2032,7 @@ fn wizard_firebolt_respects_fire_immunity_and_targeting() {
 
     let mana_before = state.mana;
     let hp_before = state.monsters[0].hp;
-    assert!(!state.cast_firebolt(-1, 0));
+    assert!(!state.cast(b'f', -1, 0));
     assert_eq!(state.mana, mana_before);
     assert_eq!(state.monsters[0].hp, hp_before);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
@@ -2045,15 +2042,15 @@ fn wizard_firebolt_respects_fire_immunity_and_targeting() {
     state.monsters[0].hp = 100;
     state.mana = state.max_mana();
     let mana_before = state.mana;
-    assert!(state.cast_firebolt(1, 0));
+    assert!(state.cast(b'f', 1, 0));
     assert_eq!(state.monsters[0].hp, 100);
-    assert_eq!(state.mana, mana_before - FIREBOLT_COST);
+    assert_eq!(state.mana, mana_before - 2);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("immune to fire damage"), "{msg}");
 
     state.monsters[0].kind = MonsterKind::FrostTroll;
     state.mana = state.max_mana();
-    assert!(state.cast_firebolt(1, 0));
+    assert!(state.cast(b'f', 1, 0));
     let damage = 100 - state.monsters[0].hp;
     let int_bonus = state.intelligence.max(0) / 3;
     assert!(
@@ -2070,8 +2067,8 @@ fn wizard_shield_sleep_blink_and_drain_life_work() {
     let mut state = spell_combat_state(301, CharacterClass::Wizard, 2);
     let base_ac = state.armor_class();
     let mana_before = state.mana;
-    assert!(state.cast_shield_spell());
-    assert_eq!(state.mana, mana_before - SHIELD_COST);
+    assert!(state.cast(b's', 0, 0));
+    assert_eq!(state.mana, mana_before - 4);
     assert_eq!(state.shield_turns, SHIELD_DURATION);
     assert_eq!(state.armor_class(), base_ac + 4);
     for _ in 0..SHIELD_DURATION {
@@ -2084,8 +2081,8 @@ fn wizard_shield_sleep_blink_and_drain_life_work() {
     let mut sleep = spell_combat_state(302, CharacterClass::Wizard, 3);
     push_test_monster(&mut sleep, 14, 10, MonsterKind::Ogre, 100);
     let mana_before = sleep.mana;
-    assert!(sleep.cast_sleep(1, 0));
-    assert_eq!(sleep.mana, mana_before - SLEEP_COST);
+    assert!(sleep.cast(b'z', 1, 0));
+    assert_eq!(sleep.mana, mana_before - 5);
     assert_eq!(sleep.monsters[0].sleep_turns, 3 + 3 / 2);
     let msg = core::str::from_utf8(sleep.messages.last().unwrap()).unwrap();
     assert!(msg.contains("falls asleep"), "{msg}");
@@ -2097,28 +2094,28 @@ fn wizard_shield_sleep_blink_and_drain_life_work() {
     sleep.monsters[0].x = 14;
     sleep.mana = sleep.max_mana();
     sleep.rng = rng_with_first_d20(20);
-    assert!(sleep.cast_firebolt(1, 0));
+    assert!(sleep.cast(b'f', 1, 0));
     assert_eq!(sleep.monsters[0].sleep_turns, 0, "damage should wake the monster");
 
     // Blink: moves up to 6 spaces, stops before walls/monsters, and
     // fizzles for free when blocked.
     let mut blink = spell_combat_state(303, CharacterClass::Wizard, 4);
     let mana_before = blink.mana;
-    assert!(blink.cast_blink(1, 0));
+    assert!(blink.cast(b'b', 1, 0));
     assert_eq!((blink.px, blink.py), (16, 10));
-    assert_eq!(blink.mana, mana_before - BLINK_COST);
+    assert_eq!(blink.mana, mana_before - 5);
     blink.px = 10;
     blink.py = 10;
     blink.mana = blink.max_mana();
     push_test_monster(&mut blink, 13, 10, MonsterKind::Ogre, 100);
-    assert!(blink.cast_blink(1, 0));
+    assert!(blink.cast(b'b', 1, 0));
     assert_eq!((blink.px, blink.py), (12, 10));
     blink.monsters.clear();
     blink.px = 10;
     blink.py = 10;
     blink.tiles[10 * W + 11] = TILE_WALL;
     let mana_before = blink.mana;
-    assert!(!blink.cast_blink(1, 0));
+    assert!(!blink.cast(b'b', 1, 0));
     assert_eq!((blink.px, blink.py), (10, 10));
     assert_eq!(blink.mana, mana_before);
     let msg = core::str::from_utf8(blink.messages.last().unwrap()).unwrap();
@@ -2130,8 +2127,8 @@ fn wizard_shield_sleep_blink_and_drain_life_work() {
     drain.hit_points = 1;
     let max_hp = drain.max_hp();
     let mana_before = drain.mana;
-    assert!(drain.cast_drain_life(1, 0));
-    assert_eq!(drain.mana, mana_before - DRAIN_LIFE_COST);
+    assert!(drain.cast(b'd', 1, 0));
+    assert_eq!(drain.mana, mana_before - 6);
     let damage = 100 - drain.monsters[0].hp;
     assert!((7..=17).contains(&damage), "level 5 drain life dealt {damage}");
     let expected_heal = (damage / 2).max(1).min(max_hp - 1);
@@ -2144,7 +2141,7 @@ fn wizard_shield_sleep_blink_and_drain_life_work() {
     drain.monsters[0].hp = 100;
     drain.hit_points = 1;
     drain.mana = drain.max_mana();
-    assert!(drain.cast_drain_life(1, 0));
+    assert!(drain.cast(b'd', 1, 0));
     assert_eq!(drain.monsters[0].hp, 100);
     assert_eq!(drain.hit_points, 1);
     let msg = core::str::from_utf8(drain.messages.last().unwrap()).unwrap();
@@ -2153,7 +2150,7 @@ fn wizard_shield_sleep_blink_and_drain_life_work() {
     drain.monsters.clear();
     drain.mana = drain.max_mana();
     let mana_before = drain.mana;
-    assert!(!drain.cast_drain_life(1, 0));
+    assert!(!drain.cast(b'd', 1, 0));
     assert_eq!(drain.mana, mana_before);
     let msg = core::str::from_utf8(drain.messages.last().unwrap()).unwrap();
     assert!(msg.contains("no adjacent enemy"), "{msg}");
@@ -2164,8 +2161,8 @@ fn cleric_sacred_flame_light_and_turn_undead_work() {
     let mut flame = spell_combat_state(305, CharacterClass::Cleric, 1);
     push_test_monster(&mut flame, 14, 10, MonsterKind::Ogre, 100);
     let mana_before = flame.mana;
-    assert!(flame.cast_sacred_flame(1, 0));
-    assert_eq!(flame.mana, mana_before - SACRED_FLAME_COST);
+    assert!(flame.cast(b'f', 1, 0));
+    assert_eq!(flame.mana, mana_before - 3);
     let damage = 100 - flame.monsters[0].hp;
     let wis_bonus = flame.wisdom.max(0) / 2;
     assert!(
@@ -2179,7 +2176,7 @@ fn cleric_sacred_flame_light_and_turn_undead_work() {
     flame.monsters[0].kind = MonsterKind::Skeleton;
     flame.monsters[0].hp = 100;
     flame.mana = flame.max_mana();
-    assert!(flame.cast_sacred_flame(1, 0));
+    assert!(flame.cast(b'f', 1, 0));
     let damage = 100 - flame.monsters[0].hp;
     let wis_bonus = flame.wisdom.max(0) / 2;
     assert!(
@@ -2194,8 +2191,8 @@ fn cleric_sacred_flame_light_and_turn_undead_work() {
     light.lit = vec![false; W * H];
     let base_radius = light.light_radius();
     let mana_before = light.mana;
-    assert!(light.cast_light_spell());
-    assert_eq!(light.mana, mana_before - LIGHT_SPELL_COST);
+    assert!(light.cast(b'l', 0, 0));
+    assert_eq!(light.mana, mana_before - 2);
     assert_eq!(light.light_spell_turns, LIGHT_SPELL_DURATION);
     assert_eq!(light.light_radius(), base_radius + 5);
     let visibility = light.compute_visibility();
@@ -2214,8 +2211,8 @@ fn cleric_sacred_flame_light_and_turn_undead_work() {
     push_test_monster(&mut turn, 11, 10, MonsterKind::Ogre, 100);
     push_test_monster(&mut turn, 20, 10, MonsterKind::Skeleton, 100);
     let mana_before = turn.mana;
-    assert!(turn.cast_turn_undead());
-    assert_eq!(turn.mana, mana_before - TURN_UNDEAD_COST);
+    assert!(turn.cast(b't', 0, 0));
+    assert_eq!(turn.mana, mana_before - 5);
     let skeleton_damage = 100 - turn.monsters[0].hp;
     assert_eq!(100 - turn.monsters[1].hp, skeleton_damage);
     assert!(
@@ -2249,7 +2246,7 @@ fn cleric_sacred_flame_light_and_turn_undead_work() {
     turn.monsters.clear();
     turn.mana = turn.max_mana();
     let mana_before = turn.mana;
-    assert!(!turn.cast_turn_undead());
+    assert!(!turn.cast(b't', 0, 0));
     assert_eq!(turn.mana, mana_before);
     let msg = core::str::from_utf8(turn.messages.last().unwrap()).unwrap();
     assert!(msg.contains("no undead within 3 squares"), "{msg}");
@@ -2259,8 +2256,8 @@ fn cleric_sacred_flame_light_and_turn_undead_work() {
 fn bless_and_divine_ward_buff_attacks_and_ac() {
     let mut paladin = spell_combat_state(308, CharacterClass::Paladin, 3);
     let mana_before = paladin.mana;
-    assert!(paladin.cast_bless_spell());
-    assert_eq!(paladin.mana, mana_before - BLESS_COST);
+    assert!(paladin.cast(b'b', 0, 0));
+    assert_eq!(paladin.mana, mana_before - 5);
     assert_eq!(paladin.bless_turns, BLESS_DURATION);
     let weapon = Gear::new(ItemKind::IronLongsword);
     let parts = paladin.weapon_damage_parts(Some(weapon), false);
@@ -2278,8 +2275,8 @@ fn bless_and_divine_ward_buff_attacks_and_ac() {
     let mut ward = spell_combat_state(309, CharacterClass::Paladin, 2);
     let base_ac = ward.armor_class();
     let mana_before = ward.mana;
-    assert!(ward.cast_divine_ward());
-    assert_eq!(ward.mana, mana_before - DIVINE_WARD_COST);
+    assert!(ward.cast(b'w', 0, 0));
+    assert_eq!(ward.mana, mana_before - 4);
     assert_eq!(ward.divine_ward_turns, DIVINE_WARD_DURATION);
     assert_eq!(ward.armor_class(), base_ac + 3);
     for _ in 0..DIVINE_WARD_DURATION {
@@ -2401,11 +2398,11 @@ fn warrior_paths_berserker_and_bulwark_work() {
     assert_eq!(parts.bless, 2);
     berserker.hit_points = berserker.max_hp();
     let speed_before = berserker.effective_speed();
-    assert!(berserker.cast_rage());
+    assert!(berserker.cast(b'r', 0, 0));
     assert_eq!(berserker.path_buff_turns, 5);
     assert_eq!(berserker.path_cooldown, 6);
     assert_eq!(berserker.effective_speed(), speed_before + 2);
-    assert!(!berserker.cast_rage());
+    assert!(!berserker.cast(b'r', 0, 0));
     berserker.hit_points = berserker.max_hp() - 5;
     let hp_before = berserker.hit_points;
     berserker.monsters.clear();
@@ -2424,14 +2421,14 @@ fn warrior_paths_berserker_and_bulwark_work() {
     let (dealt, _, _) = bulwark.mitigate_incoming(5, DamageType::Bludgeoning);
     assert_eq!(dealt, after_soak.saturating_sub(1));
     let ac_before_stance = bulwark.armor_class();
-    assert!(bulwark.cast_bulwark_stance());
+    assert!(bulwark.cast(b'v', 0, 0));
     assert_eq!(bulwark.path_buff_turns, 5);
     assert_eq!(bulwark.armor_class(), ac_before_stance + 3);
     bulwark.path_cooldown = 0;
     bulwark.monsters.clear();
     push_test_monster(&mut bulwark, 11, 10, MonsterKind::Ogre, 100);
     let strength = bulwark.strength.max(0) / 2;
-    assert!(bulwark.cast_shield_bash(1, 0));
+    assert!(bulwark.cast(b'b', 1, 0));
     let damage = 100 - bulwark.monsters[0].hp;
     assert!((1 + strength..=4 + strength).contains(&damage));
     assert_eq!(bulwark.monsters[0].sleep_turns, 1);
@@ -2480,7 +2477,7 @@ fn rogue_paths_assassin_and_shadowdancer_work() {
     shadow.equipment[GearSlot::RightHand.index()] =
         Some(Gear::new(ItemKind::IronLongsword));
     push_test_monster(&mut shadow, 13, 10, MonsterKind::Ogre, 100);
-    assert!(shadow.cast_shadow_strike(1, 0));
+    assert!(shadow.cast(b's', 1, 0));
     assert_eq!((shadow.px, shadow.py), (12, 10));
     assert_eq!(shadow.path_cooldown, 4);
     assert!(shadow.monsters[0].hp < 100);
@@ -2491,7 +2488,7 @@ fn rogue_paths_assassin_and_shadowdancer_work() {
     shadow.path_cooldown = 0;
     push_test_monster(&mut shadow, 13, 10, MonsterKind::Ogre, 100);
     push_test_monster(&mut shadow, 14, 10, MonsterKind::Ogre, 100);
-    assert!(shadow.cast_venom_cloud(1, 0));
+    assert!(shadow.cast(b'v', 1, 0));
     assert!(shadow.monsters[0].hp < 100);
     assert!(shadow.monsters[1].hp < 100);
     assert_eq!(shadow.path_cooldown, 4);
@@ -2508,14 +2505,14 @@ fn rogue_paths_assassin_and_shadowdancer_work() {
     let (dealt, _, _) = dancer.mitigate_incoming(3, DamageType::Slashing);
     assert!(dealt < 3, "Shadowdancer evasion should reduce damage");
     push_test_monster(&mut dancer, 12, 10, MonsterKind::Ogre, 100);
-    assert!(dancer.cast_smoke_bomb());
+    assert!(dancer.cast(b'x', 0, 0));
     assert!(dancer.monsters[0].sleep_turns >= 1);
     assert_eq!(dancer.path_cooldown, 4);
     let msg = core::str::from_utf8(dancer.messages.last().unwrap()).unwrap();
     assert!(msg.contains("smoke"), "{msg}");
     dancer.path_cooldown = 0;
     let base_ac = dancer.armor_class();
-    assert!(dancer.cast_mirror_image());
+    assert!(dancer.cast(b'm', 0, 0));
     assert_eq!(dancer.path_buff_turns, 5);
     assert_eq!(dancer.armor_class(), base_ac + 4);
 }
@@ -2524,11 +2521,11 @@ fn rogue_paths_assassin_and_shadowdancer_work() {
 fn paladin_paths_crusader_and_warden_work() {
     let mut crusader = spell_combat_state(328, CharacterClass::Paladin, 10);
     crusader.select_path(ClassPath::Crusader);
-    assert_eq!(crusader.spell_cost(b's'), Some(3));
+    assert_eq!(crusader.mana_cost(crusader.spell(b's').unwrap()), 3);
     push_test_monster(&mut crusader, 11, 10, MonsterKind::Ogre, 100);
     push_test_monster(&mut crusader, 12, 10, MonsterKind::Ogre, 100);
     let mana_before = crusader.mana;
-    assert!(crusader.cast_smite(1, 0));
+    assert!(crusader.cast(b's', 1, 0));
     assert_eq!(crusader.mana, mana_before - 3);
     assert!(crusader.monsters[0].hp < 100);
     assert!(crusader.monsters[1].hp < 100);
@@ -2538,7 +2535,7 @@ fn paladin_paths_crusader_and_warden_work() {
     crusader.monsters.clear();
     push_test_monster(&mut crusader, 11, 10, MonsterKind::Ogre, 100);
     crusader.mana = crusader.max_mana();
-    assert!(crusader.cast_consecrate());
+    assert!(crusader.cast(b'e', 0, 0));
     assert_eq!(crusader.path_buff_turns, 5);
     crusader.end_turn();
     assert_eq!(crusader.monsters[0].hp, 98);
@@ -2554,27 +2551,27 @@ fn paladin_paths_crusader_and_warden_work() {
     let max_hp = warden.max_hp();
     let wisdom = warden.wisdom;
     let mana_before = warden.mana;
-    assert!(warden.cast_heal_spell());
-    assert_eq!(warden.mana, mana_before - HEAL_SPELL_COST);
+    assert!(warden.cast(b'h', 0, 0));
+    assert_eq!(warden.mana, mana_before - 4);
     assert_eq!(
         warden.hit_points,
         (1 + 8 + wisdom / 2 + 4).min(max_hp)
     );
     warden.mana = warden.max_mana();
     let base_ac = warden.armor_class();
-    assert!(warden.cast_divine_ward());
+    assert!(warden.cast(b'w', 0, 0));
     assert_eq!(warden.divine_ward_turns, DIVINE_WARD_DURATION + 2);
     assert_eq!(warden.armor_class(), base_ac + 5);
     warden.divine_ward_turns = 0;
     warden.mana = warden.max_mana();
     let base_ac = warden.armor_class();
-    assert!(warden.cast_warden_aegis());
+    assert!(warden.cast(b'a', 0, 0));
     assert_eq!(warden.shield_turns, 5);
     assert_eq!(warden.armor_class(), base_ac + 4);
     warden.shield_turns = 0;
     warden.mana = warden.max_mana();
     let base_ac = warden.armor_class();
-    assert!(warden.cast_warden_sanctuary());
+    assert!(warden.cast(b'e', 0, 0));
     assert_eq!(warden.path_buff_turns, 5);
     assert_eq!(warden.armor_class(), base_ac + 2);
 }
@@ -2586,18 +2583,18 @@ fn wizard_paths_arcanist_and_necromancer_work() {
     push_test_monster(&mut arcanist, 13, 10, MonsterKind::Ogre, 100);
     arcanist.mana = arcanist.max_mana();
     let mana_before = arcanist.mana;
-    assert!(arcanist.cast_firebolt(1, 0));
+    assert!(arcanist.cast(b'f', 1, 0));
     let damage = 100 - arcanist.monsters[0].hp;
     let int_bonus = arcanist.intelligence.max(0) / 3;
     assert!(
         (3 + int_bonus..=8 + int_bonus).contains(&damage),
         "arcanist firebolt {damage}"
     );
-    assert_eq!(arcanist.mana, mana_before - FIREBOLT_COST);
+    assert_eq!(arcanist.mana, mana_before - 2);
 
     arcanist.monsters[0].hp = 100;
     arcanist.mana = arcanist.max_mana();
-    assert!(arcanist.cast_magic_missile(1, 0));
+    assert!(arcanist.cast(b'm', 1, 0));
     let damage = 100 - arcanist.monsters[0].hp;
     let int_bonus = arcanist.intelligence.max(0) / 4;
     assert!(
@@ -2610,7 +2607,7 @@ fn wizard_paths_arcanist_and_necromancer_work() {
     push_test_monster(&mut arcanist, 14, 10, MonsterKind::Ogre, 100);
     arcanist.mana = arcanist.max_mana();
     let mana_before = arcanist.mana;
-    assert!(arcanist.cast_fireball(1, 0));
+    assert!(arcanist.cast(b'q', 1, 0));
     assert_eq!(arcanist.mana, mana_before - 6);
     assert!(arcanist.monsters[0].hp < 100 && arcanist.monsters[1].hp < 100);
     let msg = core::str::from_utf8(arcanist.messages.last().unwrap()).unwrap();
@@ -2620,19 +2617,19 @@ fn wizard_paths_arcanist_and_necromancer_work() {
     push_test_monster(&mut arcanist, 13, 10, MonsterKind::Ogre, 100);
     push_test_monster(&mut arcanist, 14, 10, MonsterKind::Ogre, 100);
     arcanist.mana = arcanist.max_mana();
-    assert!(arcanist.cast_chain_lightning(1, 0));
+    assert!(arcanist.cast(b'l', 1, 0));
     assert!(arcanist.monsters[0].hp < 100 && arcanist.monsters[1].hp < 100);
     let msg = core::str::from_utf8(arcanist.messages.last().unwrap()).unwrap();
     assert!(msg.contains("chain lightning"), "{msg}");
 
     arcanist.mana = arcanist.max_mana();
-    assert!(arcanist.cast_greater_shield());
+    assert!(arcanist.cast(b'g', 0, 0));
     assert_eq!(arcanist.shield_turns, 6);
     assert_eq!(arcanist.divine_ward_turns, 6);
     arcanist.path_buff_turns = 0;
     arcanist.mana = arcanist.max_mana();
     let base_speed = arcanist.effective_speed();
-    assert!(arcanist.cast_haste());
+    assert!(arcanist.cast(b'h', 0, 0));
     assert_eq!(arcanist.path_buff_turns, 5);
     assert_eq!(arcanist.effective_speed(), base_speed + 2);
 
@@ -2655,7 +2652,7 @@ fn wizard_paths_arcanist_and_necromancer_work() {
     push_test_monster(&mut necro, 13, 10, MonsterKind::Ogre, 100);
     necro.mana = necro.max_mana();
     let mana_before = necro.mana;
-    assert!(necro.cast_curse(1, 0));
+    assert!(necro.cast(b'c', 1, 0));
     assert_eq!(necro.mana, mana_before - 4);
     assert!(necro.monsters[0].curse_turns > 0);
     let msg = core::str::from_utf8(necro.messages.last().unwrap()).unwrap();
@@ -2664,7 +2661,7 @@ fn wizard_paths_arcanist_and_necromancer_work() {
     necro.monsters.clear();
     let base_ac = necro.armor_class();
     necro.mana = necro.max_mana();
-    assert!(necro.cast_bone_armor());
+    assert!(necro.cast(b'a', 0, 0));
     assert_eq!(necro.path_buff_turns, 6);
     assert_eq!(necro.armor_class(), base_ac + 3);
 
@@ -2673,7 +2670,7 @@ fn wizard_paths_arcanist_and_necromancer_work() {
     necro.monsters[0].hp = 0;
     necro.mana = necro.max_mana();
     let mana_before = necro.mana;
-    assert!(necro.cast_animate_dead());
+    assert!(necro.cast(b'r', 0, 0));
     assert_eq!(necro.mana, mana_before - 6);
     assert!(necro.monsters[0].friendly);
     assert_eq!(necro.monsters[0].hp, 5);
@@ -2688,7 +2685,7 @@ fn wizard_paths_arcanist_and_necromancer_work() {
 fn cleric_paths_bishop_and_exorcist_work() {
     let mut bishop = spell_combat_state(332, CharacterClass::Cleric, 10);
     bishop.select_path(ClassPath::Bishop);
-    assert_eq!(bishop.spell_cost(b'h'), Some(3));
+    assert_eq!(bishop.mana_cost(bishop.spell(b'h').unwrap()), 3);
     let saved_path = bishop.class_path;
     bishop.class_path = None;
     let base_light = bishop.light_radius();
@@ -2702,7 +2699,7 @@ fn cleric_paths_bishop_and_exorcist_work() {
     let max_hp = bishop.max_hp();
     let wisdom = bishop.wisdom;
     let mana_before = bishop.mana;
-    assert!(bishop.cast_heal_spell());
+    assert!(bishop.cast(b'h', 0, 0));
     assert_eq!(bishop.mana, mana_before - 3);
     assert_eq!(bishop.hit_points, (1 + 8 + wisdom / 2 + 4).min(max_hp));
     assert_eq!(bishop.poisoned_turns, 0);
@@ -2713,7 +2710,7 @@ fn cleric_paths_bishop_and_exorcist_work() {
     bishop.diseased = true;
     bishop.mana = bishop.max_mana();
     let mana_before = bishop.mana;
-    assert!(bishop.cast_mass_heal());
+    assert!(bishop.cast(b'm', 0, 0));
     assert_eq!(bishop.mana, mana_before - 7);
     assert_eq!(bishop.hit_points, (1 + 20 + wisdom / 2).min(bishop.max_hp()));
     assert_eq!(bishop.poisoned_turns, 0);
@@ -2721,7 +2718,7 @@ fn cleric_paths_bishop_and_exorcist_work() {
 
     bishop.mana = bishop.max_mana();
     let base_ac = bishop.armor_class();
-    assert!(bishop.cast_bishop_sanctuary());
+    assert!(bishop.cast(b'y', 0, 0));
     assert_eq!(bishop.path_buff_turns, 5);
     assert_eq!(bishop.armor_class(), base_ac + 2);
 
@@ -2730,21 +2727,21 @@ fn cleric_paths_bishop_and_exorcist_work() {
     push_test_monster(&mut exorcist, 13, 10, MonsterKind::Skeleton, 200);
     exorcist.mana = exorcist.max_mana();
     let mana_before = exorcist.mana;
-    assert!(exorcist.cast_sacred_flame(1, 0));
+    assert!(exorcist.cast(b'f', 1, 0));
     let damage = 200 - exorcist.monsters[0].hp;
     let wis_bonus = exorcist.wisdom.max(0) / 2;
     assert!(
         ((5 + wis_bonus) * 2..=(10 + wis_bonus) * 2).contains(&damage) && damage % 2 == 0,
         "exorcist sacred flame vs undead {damage}"
     );
-    assert_eq!(exorcist.mana, mana_before - SACRED_FLAME_COST);
+    assert_eq!(exorcist.mana, mana_before - 3);
 
     exorcist.monsters.clear();
     push_test_monster(&mut exorcist, 12, 10, MonsterKind::Ogre, 100);
     push_test_monster(&mut exorcist, 13, 10, MonsterKind::Ogre, 100);
     exorcist.mana = exorcist.max_mana();
     let mana_before = exorcist.mana;
-    assert!(exorcist.cast_holy_fire(1, 0));
+    assert!(exorcist.cast(b'q', 1, 0));
     assert_eq!(exorcist.mana, mana_before - 5);
     assert!(exorcist.monsters[0].hp < 100 && exorcist.monsters[1].hp < 100);
     let msg = core::str::from_utf8(exorcist.messages.last().unwrap()).unwrap();
@@ -2754,7 +2751,7 @@ fn cleric_paths_bishop_and_exorcist_work() {
     push_test_monster(&mut exorcist, 13, 10, MonsterKind::Skeleton, 200);
     exorcist.mana = exorcist.max_mana();
     let mana_before = exorcist.mana;
-    assert!(exorcist.cast_banish(1, 0));
+    assert!(exorcist.cast(b'x', 1, 0));
     let damage = 200 - exorcist.monsters[0].hp;
     assert!(
         (32..=78).contains(&damage) && damage % 2 == 0,
@@ -2810,14 +2807,14 @@ fn ranger_paths_hunter_and_beastmaster_work() {
     hunter.select_path(ClassPath::Hunter);
     hunter.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Bow));
     push_test_monster(&mut hunter, 13, 10, MonsterKind::Ogre, 100);
-    assert!(hunter.cast_hunters_mark(1, 0));
+    assert!(hunter.cast(b'm', 1, 0));
     assert!(hunter.monsters[0].curse_turns > 0);
     assert_eq!(hunter.path_cooldown, 4);
     let msg = core::str::from_utf8(hunter.messages.last().unwrap()).unwrap();
     assert!(msg.contains("quarry"), "{msg}");
     hunter.path_cooldown = 0;
     let dex = hunter.dexterity.max(0) / 2;
-    assert!(hunter.cast_aimed_shot(1, 0));
+    assert!(hunter.cast(b's', 1, 0));
     let damage = 100 - hunter.monsters[0].hp;
     assert!(
         (1 + dex + 5 + 2..=10 + dex + 5 + 2).contains(&damage),
@@ -2827,7 +2824,7 @@ fn ranger_paths_hunter_and_beastmaster_work() {
 
     let mut beast = spell_combat_state(344, CharacterClass::Ranger, 10);
     beast.select_path(ClassPath::Beastmaster);
-    assert!(beast.cast_call_companion());
+    assert!(beast.cast(b'c', 0, 0));
     assert_eq!(beast.path_cooldown, 10);
     assert!(beast
         .monsters
@@ -2841,7 +2838,7 @@ fn ranger_paths_hunter_and_beastmaster_work() {
     beast.monsters[companion_index].hp -= 5;
     let hp_before = beast.monsters[companion_index].hp;
     beast.path_cooldown = 0;
-    assert!(beast.cast_mend_beast());
+    assert!(beast.cast(b'h', 0, 0));
     assert!(beast.monsters[companion_index].hp > hp_before);
     assert_eq!(beast.path_cooldown, 5);
     let msg = core::str::from_utf8(beast.messages.last().unwrap()).unwrap();
@@ -2854,14 +2851,14 @@ fn bard_spells_and_paths_work() {
     push_test_monster(&mut bard, 13, 10, MonsterKind::Ogre, 100);
     let cha = bard.charisma.max(0) / 2;
     let mana_before = bard.mana;
-    assert!(bard.cast_dissonant_whisper(1, 0));
+    assert!(bard.cast(b'd', 1, 0));
     assert_eq!(bard.mana, mana_before - 3);
     let damage = 100 - bard.monsters[0].hp;
     assert!((1 + cha..=6 + cha).contains(&damage), "whisper damage {damage}");
     let msg = core::str::from_utf8(bard.messages.last().unwrap()).unwrap();
     assert!(msg.contains("dissonant whisper"), "{msg}");
     bard.mana = bard.max_mana();
-    assert!(bard.cast_inspire());
+    assert!(bard.cast(b'v', 0, 0));
     assert_eq!(bard.bless_turns, BLESS_DURATION);
 
     let mut minstrel = spell_combat_state(346, CharacterClass::Bard, 10);
@@ -2869,18 +2866,18 @@ fn bard_spells_and_paths_work() {
     minstrel.monsters.clear();
     minstrel.equipment = [None; SLOT_COUNT];
     minstrel.mana = minstrel.max_mana();
-    assert!(minstrel.cast_inspire());
+    assert!(minstrel.cast(b'v', 0, 0));
     assert_eq!(minstrel.bless_turns, BLESS_DURATION + 2);
     minstrel.hit_points = 1;
     minstrel.mana = minstrel.max_mana();
     let cha = minstrel.charisma.max(0) / 2;
     let max_hp = minstrel.max_hp();
-    assert!(minstrel.cast_soothing_song());
+    assert!(minstrel.cast(b'h', 0, 0));
     assert_eq!(minstrel.hit_points, (1 + 8 + cha).min(max_hp));
     push_test_monster(&mut minstrel, 13, 10, MonsterKind::Ogre, 100);
     minstrel.mana = minstrel.max_mana();
     let mana_before = minstrel.mana;
-    assert!(minstrel.cast_lullaby(1, 0));
+    assert!(minstrel.cast(b'y', 1, 0));
     assert_eq!(minstrel.mana, mana_before - 5);
     assert!(minstrel.monsters[0].sleep_turns >= 1);
     let msg = core::str::from_utf8(minstrel.messages.last().unwrap()).unwrap();
@@ -2893,7 +2890,7 @@ fn bard_spells_and_paths_work() {
     assert_eq!(parts.bless, 2);
     push_test_monster(&mut singer, 11, 10, MonsterKind::Ogre, 100);
     let mana_before = singer.mana;
-    assert!(singer.cast_blade_flourish(1, 0));
+    assert!(singer.cast(b'f', 1, 0));
     assert_eq!(singer.mana, mana_before - 3);
     assert!(singer.monsters[0].hp < 100);
     let msg = core::str::from_utf8(singer.messages.last().unwrap()).unwrap();
@@ -2903,7 +2900,7 @@ fn bard_spells_and_paths_work() {
     singer.mana = singer.max_mana();
     let cha = singer.charisma.max(0) / 2;
     let mana_before = singer.mana;
-    assert!(singer.cast_sonic_slash(1, 0));
+    assert!(singer.cast(b's', 1, 0));
     assert_eq!(singer.mana, mana_before - 4);
     let damage = 100 - singer.monsters[0].hp;
     assert!(
@@ -2918,12 +2915,12 @@ fn druid_spells_and_paths_work() {
     let wis = druid.wisdom.max(0) / 2;
     push_test_monster(&mut druid, 13, 10, MonsterKind::Ogre, 100);
     let mana_before = druid.mana;
-    assert!(druid.cast_thorn_bolt(1, 0));
+    assert!(druid.cast(b'f', 1, 0));
     assert_eq!(druid.mana, mana_before - 3);
     let damage = 100 - druid.monsters[0].hp;
     assert!((1 + wis..=8 + wis).contains(&damage), "thorn bolt damage {damage}");
     druid.mana = druid.max_mana();
-    assert!(druid.cast_entangle(1, 0));
+    assert!(druid.cast(b'e', 1, 0));
     assert_eq!(druid.monsters[0].sleep_turns, (2 + 10 / 5) as u8);
     let msg = core::str::from_utf8(druid.messages.last().unwrap()).unwrap();
     assert!(msg.contains("entangle"), "{msg}");
@@ -2932,14 +2929,14 @@ fn druid_spells_and_paths_work() {
     shifter.select_path(ClassPath::Shapeshifter);
     let base_ac = shifter.armor_class();
     let mana_before = shifter.mana;
-    assert!(shifter.cast_wild_shape());
+    assert!(shifter.cast(b'w', 0, 0));
     assert_eq!(shifter.mana, mana_before - 4);
     assert_eq!(shifter.path_buff_turns, 8);
     assert_eq!(shifter.armor_class(), base_ac + 2);
     push_test_monster(&mut shifter, 11, 10, MonsterKind::Ogre, 100);
     shifter.mana = shifter.max_mana();
     let wis = shifter.wisdom.max(0) / 2;
-    assert!(shifter.cast_rend(1, 0));
+    assert!(shifter.cast(b'r', 1, 0));
     let damage = 100 - shifter.monsters[0].hp;
     assert!((2 + wis..=12 + wis).contains(&damage), "rend damage {damage}");
 
@@ -2952,7 +2949,7 @@ fn druid_spells_and_paths_work() {
     assert_eq!(grove.armor_class(), without_path + 1);
     grove.mana = grove.max_mana();
     let base_ac = grove.armor_class();
-    assert!(grove.cast_barkskin());
+    assert!(grove.cast(b'b', 0, 0));
     assert_eq!(grove.path_buff_turns, 6);
     assert_eq!(grove.armor_class(), base_ac + 4);
     grove.monsters.clear();
@@ -2960,7 +2957,7 @@ fn druid_spells_and_paths_work() {
     push_test_monster(&mut grove, 14, 10, MonsterKind::Ogre, 100);
     grove.mana = grove.max_mana();
     let mana_before = grove.mana;
-    assert!(grove.cast_call_lightning(1, 0));
+    assert!(grove.cast(b'q', 1, 0));
     assert_eq!(grove.mana, mana_before - 5);
     assert!(grove.monsters[0].hp < 100 && grove.monsters[1].hp < 100);
     let msg = core::str::from_utf8(grove.messages.last().unwrap()).unwrap();
@@ -3063,7 +3060,7 @@ fn high_level_spells_are_learned_and_effective() {
     push_test_monster(&mut wizard, 13, 10, MonsterKind::Ogre, 200);
     wizard.mana = wizard.max_mana();
     let mana_before = wizard.mana;
-    assert!(wizard.cast_disintegrate(1, 0));
+    assert!(wizard.cast(b'x', 1, 0));
     assert_eq!(wizard.mana, mana_before - 8);
     let damage = 200 - wizard.monsters[0].hp;
     assert!((10..=31).contains(&damage), "disintegrate damage {damage}");
@@ -3071,7 +3068,7 @@ fn high_level_spells_are_learned_and_effective() {
     push_test_monster(&mut wizard, 13, 10, MonsterKind::Ogre, 200);
     push_test_monster(&mut wizard, 14, 10, MonsterKind::Ogre, 200);
     wizard.mana = wizard.max_mana();
-    assert!(wizard.cast_meteor_swarm(1, 0));
+    assert!(wizard.cast(b'o', 1, 0));
     assert!(wizard.monsters[0].hp < 200 && wizard.monsters[1].hp < 200);
     let msg = core::str::from_utf8(wizard.messages.last().unwrap()).unwrap();
     assert!(msg.contains("meteor swarm"), "{msg}");
@@ -3080,14 +3077,14 @@ fn high_level_spells_are_learned_and_effective() {
     let mut cleric = spell_combat_state(352, CharacterClass::Cleric, 8);
     cleric.mana = cleric.max_mana();
     let mana_before = cleric.mana;
-    assert!(cleric.cast_celestial_shield());
+    assert!(cleric.cast(b'g', 0, 0));
     assert_eq!(cleric.mana, mana_before - 6);
     assert_eq!(cleric.shield_turns, 8);
     assert_eq!(cleric.divine_ward_turns, 8);
     push_test_monster(&mut cleric, 11, 10, MonsterKind::Ogre, 200);
     push_test_monster(&mut cleric, 12, 10, MonsterKind::Ogre, 200);
     cleric.mana = cleric.max_mana();
-    assert!(cleric.cast_divine_word());
+    assert!(cleric.cast(b'w', 0, 0));
     assert!(cleric.monsters[0].hp < 200 && cleric.monsters[1].hp < 200);
     assert!(cleric.monsters[0].sleep_turns >= 1);
 
@@ -3101,14 +3098,14 @@ fn high_level_spells_are_learned_and_effective() {
     let wisdom = druid.wisdom;
     druid.mana = druid.max_mana();
     let mana_before = druid.mana;
-    assert!(druid.cast_regrowth());
+    assert!(druid.cast(b'g', 0, 0));
     assert_eq!(druid.mana, mana_before - 5);
     assert_eq!(druid.hit_points, (1 + 15 + wisdom / 2).min(max_hp));
     assert_eq!(druid.poisoned_turns, 0);
     push_test_monster(&mut druid, 12, 10, MonsterKind::Ogre, 200);
     push_test_monster(&mut druid, 13, 10, MonsterKind::Ogre, 200);
     druid.mana = druid.max_mana();
-    assert!(druid.cast_sunbeam(1, 0));
+    assert!(druid.cast(b's', 1, 0));
     assert!(druid.monsters[0].hp < 200 && druid.monsters[1].hp < 200);
     let msg = core::str::from_utf8(druid.messages.last().unwrap()).unwrap();
     assert!(msg.contains("sunbeam"), "{msg}");
@@ -3117,13 +3114,13 @@ fn high_level_spells_are_learned_and_effective() {
     let mut bard = spell_combat_state(354, CharacterClass::Bard, 8);
     bard.monsters.clear();
     bard.mana = bard.max_mana();
-    assert!(bard.cast_heroic_ballad());
+    assert!(bard.cast(b't', 0, 0));
     assert!(bard.bless_turns >= 8);
     assert!(bard.shield_turns >= 6);
     push_test_monster(&mut bard, 11, 10, MonsterKind::Ogre, 200);
     push_test_monster(&mut bard, 12, 10, MonsterKind::Ogre, 200);
     bard.mana = bard.max_mana();
-    assert!(bard.cast_cacophony());
+    assert!(bard.cast(b'o', 0, 0));
     assert!(bard.monsters[0].hp < 200 && bard.monsters[1].hp < 200);
     assert!(bard.monsters[0].sleep_turns >= 1);
     let msg = core::str::from_utf8(bard.messages.last().unwrap()).unwrap();
@@ -3134,7 +3131,7 @@ fn high_level_spells_are_learned_and_effective() {
     push_test_monster(&mut paladin, 13, 10, MonsterKind::Ogre, 200);
     paladin.mana = paladin.max_mana();
     let mana_before = paladin.mana;
-    assert!(paladin.cast_hammer_of_justice(1, 0));
+    assert!(paladin.cast(b'j', 1, 0));
     assert_eq!(paladin.mana, mana_before - 7);
     let damage = 200 - paladin.monsters[0].hp;
     assert!((9..=25).contains(&damage), "hammer damage {damage}");
@@ -3143,7 +3140,7 @@ fn high_level_spells_are_learned_and_effective() {
     push_test_monster(&mut paladin, 12, 10, MonsterKind::Ogre, 200);
     paladin.hit_points = 1;
     paladin.mana = paladin.max_mana();
-    assert!(paladin.cast_divine_retribution());
+    assert!(paladin.cast(b'r', 0, 0));
     assert!(paladin.monsters[0].hp < 200 && paladin.monsters[1].hp < 200);
     assert!(paladin.hit_points > 1);
     let msg = core::str::from_utf8(paladin.messages.last().unwrap()).unwrap();
@@ -3179,10 +3176,9 @@ fn escape_cancels_the_cast_prompt_message() {
     // Escaping a direction prompt also clears the prompt text.
     tick_keys(&mut state, b"c");
     tick_keys(&mut state, b"f");
-    assert!(matches!(state.item_prompt, Some(ItemPrompt::PathDirectionTarget)));
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::SpellTarget(b'f'))));
     tick_keys(&mut state, &[0x1b]);
     assert!(state.item_prompt.is_none());
-    assert_eq!(state.pending_path_spell, 0);
     let last = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert_eq!(last, "Cancelled.");
 }
@@ -3196,7 +3192,7 @@ fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
     state.equipment = [None; SLOT_COUNT];
 
     let mana_before = state.mana;
-    assert!(!state.cast_identify_spell());
+    assert!(!state.cast(b'i', 0, 0));
     assert_eq!(state.mana, mana_before);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("no unidentified items"), "{msg}");
@@ -3209,7 +3205,7 @@ fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
     tick_keys(&mut state, b"i");
     assert!(matches!(state.item_prompt, Some(ItemPrompt::IdentifyTarget)));
     assert!(state.options.inventory_open);
-    assert_eq!(state.mana, mana_before - IDENTIFY_SPELL_COST);
+    assert_eq!(state.mana, mana_before - 4);
     let turn_before = state.turn;
     state.handle_item_prompt(GameKey::Char(b'c'));
     assert!(state.inventory[0].bonus_known);
@@ -3219,11 +3215,11 @@ fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
     let mut second = Gear::new(ItemKind::SteelLongsword);
     second.letter = b'd';
     state.inventory.push(second);
-    state.mana = IDENTIFY_SPELL_COST - 1;
+    state.mana = 4 - 1;
     tick_keys(&mut state, b"c");
     tick_keys(&mut state, b"i");
     assert!(state.item_prompt.is_none());
-    assert_eq!(state.mana, IDENTIFY_SPELL_COST - 1);
+    assert_eq!(state.mana, 4 - 1);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("Not enough mana"), "{msg}");
 
@@ -3236,10 +3232,10 @@ fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
     sword.letter = b'a';
     warrior.inventory.push(sword);
     warrior.mana = 10;
-    assert!(!warrior.cast_identify_spell());
+    assert!(!warrior.cast(b'i', 0, 0));
     assert_eq!(warrior.mana, 10);
     let msg = core::str::from_utf8(warrior.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("Only wizards"), "{msg}");
+    assert!(msg.contains("do not know that spell"), "{msg}");
 }
 
 #[test]
@@ -7963,4 +7959,38 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
     assert!(lines.iter().any(|line| line.text.contains("Fire which direction")));
     tick_keys(&mut prompt_state, b"l");
     assert!(!prompt_state.fire_mode);
+}
+
+#[test]
+fn tables_are_consistent() {
+    for (index, item) in ITEMS.iter().enumerate() {
+        assert_eq!(item.kind as usize, index, "{}", item.name);
+    }
+    // No character may have two spells on the same key.
+    let mut state = DungeonState::new_with_seed(1);
+    for class in (0..8).filter_map(CharacterClass::from_u8) {
+        state.select_class(class);
+        for path in ClassPath::for_class(class) {
+            state.class_path = Some(path);
+            let mut keys = alloc::collections::BTreeSet::new();
+            for spell in SPELLS.iter().filter(|spell| spell.belongs_to(&state)) {
+                assert!(keys.insert(spell.key), "{} shares its key", spell.name);
+            }
+            assert!(!keys.is_empty() && state.spell(b'?').is_none());
+        }
+    }
+}
+
+#[test]
+fn smite_and_drain_life_spare_companions() {
+    for (class, key) in [(CharacterClass::Wizard, b'd'), (CharacterClass::Cleric, b's')] {
+        let mut state = open_room(class);
+        state.level = 10;
+        state.mana = 50;
+        let (x, y) = (state.px + 1, state.py);
+        push_test_monster(&mut state, x, y, MonsterKind::Wolf, 10);
+        state.monsters[0].friendly = true;
+        assert!(!state.cast(key, 1, 0));
+        assert_eq!((state.mana, state.monsters[0].hp), (50, 10));
+    }
 }
