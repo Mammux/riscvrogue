@@ -101,98 +101,567 @@ pub enum ItemKind {
 pub(crate) const SLOT_COUNT: usize = 11;
 pub(crate) const MAX_CARRY: usize = 8;
 
-pub(super) const ITEM_KINDS: [ItemKind; 91] = [
-    ItemKind::Potion,
-    ItemKind::Gold,
-    ItemKind::RustyDagger,
-    ItemKind::IronLongsword,
-    ItemKind::SteelLongsword,
-    ItemKind::SilveredSword,
-    ItemKind::RunedSword,
-    ItemKind::WoodenShield,
-    ItemKind::SteelShield,
-    ItemKind::LeatherCap,
-    ItemKind::IronHelmet,
-    ItemKind::HelmOfInsight,
-    ItemKind::CopperEarring,
-    ItemKind::SilverEarring,
-    ItemKind::RubyEarring,
-    ItemKind::PaddedArmor,
-    ItemKind::LeatherArmor,
-    ItemKind::ChainMail,
-    ItemKind::PlateArmor,
-    ItemKind::RunicArmor,
-    ItemKind::CopperRing,
-    ItemKind::SilverRing,
-    ItemKind::GoldRing,
-    ItemKind::RubyRing,
-    ItemKind::RingOfPower,
-    ItemKind::ClothGloves,
-    ItemKind::LeatherGloves,
-    ItemKind::GauntletsOfStrength,
-    ItemKind::ClothTrousers,
-    ItemKind::LeatherTrousers,
-    ItemKind::StuddedTrousers,
-    ItemKind::SoftBoots,
-    ItemKind::LeatherBoots,
-    ItemKind::IronBoots,
-    ItemKind::ElvenBoots,
-    ItemKind::GoblinSword,
-    ItemKind::GoblinArmor,
-    ItemKind::Rapier,
-    ItemKind::ShortSword,
-    ItemKind::EarringOfLight,
-    ItemKind::RingOfWisdom,
-    ItemKind::RingOfPresence,
-    ItemKind::RingOfLight,
-    ItemKind::Scythe,
-    ItemKind::CurePoisonPotion,
-    ItemKind::CureDiseasePotion,
-    ItemKind::BootsOfSwiftness,
-    ItemKind::RingOfHaste,
-    ItemKind::FlamingLongsword,
-    ItemKind::FrostLongsword,
-    ItemKind::Warhammer,
-    ItemKind::HolyBlade,
-    ItemKind::UnholyBlade,
-    ItemKind::RadiantMace,
-    ItemKind::NecroticScythe,
-    ItemKind::Battleaxe,
-    ItemKind::Flail,
-    ItemKind::ScaleMail,
-    ItemKind::TowerShield,
-    ItemKind::GreatHelm,
-    ItemKind::Spear,
-    ItemKind::Trident,
-    ItemKind::Claymore,
-    ItemKind::Robes,
-    ItemKind::Lantern,
-    ItemKind::ScrollEnchantArmor,
-    ItemKind::ScrollDestroyArmor,
-    ItemKind::FoodRation,
-    ItemKind::FoodBread,
-    ItemKind::FoodCheese,
-    ItemKind::FoodApple,
-    ItemKind::FoodJerky,
-    ItemKind::FoodMeat,
-    ItemKind::ShortBow,
-    ItemKind::Bow,
-    ItemKind::Longbow,
-    ItemKind::Crossbow,
-    ItemKind::SiegeBallista,
-    ItemKind::ScrollEnchantWeapon,
-    ItemKind::ScrollDestroyWeapon,
-    ItemKind::ScrollIdentify,
-    ItemKind::EarringOfFortitude,
-    ItemKind::EarringOfInsight,
-    ItemKind::EarringOfWisdom,
-    ItemKind::EarringOfStrength,
-    ItemKind::EarringOfWarding,
-    ItemKind::RingOfFocus,
-    ItemKind::RingOfWarding,
-    ItemKind::RingOfTheSage,
-    ItemKind::RingOfVigor,
-    ItemKind::RingOfSeeking,
+/// What an item is for. This decides how it is picked up, used, and listed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ItemCategory {
+    Gold,
+    Potion,
+    Scroll,
+    Food,
+    Weapon,
+    /// Body armor, shields, and everything else worn for protection.
+    Armor,
+    Jewelry,
+    Light,
+}
+
+/// Everything the rules need to know about one kind of item. To add an item,
+/// add its `ItemKind` and one entry at the same position in `ITEMS`.
+pub(super) struct ItemDef {
+    pub(super) kind: ItemKind,
+    pub(super) category: ItemCategory,
+    pub(super) glyph: u8,
+    pub(super) name: &'static str,
+    /// Name for a stack of several; empty when the item does not stack.
+    pub(super) plural: &'static str,
+    /// Natural indefinite article or phrase for messages such as pickups.
+    pub(super) article: &'static str,
+    /// Weight in abstract encumbrance units. A pile of gold is counted per
+    /// 100 coins when carried.
+    pub(super) weight: i32,
+    pub(super) min_depth: u32,
+    pub(super) slots: &'static [GearSlot],
+    /// Obviously magical, even before it is identified.
+    pub(super) magic: bool,
+    pub(super) nutrition: i32,
+    /// Effect of a scroll, once identified.
+    pub(super) spell: &'static str,
+    /// Bonuses to STR, DEX, CON, INT, WIS, CHA while equipped.
+    pub(super) attributes: [i32; 6],
+    pub(super) sight_bonus: i32,
+    /// Speed bonus in tenths (2 = +0.2).
+    pub(super) speed_bonus: i32,
+    /// Percentage chance each turn to perform a free search.
+    pub(super) search_chance: u32,
+    /// Percentage increase to hunger while worn.
+    pub(super) hunger_percent: u32,
+    pub(super) dice: Dice,
+    pub(super) critical_multiplier: i32,
+    pub(super) damage_type: DamageType,
+    pub(super) uses_dexterity: bool,
+    pub(super) light: bool,
+    pub(super) verb: &'static str,
+    pub(super) ranged: Option<RangedProfile>,
+    /// Base armor class contribution when equipped.
+    pub(super) armor_class: i32,
+    /// Extra armor class (or penalty) against specific damage types.
+    pub(super) armor_class_vs: &'static [(DamageType, i32)],
+    /// Flat damage soaked from specific damage types.
+    pub(super) soak_vs: &'static [(DamageType, i32)],
+    /// Heaviest armor category: 0 light, 1 medium, 2 heavy.
+    pub(super) armor_weight: u8,
+}
+
+/// Defaults that the templates and entries below build on. The weapon values
+/// are those of bare hands.
+const PLAIN: ItemDef = ItemDef {
+    kind: ItemKind::Gold,
+    category: ItemCategory::Gold,
+    glyph: b' ',
+    name: "",
+    plural: "",
+    article: "a",
+    weight: 1,
+    min_depth: 1,
+    slots: &[],
+    magic: false,
+    nutrition: 0,
+    spell: "",
+    attributes: [0; 6],
+    sight_bonus: 0,
+    speed_bonus: 0,
+    search_chance: 0,
+    hunger_percent: 0,
+    dice: Dice::new(1, 2),
+    critical_multiplier: 2,
+    damage_type: DamageType::Slashing,
+    uses_dexterity: false,
+    light: false,
+    verb: "slashes",
+    ranged: None,
+    armor_class: 0,
+    armor_class_vs: &[],
+    soak_vs: &[],
+    armor_weight: 0,
+};
+
+const POTION: ItemDef = ItemDef {
+    category: ItemCategory::Potion,
+    glyph: b'!',
+    ..PLAIN
+};
+
+const WEAPON: ItemDef = ItemDef {
+    category: ItemCategory::Weapon,
+    slots: &[GearSlot::RightHand, GearSlot::LeftHand],
+    glyph: b')',
+    ..PLAIN
+};
+
+const SHIELD: ItemDef = ItemDef {
+    category: ItemCategory::Armor,
+    slots: &[GearSlot::LeftHand],
+    glyph: b')',
+    ..PLAIN
+};
+
+const HELMET: ItemDef = ItemDef {
+    category: ItemCategory::Armor,
+    slots: &[GearSlot::Head],
+    glyph: b'[',
+    weight: 2,
+    ..PLAIN
+};
+
+const EARRING: ItemDef = ItemDef {
+    category: ItemCategory::Jewelry,
+    slots: &[GearSlot::LeftEarring, GearSlot::RightEarring],
+    glyph: b'=',
+    article: "an",
+    weight: 0,
+    ..PLAIN
+};
+
+const ARMOR: ItemDef = ItemDef {
+    category: ItemCategory::Armor,
+    slots: &[GearSlot::Armor],
+    glyph: b'[',
+    article: "a suit of",
+    ..PLAIN
+};
+
+const RING: ItemDef = ItemDef {
+    category: ItemCategory::Jewelry,
+    slots: &[GearSlot::LeftRing, GearSlot::RightRing],
+    glyph: b'=',
+    weight: 0,
+    ..PLAIN
+};
+
+const GLOVES: ItemDef = ItemDef {
+    category: ItemCategory::Armor,
+    slots: &[GearSlot::Gloves],
+    glyph: b']',
+    article: "a pair of",
+    ..PLAIN
+};
+
+const TROUSERS: ItemDef = ItemDef {
+    category: ItemCategory::Armor,
+    slots: &[GearSlot::Trousers],
+    glyph: b']',
+    article: "a pair of",
+    ..PLAIN
+};
+
+const BOOTS: ItemDef = ItemDef {
+    category: ItemCategory::Armor,
+    slots: &[GearSlot::Boots],
+    glyph: b']',
+    article: "a pair of",
+    ..PLAIN
+};
+
+const SCROLL: ItemDef = ItemDef {
+    category: ItemCategory::Scroll,
+    glyph: b'?',
+    ..PLAIN
+};
+
+const FOOD: ItemDef = ItemDef {
+    category: ItemCategory::Food,
+    glyph: b'%',
+    ..PLAIN
+};
+
+const BOW: ItemDef = ItemDef {
+    category: ItemCategory::Weapon,
+    slots: &[GearSlot::RightHand, GearSlot::LeftHand],
+    glyph: b')',
+    uses_dexterity: true,
+    verb: "shoots",
+    ..PLAIN
+};
+
+/// Indexed by `ItemKind`, so the order must match the enum.
+pub(super) static ITEMS: [ItemDef; 91] = [
+    ItemDef { kind: ItemKind::Potion, name: "healing potion", plural: "healing potions", ..POTION },
+    ItemDef { kind: ItemKind::Gold, name: "gold", category: ItemCategory::Gold, glyph: b'$', ..PLAIN },
+    ItemDef {
+        kind: ItemKind::RustyDagger, name: "rusty dagger", dice: Dice::new(1, 4),
+        damage_type: DamageType::Piercing, uses_dexterity: true, light: true, verb: "stabs",
+        ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::IronLongsword, name: "iron longsword", article: "an", weight: 3,
+        min_depth: 2, dice: Dice::new(1, 8), ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::SteelLongsword, name: "steel longsword", weight: 3, min_depth: 4,
+        dice: Dice::new(1, 10), ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::SilveredSword, name: "silvered sword", weight: 3, min_depth: 6,
+        dice: Dice::new(1, 10), ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::RunedSword, name: "runed longsword", weight: 3, min_depth: 8, magic: true,
+        dice: Dice::new(1, 12), ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::WoodenShield, name: "wooden shield", weight: 2, armor_class: 1,
+        armor_class_vs: &[(DamageType::Piercing, 1), (DamageType::Fire, -1)], ..SHIELD
+    },
+    ItemDef {
+        kind: ItemKind::SteelShield, name: "steel shield", weight: 3, min_depth: 3, armor_class: 2,
+        armor_weight: 1,
+        armor_class_vs: &[(DamageType::Slashing, 1), (DamageType::Piercing, 1), (DamageType::Bludgeoning, -1)],
+        ..SHIELD
+    },
+    ItemDef {
+        kind: ItemKind::LeatherCap, name: "leather cap", weight: 1,
+        armor_class_vs: &[(DamageType::Fire, -1), (DamageType::Cold, 1)], ..HELMET
+    },
+    ItemDef {
+        kind: ItemKind::IronHelmet, name: "iron helmet", article: "an", min_depth: 3,
+        armor_class: 1, armor_weight: 1,
+        armor_class_vs: &[(DamageType::Slashing, 1), (DamageType::Bludgeoning, -1)], ..HELMET
+    },
+    ItemDef {
+        kind: ItemKind::HelmOfInsight, name: "helm of insight", min_depth: 7,
+        attributes: [0, 0, 0, 1, 1, 0], magic: true, armor_class: 1, ..HELMET
+    },
+    ItemDef {
+        kind: ItemKind::CopperEarring, name: "earring of protection", hunger_percent: 5,
+        armor_class: 1, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::SilverEarring, name: "earring of dexterity", min_depth: 2,
+        attributes: [0, 1, 0, 0, 0, 0], hunger_percent: 5, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::RubyEarring, name: "earring of charisma", min_depth: 3,
+        attributes: [0, 0, 0, 0, 0, 1], hunger_percent: 5, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::PaddedArmor, name: "padded armor", weight: 3, armor_class: 1,
+        armor_class_vs: &[(DamageType::Fire, -1), (DamageType::Cold, 1)],
+        soak_vs: &[(DamageType::Cold, 1)], ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::LeatherArmor, name: "leather armor", weight: 4, min_depth: 2,
+        armor_class: 2, armor_class_vs: &[(DamageType::Bludgeoning, 1), (DamageType::Fire, -1)],
+        ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::ChainMail, name: "chain mail", weight: 6, min_depth: 4, armor_class: 4,
+        armor_weight: 1,
+        armor_class_vs: &[(DamageType::Slashing, 2), (DamageType::Bludgeoning, -2)],
+        soak_vs: &[(DamageType::Slashing, 1)], ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::PlateArmor, name: "plate armor", weight: 9, min_depth: 6, armor_class: 6,
+        armor_weight: 2,
+        armor_class_vs: &[(DamageType::Slashing, 2), (DamageType::Piercing, 1), (DamageType::Bludgeoning, -2)],
+        soak_vs: &[(DamageType::Slashing, 1), (DamageType::Piercing, 1)], ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::RunicArmor, name: "runic plate armor", weight: 9, min_depth: 8, magic: true,
+        armor_class: 7, armor_weight: 2,
+        armor_class_vs: &[(DamageType::Fire, 2), (DamageType::Cold, 2), (DamageType::Unholy, -1)],
+        soak_vs: &[(DamageType::Fire, 1), (DamageType::Cold, 1), (DamageType::Necrotic, 1)],
+        ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::CopperRing, name: "ring of protection", hunger_percent: 5, armor_class: 1,
+        ..RING
+    },
+    ItemDef {
+        kind: ItemKind::SilverRing, name: "ring of dexterity", min_depth: 2,
+        attributes: [0, 1, 0, 0, 0, 0], hunger_percent: 5, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::GoldRing, name: "ring of fortitude", min_depth: 3,
+        attributes: [0, 0, 1, 0, 0, 0], hunger_percent: 5, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RubyRing, name: "ring of insight", min_depth: 6,
+        attributes: [0, 0, -1, 2, 0, 0], hunger_percent: 15, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfPower, name: "ring of strength", min_depth: 6,
+        attributes: [2, -1, 0, 0, 0, 0], hunger_percent: 15, ..RING
+    },
+    ItemDef { kind: ItemKind::ClothGloves, name: "cloth gloves", ..GLOVES },
+    ItemDef { kind: ItemKind::LeatherGloves, name: "leather gloves", min_depth: 2, ..GLOVES },
+    ItemDef {
+        kind: ItemKind::GauntletsOfStrength, name: "gauntlets of strength", weight: 2, min_depth: 6,
+        attributes: [2, 0, 0, 0, 0, 0], magic: true, armor_class: 1, ..GLOVES
+    },
+    ItemDef { kind: ItemKind::ClothTrousers, name: "cloth trousers", ..TROUSERS },
+    ItemDef { kind: ItemKind::LeatherTrousers, name: "leather trousers", min_depth: 2, ..TROUSERS },
+    ItemDef {
+        kind: ItemKind::StuddedTrousers, name: "studded trousers", weight: 2, min_depth: 3,
+        armor_class: 1, armor_weight: 1, ..TROUSERS
+    },
+    ItemDef { kind: ItemKind::SoftBoots, name: "soft boots", ..BOOTS },
+    ItemDef { kind: ItemKind::LeatherBoots, name: "leather boots", min_depth: 2, ..BOOTS },
+    ItemDef {
+        kind: ItemKind::IronBoots, name: "iron boots", weight: 2, min_depth: 4, armor_class: 1,
+        armor_weight: 1, ..BOOTS
+    },
+    ItemDef {
+        kind: ItemKind::ElvenBoots, name: "elven boots", min_depth: 7,
+        attributes: [0, 1, 0, 0, 0, 0], magic: true, ..BOOTS
+    },
+    ItemDef {
+        kind: ItemKind::GoblinSword, name: "goblin sword", weight: 2, min_depth: 2,
+        dice: Dice::new(1, 8), light: true, verb: "hacks", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::GoblinArmor, name: "goblin armor", weight: 4, min_depth: 2, armor_class: 3,
+        armor_weight: 1, armor_class_vs: &[(DamageType::Piercing, 1), (DamageType::Holy, -1)],
+        ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::Rapier, name: "rapier", weight: 2, min_depth: 3, dice: Dice::new(1, 6),
+        damage_type: DamageType::Piercing, uses_dexterity: true, light: true, verb: "pierces",
+        ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::ShortSword, name: "short sword", weight: 2, min_depth: 2,
+        dice: Dice::new(1, 6), damage_type: DamageType::Piercing, ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::EarringOfLight, name: "earring of light", min_depth: 3, sight_bonus: 3,
+        hunger_percent: 5, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfWisdom, name: "ring of wisdom", min_depth: 3,
+        attributes: [0, 0, 0, 0, 1, 0], hunger_percent: 5, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfPresence, name: "ring of presence", min_depth: 6,
+        attributes: [0, 0, 0, -1, 0, 2], hunger_percent: 15, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfLight, name: "ring of light", min_depth: 4, sight_bonus: 3,
+        hunger_percent: 5, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::Scythe, name: "scythe", weight: 4, min_depth: 4, dice: Dice::new(1, 10),
+        critical_multiplier: 3, verb: "reaps", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::CurePoisonPotion, name: "potion of cure poison",
+        plural: "potions of cure poison", min_depth: 2, ..POTION
+    },
+    ItemDef {
+        kind: ItemKind::CureDiseasePotion, name: "potion of cure disease",
+        plural: "potions of cure disease", min_depth: 3, ..POTION
+    },
+    ItemDef {
+        kind: ItemKind::BootsOfSwiftness, name: "boots of swiftness", article: "a", min_depth: 6,
+        magic: true, speed_bonus: 2, ..BOOTS
+    },
+    ItemDef {
+        kind: ItemKind::RingOfHaste, name: "ring of haste", min_depth: 7, speed_bonus: 2,
+        hunger_percent: 25, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::FlamingLongsword, name: "flaming longsword", weight: 3, min_depth: 6,
+        magic: true, dice: Dice::new(1, 8), damage_type: DamageType::Fire, ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::FrostLongsword, name: "frost longsword", weight: 3, min_depth: 6,
+        magic: true, dice: Dice::new(1, 8), damage_type: DamageType::Cold, ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::Warhammer, name: "warhammer", weight: 4, min_depth: 2,
+        dice: Dice::new(1, 8), damage_type: DamageType::Bludgeoning, verb: "crushes", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::HolyBlade, name: "holy blade", weight: 4, min_depth: 7, magic: true,
+        dice: Dice::new(1, 10), damage_type: DamageType::Holy, ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::UnholyBlade, name: "unholy blade", weight: 4, min_depth: 7, magic: true,
+        dice: Dice::new(1, 10), damage_type: DamageType::Unholy, ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::RadiantMace, name: "radiant mace", weight: 4, min_depth: 4, magic: true,
+        sight_bonus: 1, dice: Dice::new(1, 8), damage_type: DamageType::Radiant, verb: "smashes",
+        ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::NecroticScythe, name: "necrotic scythe", weight: 4, min_depth: 8,
+        magic: true, dice: Dice::new(1, 10), critical_multiplier: 3,
+        damage_type: DamageType::Necrotic, verb: "reaps", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::Battleaxe, name: "battleaxe", weight: 4, min_depth: 4, magic: true,
+        dice: Dice::new(1, 10), verb: "cleaves", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::Flail, name: "flail", weight: 4, min_depth: 4, magic: true,
+        dice: Dice::new(1, 8), damage_type: DamageType::Bludgeoning, verb: "bashes", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::ScaleMail, name: "scale mail", weight: 6, min_depth: 2, armor_class: 4,
+        armor_weight: 1, armor_class_vs: &[(DamageType::Slashing, 1), (DamageType::Piercing, -1)],
+        soak_vs: &[(DamageType::Slashing, 1)], ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::TowerShield, name: "tower shield", weight: 5, min_depth: 4, armor_class: 3,
+        armor_weight: 2,
+        armor_class_vs: &[(DamageType::Slashing, 1), (DamageType::Piercing, 2), (DamageType::Bludgeoning, -2)],
+        soak_vs: &[(DamageType::Piercing, 1)], ..SHIELD
+    },
+    ItemDef {
+        kind: ItemKind::GreatHelm, name: "great helm", min_depth: 4, armor_class: 2,
+        armor_weight: 1, armor_class_vs: &[(DamageType::Slashing, 1), (DamageType::Piercing, -1)],
+        ..HELMET
+    },
+    ItemDef {
+        kind: ItemKind::Spear, name: "spear", weight: 3, min_depth: 2, dice: Dice::new(1, 8),
+        damage_type: DamageType::Piercing, verb: "pierces", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::Trident, name: "trident", weight: 3, min_depth: 4, dice: Dice::new(1, 10),
+        damage_type: DamageType::Piercing, verb: "pierces", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::Claymore, name: "claymore", weight: 5, min_depth: 6, dice: Dice::new(1, 12),
+        verb: "cleaves", ..WEAPON
+    },
+    ItemDef {
+        kind: ItemKind::Robes, name: "robes", min_depth: 2, armor_class: 1,
+        armor_class_vs: &[(DamageType::Fire, -1), (DamageType::Cold, 1)],
+        soak_vs: &[(DamageType::Cold, 1)], ..ARMOR
+    },
+    ItemDef {
+        kind: ItemKind::Lantern, name: "lantern", category: ItemCategory::Light,
+        slots: &[GearSlot::RightHand, GearSlot::LeftHand], glyph: b'(', weight: 2, sight_bonus: 5,
+        ..PLAIN
+    },
+    ItemDef {
+        kind: ItemKind::ScrollEnchantArmor, name: "unidentified scroll", spell: "enchant armor",
+        min_depth: 2, ..SCROLL
+    },
+    ItemDef {
+        kind: ItemKind::ScrollDestroyArmor, name: "unidentified scroll", spell: "destroy armor",
+        min_depth: 3, ..SCROLL
+    },
+    ItemDef {
+        kind: ItemKind::FoodRation, name: "food ration", plural: "food rations", nutrition: 400,
+        ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::FoodBread, name: "loaf of bread", plural: "loaves of bread", nutrition: 250,
+        ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::FoodCheese, name: "wheel of cheese", plural: "wheels of cheese",
+        nutrition: 300, ..FOOD
+    },
+    ItemDef { kind: ItemKind::FoodApple, name: "red apple", plural: "red apples", nutrition: 120, ..FOOD },
+    ItemDef {
+        kind: ItemKind::FoodJerky, name: "strip of jerky", plural: "strips of jerky",
+        nutrition: 200, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::FoodMeat, name: "raw meat", plural: "portions of raw meat", article: "some",
+        nutrition: 200, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::ShortBow, name: "short bow", weight: 2, min_depth: 2, dice: Dice::new(1, 6),
+        damage_type: DamageType::Piercing,
+        ranged: Some(RangedProfile { min_range: 1, ideal_min: 2, ideal_max: 4, max_range: 6 }),
+        ..BOW
+    },
+    ItemDef {
+        kind: ItemKind::Bow, name: "bow", weight: 3, min_depth: 3, dice: Dice::new(1, 8),
+        damage_type: DamageType::Piercing,
+        ranged: Some(RangedProfile { min_range: 1, ideal_min: 3, ideal_max: 5, max_range: 7 }),
+        ..BOW
+    },
+    ItemDef {
+        kind: ItemKind::Longbow, name: "longbow", weight: 4, min_depth: 4, dice: Dice::new(1, 10),
+        damage_type: DamageType::Piercing,
+        ranged: Some(RangedProfile { min_range: 1, ideal_min: 4, ideal_max: 6, max_range: 9 }),
+        ..BOW
+    },
+    ItemDef {
+        kind: ItemKind::Crossbow, name: "crossbow", weight: 4, min_depth: 4, dice: Dice::new(1, 10),
+        damage_type: DamageType::Piercing,
+        ranged: Some(RangedProfile { min_range: 1, ideal_min: 2, ideal_max: 6, max_range: 8 }),
+        ..BOW
+    },
+    ItemDef {
+        kind: ItemKind::SiegeBallista, name: "siege ballista", weight: 12, min_depth: 7,
+        dice: Dice::new(2, 8), damage_type: DamageType::Piercing,
+        ranged: Some(RangedProfile { min_range: 3, ideal_min: 4, ideal_max: 8, max_range: 10 }),
+        ..BOW
+    },
+    ItemDef {
+        kind: ItemKind::ScrollEnchantWeapon, name: "unidentified scroll", spell: "enchant weapon",
+        min_depth: 2, ..SCROLL
+    },
+    ItemDef {
+        kind: ItemKind::ScrollDestroyWeapon, name: "unidentified scroll", spell: "destroy weapon",
+        min_depth: 3, ..SCROLL
+    },
+    ItemDef { kind: ItemKind::ScrollIdentify, name: "unidentified scroll", spell: "identify", ..SCROLL },
+    ItemDef {
+        kind: ItemKind::EarringOfFortitude, name: "earring of fortitude", min_depth: 3,
+        attributes: [0, 0, 1, 0, 0, 0], hunger_percent: 5, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::EarringOfInsight, name: "earring of insight", min_depth: 4,
+        attributes: [0, 0, 0, 1, 0, 0], hunger_percent: 8, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::EarringOfWisdom, name: "earring of wisdom", min_depth: 4,
+        attributes: [0, 0, 0, 0, 1, 0], hunger_percent: 8, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::EarringOfStrength, name: "earring of strength", min_depth: 4,
+        attributes: [1, 0, 0, 0, 0, 0], hunger_percent: 8, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::EarringOfWarding, name: "earring of warding", min_depth: 5,
+        hunger_percent: 10, armor_class: 2, ..EARRING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfFocus, name: "ring of focus", min_depth: 4,
+        attributes: [0, 0, 0, 1, 0, 0], hunger_percent: 8, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfWarding, name: "ring of warding", min_depth: 5, hunger_percent: 10,
+        armor_class: 2, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfTheSage, name: "ring of the sage", min_depth: 6,
+        attributes: [-1, 0, 0, 1, 1, 0], hunger_percent: 15, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfVigor, name: "ring of vigor", min_depth: 6,
+        attributes: [1, -1, 1, 0, 0, 0], hunger_percent: 15, ..RING
+    },
+    ItemDef {
+        kind: ItemKind::RingOfSeeking, name: "ring of seeking", min_depth: 5,
+        search_chance: RING_OF_SEEKING_SEARCH_CHANCE, hunger_percent: 10, ..RING
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -263,114 +732,17 @@ impl GearSlot {
     }
 }
 
-static WEAPON_SLOTS: [GearSlot; 2] = [GearSlot::RightHand, GearSlot::LeftHand];
-static EAR_SLOTS: [GearSlot; 2] = [GearSlot::LeftEarring, GearSlot::RightEarring];
-static RING_SLOTS: [GearSlot; 2] = [GearSlot::LeftRing, GearSlot::RightRing];
-static LEFT_HAND_ONLY: [GearSlot; 1] = [GearSlot::LeftHand];
-static HEAD_ONLY: [GearSlot; 1] = [GearSlot::Head];
-static ARMOR_ONLY: [GearSlot; 1] = [GearSlot::Armor];
-static GLOVES_ONLY: [GearSlot; 1] = [GearSlot::Gloves];
-static TROUSERS_ONLY: [GearSlot; 1] = [GearSlot::Trousers];
-static BOOTS_ONLY: [GearSlot; 1] = [GearSlot::Boots];
-static NO_SLOTS: [GearSlot; 0] = [];
-
 impl ItemKind {
+    pub(super) fn def(self) -> &'static ItemDef {
+        &ITEMS[self as usize]
+    }
+
     pub(crate) fn from_u8(value: u8) -> Option<Self> {
-        ITEM_KINDS.get(value as usize).copied()
+        ITEMS.get(value as usize).map(|def| def.kind)
     }
 
     pub(crate) fn glyph(self) -> u8 {
-        match self {
-            ItemKind::Potion | ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion => b'!',
-            ItemKind::Gold => b'$',
-            ItemKind::RustyDagger
-            | ItemKind::IronLongsword
-            | ItemKind::SteelLongsword
-            | ItemKind::SilveredSword
-            | ItemKind::RunedSword
-            | ItemKind::GoblinSword
-            | ItemKind::Rapier
-            | ItemKind::ShortSword
-            | ItemKind::Scythe
-            | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword
-            | ItemKind::Warhammer
-            | ItemKind::HolyBlade
-            | ItemKind::UnholyBlade
-            | ItemKind::RadiantMace
-            | ItemKind::NecroticScythe
-            | ItemKind::Battleaxe
-            | ItemKind::Flail
-            | ItemKind::TowerShield
-            | ItemKind::Spear
-            | ItemKind::Trident
-            | ItemKind::Claymore
-            | ItemKind::WoodenShield
-            | ItemKind::SteelShield
-            | ItemKind::ShortBow
-            | ItemKind::Bow
-            | ItemKind::Longbow
-            | ItemKind::Crossbow
-            | ItemKind::SiegeBallista => b')',
-            ItemKind::CopperEarring
-            | ItemKind::SilverEarring
-            | ItemKind::RubyEarring
-            | ItemKind::CopperRing
-            | ItemKind::SilverRing
-            | ItemKind::GoldRing
-            | ItemKind::RubyRing
-            | ItemKind::RingOfPower
-            | ItemKind::EarringOfLight
-            | ItemKind::RingOfWisdom
-            | ItemKind::RingOfPresence
-            | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste
-            | ItemKind::EarringOfFortitude
-            | ItemKind::EarringOfInsight
-            | ItemKind::EarringOfWisdom
-            | ItemKind::EarringOfStrength
-            | ItemKind::EarringOfWarding
-            | ItemKind::RingOfFocus
-            | ItemKind::RingOfWarding
-            | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor
-            | ItemKind::RingOfSeeking => b'=',
-            ItemKind::PaddedArmor
-            | ItemKind::LeatherArmor
-            | ItemKind::ChainMail
-            | ItemKind::PlateArmor
-            | ItemKind::RunicArmor
-            | ItemKind::GoblinArmor
-            | ItemKind::LeatherCap
-            | ItemKind::IronHelmet
-            | ItemKind::HelmOfInsight
-            | ItemKind::ScaleMail
-            | ItemKind::GreatHelm
-            | ItemKind::Robes => b'[',
-            ItemKind::ClothGloves
-            | ItemKind::LeatherGloves
-            | ItemKind::GauntletsOfStrength
-            | ItemKind::ClothTrousers
-            | ItemKind::LeatherTrousers
-            | ItemKind::StuddedTrousers
-            | ItemKind::SoftBoots
-            | ItemKind::LeatherBoots
-            | ItemKind::IronBoots
-            | ItemKind::ElvenBoots
-            | ItemKind::BootsOfSwiftness => b']',
-            ItemKind::Lantern => b'(',
-            ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollDestroyArmor
-            | ItemKind::ScrollEnchantWeapon
-            | ItemKind::ScrollDestroyWeapon
-            | ItemKind::ScrollIdentify => b'?',
-            ItemKind::FoodRation
-            | ItemKind::FoodBread
-            | ItemKind::FoodCheese
-            | ItemKind::FoodApple
-            | ItemKind::FoodJerky
-            | ItemKind::FoodMeat => b'%',
-        }
+        self.def().glyph
     }
 
     pub(crate) fn color(self) -> u8 {
@@ -398,249 +770,58 @@ impl ItemKind {
     }
 
     pub(crate) fn name(self) -> &'static str {
-        match self {
-            ItemKind::Potion => "healing potion",
-            ItemKind::CurePoisonPotion => "potion of cure poison",
-            ItemKind::CureDiseasePotion => "potion of cure disease",
-            ItemKind::Gold => "gold",
-            ItemKind::RustyDagger => "rusty dagger",
-            ItemKind::IronLongsword => "iron longsword",
-            ItemKind::SteelLongsword => "steel longsword",
-            ItemKind::SilveredSword => "silvered sword",
-            ItemKind::RunedSword => "runed longsword",
-            ItemKind::WoodenShield => "wooden shield",
-            ItemKind::SteelShield => "steel shield",
-            ItemKind::LeatherCap => "leather cap",
-            ItemKind::IronHelmet => "iron helmet",
-            ItemKind::HelmOfInsight => "helm of insight",
-            ItemKind::CopperEarring => "earring of protection",
-            ItemKind::SilverEarring => "earring of dexterity",
-            ItemKind::RubyEarring => "earring of charisma",
-            ItemKind::PaddedArmor => "padded armor",
-            ItemKind::LeatherArmor => "leather armor",
-            ItemKind::ChainMail => "chain mail",
-            ItemKind::PlateArmor => "plate armor",
-            ItemKind::RunicArmor => "runic plate armor",
-            ItemKind::CopperRing => "ring of protection",
-            ItemKind::SilverRing => "ring of dexterity",
-            ItemKind::GoldRing => "ring of fortitude",
-            ItemKind::RubyRing => "ring of insight",
-            ItemKind::RingOfPower => "ring of strength",
-            ItemKind::ClothGloves => "cloth gloves",
-            ItemKind::LeatherGloves => "leather gloves",
-            ItemKind::GauntletsOfStrength => "gauntlets of strength",
-            ItemKind::ClothTrousers => "cloth trousers",
-            ItemKind::LeatherTrousers => "leather trousers",
-            ItemKind::StuddedTrousers => "studded trousers",
-            ItemKind::SoftBoots => "soft boots",
-            ItemKind::LeatherBoots => "leather boots",
-            ItemKind::IronBoots => "iron boots",
-            ItemKind::ElvenBoots => "elven boots",
-            ItemKind::GoblinSword => "goblin sword",
-            ItemKind::GoblinArmor => "goblin armor",
-            ItemKind::Rapier => "rapier",
-            ItemKind::ShortSword => "short sword",
-            ItemKind::EarringOfLight => "earring of light",
-            ItemKind::RingOfWisdom => "ring of wisdom",
-            ItemKind::RingOfPresence => "ring of presence",
-            ItemKind::EarringOfFortitude => "earring of fortitude",
-            ItemKind::EarringOfInsight => "earring of insight",
-            ItemKind::EarringOfWisdom => "earring of wisdom",
-            ItemKind::EarringOfStrength => "earring of strength",
-            ItemKind::EarringOfWarding => "earring of warding",
-            ItemKind::RingOfFocus => "ring of focus",
-            ItemKind::RingOfWarding => "ring of warding",
-            ItemKind::RingOfTheSage => "ring of the sage",
-            ItemKind::RingOfVigor => "ring of vigor",
-            ItemKind::RingOfSeeking => "ring of seeking",
-            ItemKind::RingOfLight => "ring of light",
-            ItemKind::Scythe => "scythe",
-            ItemKind::BootsOfSwiftness => "boots of swiftness",
-            ItemKind::RingOfHaste => "ring of haste",
-            ItemKind::FlamingLongsword => "flaming longsword",
-            ItemKind::FrostLongsword => "frost longsword",
-            ItemKind::Warhammer => "warhammer",
-            ItemKind::HolyBlade => "holy blade",
-            ItemKind::UnholyBlade => "unholy blade",
-            ItemKind::RadiantMace => "radiant mace",
-            ItemKind::NecroticScythe => "necrotic scythe",
-            ItemKind::Battleaxe => "battleaxe",
-            ItemKind::Flail => "flail",
-            ItemKind::ScaleMail => "scale mail",
-            ItemKind::TowerShield => "tower shield",
-            ItemKind::GreatHelm => "great helm",
-            ItemKind::Spear => "spear",
-            ItemKind::Trident => "trident",
-            ItemKind::Claymore => "claymore",
-            ItemKind::Robes => "robes",
-            ItemKind::Lantern => "lantern",
-            ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollDestroyArmor
-            | ItemKind::ScrollEnchantWeapon
-            | ItemKind::ScrollDestroyWeapon
-            | ItemKind::ScrollIdentify => "unidentified scroll",
-            ItemKind::FoodRation => "food ration",
-            ItemKind::FoodBread => "loaf of bread",
-            ItemKind::FoodCheese => "wheel of cheese",
-            ItemKind::FoodApple => "red apple",
-            ItemKind::FoodJerky => "strip of jerky",
-            ItemKind::FoodMeat => "raw meat",
-            ItemKind::ShortBow => "short bow",
-            ItemKind::Bow => "bow",
-            ItemKind::Longbow => "longbow",
-            ItemKind::Crossbow => "crossbow",
-            ItemKind::SiegeBallista => "siege ballista",
-        }
+        self.def().name
+    }
+
+    pub(crate) fn plural_name(self) -> &'static str {
+        let def = self.def();
+        if def.plural.is_empty() { def.name } else { def.plural }
     }
 
     pub(crate) fn is_ranged_weapon(self) -> bool {
-        matches!(
-            self,
-            ItemKind::ShortBow
-                | ItemKind::Bow
-                | ItemKind::Longbow
-                | ItemKind::Crossbow
-                | ItemKind::SiegeBallista
-        )
+        self.def().ranged.is_some()
     }
 
     pub(crate) fn ranged_profile(self) -> Option<RangedProfile> {
-        match self {
-            ItemKind::ShortBow => Some(RangedProfile {
-                min_range: 1,
-                ideal_min: 2,
-                ideal_max: 4,
-                max_range: 6,
-            }),
-            ItemKind::Bow => Some(RangedProfile {
-                min_range: 1,
-                ideal_min: 3,
-                ideal_max: 5,
-                max_range: 7,
-            }),
-            ItemKind::Longbow => Some(RangedProfile {
-                min_range: 1,
-                ideal_min: 4,
-                ideal_max: 6,
-                max_range: 9,
-            }),
-            ItemKind::Crossbow => Some(RangedProfile {
-                min_range: 1,
-                ideal_min: 2,
-                ideal_max: 6,
-                max_range: 8,
-            }),
-            ItemKind::SiegeBallista => Some(RangedProfile {
-                min_range: 3,
-                ideal_min: 4,
-                ideal_max: 8,
-                max_range: 10,
-            }),
-            _ => None,
-        }
+        self.def().ranged
     }
 
     pub(crate) fn is_food(self) -> bool {
-        matches!(
-            self,
-            ItemKind::FoodRation
-                | ItemKind::FoodBread
-                | ItemKind::FoodCheese
-                | ItemKind::FoodApple
-                | ItemKind::FoodJerky
-                | ItemKind::FoodMeat
-        )
+        self.def().category == ItemCategory::Food
     }
 
     pub(crate) fn food_nutrition(self) -> i32 {
-        match self {
-            ItemKind::FoodRation => 400,
-            ItemKind::FoodBread => 250,
-            ItemKind::FoodCheese => 300,
-            ItemKind::FoodApple => 120,
-            ItemKind::FoodJerky => 200,
-            ItemKind::FoodMeat => 200,
-            _ => 0,
-        }
-    }
-
-    pub(crate) fn food_plural_name(self) -> &'static str {
-        match self {
-            ItemKind::FoodRation => "food rations",
-            ItemKind::FoodBread => "loaves of bread",
-            ItemKind::FoodCheese => "wheels of cheese",
-            ItemKind::FoodApple => "red apples",
-            ItemKind::FoodJerky => "strips of jerky",
-            ItemKind::FoodMeat => "portions of raw meat",
-            _ => self.name(),
-        }
+        self.def().nutrition
     }
 
     pub(crate) fn is_scroll(self) -> bool {
-        matches!(
-            self,
-            ItemKind::ScrollEnchantArmor
-                | ItemKind::ScrollDestroyArmor
-                | ItemKind::ScrollEnchantWeapon
-                | ItemKind::ScrollDestroyWeapon
-                | ItemKind::ScrollIdentify
-        )
+        self.def().category == ItemCategory::Scroll
+    }
+
+    /// Position of a scroll in the per-game label table and in the saved
+    /// identification bits.
+    pub(super) fn scroll_index(self) -> Option<usize> {
+        [
+            ItemKind::ScrollEnchantArmor,
+            ItemKind::ScrollDestroyArmor,
+            ItemKind::ScrollEnchantWeapon,
+            ItemKind::ScrollDestroyWeapon,
+            ItemKind::ScrollIdentify,
+        ]
+        .iter()
+        .position(|&kind| kind == self)
     }
 
     pub(crate) fn spell_name(self) -> &'static str {
-        match self {
-            ItemKind::ScrollEnchantArmor => "enchant armor",
-            ItemKind::ScrollDestroyArmor => "destroy armor",
-            ItemKind::ScrollEnchantWeapon => "enchant weapon",
-            ItemKind::ScrollDestroyWeapon => "destroy weapon",
-            ItemKind::ScrollIdentify => "identify",
-            _ => "",
-        }
+        self.def().spell
     }
 
     pub(crate) fn can_be_enchanted_armor(self) -> bool {
-        self.is_gear()
-            && !self.is_weapon()
-            && !self.is_jewelry()
-            && !self.is_scroll()
-            && self != ItemKind::Lantern
+        self.def().category == ItemCategory::Armor
     }
 
-    /// Natural indefinite article/phrase for messages such as pickups.
     pub(crate) fn article(self) -> &'static str {
-        match self {
-            ItemKind::ClothGloves
-            | ItemKind::LeatherGloves
-            | ItemKind::GauntletsOfStrength
-            | ItemKind::ClothTrousers
-            | ItemKind::LeatherTrousers
-            | ItemKind::StuddedTrousers
-            | ItemKind::SoftBoots
-            | ItemKind::LeatherBoots
-            | ItemKind::IronBoots
-            | ItemKind::ElvenBoots => "a pair of",
-            ItemKind::PaddedArmor
-            | ItemKind::LeatherArmor
-            | ItemKind::ChainMail
-            | ItemKind::PlateArmor
-            | ItemKind::RunicArmor
-            | ItemKind::GoblinArmor
-            | ItemKind::ScaleMail
-            | ItemKind::Robes => "a suit of",
-            ItemKind::IronLongsword
-            | ItemKind::IronHelmet
-            | ItemKind::CopperEarring
-            | ItemKind::SilverEarring
-            | ItemKind::RubyEarring
-            | ItemKind::EarringOfFortitude
-            | ItemKind::EarringOfInsight
-            | ItemKind::EarringOfWisdom
-            | ItemKind::EarringOfStrength
-            | ItemKind::EarringOfWarding
-            | ItemKind::EarringOfLight => "an",
-            ItemKind::FoodMeat => "some",
-            _ => "a",
-        }
+        self.def().article
     }
 
     pub(crate) fn is_gear(self) -> bool {
@@ -648,642 +829,108 @@ impl ItemKind {
     }
 
     pub(crate) fn is_identifiable_gear(self) -> bool {
-        self.is_weapon() || self.can_be_enchanted_armor() || self.is_jewelry()
+        matches!(
+            self.def().category,
+            ItemCategory::Weapon | ItemCategory::Armor | ItemCategory::Jewelry
+        )
     }
 
     pub(crate) fn is_potion(self) -> bool {
-        matches!(
-            self,
-            ItemKind::Potion | ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion
-        )
+        self.def().category == ItemCategory::Potion
     }
 
     pub(crate) fn is_magic(self) -> bool {
-        matches!(
-            self,
-            ItemKind::RunedSword
-                | ItemKind::HelmOfInsight
-                | ItemKind::RunicArmor
-                | ItemKind::GauntletsOfStrength
-                | ItemKind::ElvenBoots
-                | ItemKind::BootsOfSwiftness
-                | ItemKind::FlamingLongsword
-                | ItemKind::FrostLongsword
-                | ItemKind::HolyBlade
-                | ItemKind::UnholyBlade
-                | ItemKind::RadiantMace
-                | ItemKind::NecroticScythe
-                | ItemKind::Battleaxe
-                | ItemKind::Flail
-        )
+        self.def().magic
     }
 
     pub(crate) fn is_jewelry(self) -> bool {
-        matches!(
-            self,
-            ItemKind::CopperEarring
-                | ItemKind::SilverEarring
-                | ItemKind::RubyEarring
-                | ItemKind::CopperRing
-                | ItemKind::SilverRing
-                | ItemKind::GoldRing
-                | ItemKind::RubyRing
-                | ItemKind::RingOfPower
-                | ItemKind::EarringOfLight
-                | ItemKind::RingOfWisdom
-                | ItemKind::RingOfPresence
-                | ItemKind::RingOfLight
-                | ItemKind::RingOfHaste
-                | ItemKind::EarringOfFortitude
-                | ItemKind::EarringOfInsight
-                | ItemKind::EarringOfWisdom
-                | ItemKind::EarringOfStrength
-                | ItemKind::EarringOfWarding
-                | ItemKind::RingOfFocus
-                | ItemKind::RingOfWarding
-                | ItemKind::RingOfTheSage
-                | ItemKind::RingOfVigor
-                | ItemKind::RingOfSeeking
-        )
+        self.def().category == ItemCategory::Jewelry
     }
 
-    /// Weight in abstract encumbrance units. Non-jewelry items have a positive
-    /// weight, jewelry is weightless, and a pile of gold is counted per 100
-    /// coins when carried.
     pub(crate) fn weight(self) -> i32 {
-        match self {
-            ItemKind::Potion
-            | ItemKind::CurePoisonPotion
-            | ItemKind::CureDiseasePotion
-            | ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollDestroyArmor
-            | ItemKind::ScrollEnchantWeapon
-            | ItemKind::ScrollDestroyWeapon
-            | ItemKind::ScrollIdentify
-            | ItemKind::FoodRation
-            | ItemKind::FoodBread
-            | ItemKind::FoodCheese
-            | ItemKind::FoodApple
-            | ItemKind::FoodJerky
-            | ItemKind::FoodMeat => 1,
-            ItemKind::Gold => 1,
-            ItemKind::RustyDagger => 1,
-            ItemKind::Rapier | ItemKind::ShortSword | ItemKind::GoblinSword => 2,
-            ItemKind::IronLongsword
-            | ItemKind::SteelLongsword
-            | ItemKind::SilveredSword
-            | ItemKind::RunedSword
-            | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword
-            | ItemKind::Spear
-            | ItemKind::Trident => 3,
-            ItemKind::Scythe
-            | ItemKind::Warhammer
-            | ItemKind::HolyBlade
-            | ItemKind::UnholyBlade
-            | ItemKind::RadiantMace
-            | ItemKind::NecroticScythe
-            | ItemKind::Battleaxe
-            | ItemKind::Flail => 4,
-            ItemKind::Claymore => 5,
-            ItemKind::ShortBow => 2,
-            ItemKind::Bow => 3,
-            ItemKind::Longbow | ItemKind::Crossbow => 4,
-            ItemKind::SiegeBallista => 12,
-            ItemKind::WoodenShield => 2,
-            ItemKind::SteelShield => 3,
-            ItemKind::TowerShield => 5,
-            ItemKind::PaddedArmor => 3,
-            ItemKind::LeatherArmor | ItemKind::GoblinArmor => 4,
-            ItemKind::ChainMail | ItemKind::ScaleMail => 6,
-            ItemKind::PlateArmor | ItemKind::RunicArmor => 9,
-            ItemKind::LeatherCap
-            | ItemKind::ClothGloves
-            | ItemKind::LeatherGloves
-            | ItemKind::ClothTrousers
-            | ItemKind::LeatherTrousers
-            | ItemKind::SoftBoots
-            | ItemKind::LeatherBoots
-            | ItemKind::ElvenBoots
-            | ItemKind::BootsOfSwiftness
-            | ItemKind::Robes => 1,
-            ItemKind::CopperEarring
-            | ItemKind::SilverEarring
-            | ItemKind::RubyEarring
-            | ItemKind::CopperRing
-            | ItemKind::SilverRing
-            | ItemKind::GoldRing
-            | ItemKind::RubyRing
-            | ItemKind::RingOfPower
-            | ItemKind::EarringOfLight
-            | ItemKind::RingOfWisdom
-            | ItemKind::RingOfPresence
-            | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste
-            | ItemKind::EarringOfFortitude
-            | ItemKind::EarringOfInsight
-            | ItemKind::EarringOfWisdom
-            | ItemKind::EarringOfStrength
-            | ItemKind::EarringOfWarding
-            | ItemKind::RingOfFocus
-            | ItemKind::RingOfWarding
-            | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor
-            | ItemKind::RingOfSeeking => 0,
-            ItemKind::IronHelmet
-            | ItemKind::HelmOfInsight
-            | ItemKind::GreatHelm
-            | ItemKind::StuddedTrousers
-            | ItemKind::IronBoots
-            | ItemKind::GauntletsOfStrength => 2,
-            ItemKind::Lantern => 2,
-        }
+        self.def().weight
     }
 
     pub(crate) fn min_depth(self) -> u32 {
-        match self {
-            ItemKind::RustyDagger
-            | ItemKind::WoodenShield
-            | ItemKind::LeatherCap
-            | ItemKind::CopperEarring
-            | ItemKind::PaddedArmor
-            | ItemKind::CopperRing
-            | ItemKind::ClothGloves
-            | ItemKind::ClothTrousers
-            | ItemKind::SoftBoots
-            | ItemKind::Lantern => 1,
-            ItemKind::IronLongsword
-            | ItemKind::ShortSword
-            | ItemKind::LeatherArmor
-            | ItemKind::LeatherGloves
-            | ItemKind::LeatherTrousers
-            | ItemKind::LeatherBoots
-            | ItemKind::GoblinSword
-            | ItemKind::GoblinArmor
-            | ItemKind::SilverEarring
-            | ItemKind::SilverRing
-            | ItemKind::Warhammer
-            | ItemKind::ScaleMail
-            | ItemKind::Spear
-            | ItemKind::Robes => 2,
-            ItemKind::SteelShield
-            | ItemKind::IronHelmet
-            | ItemKind::StuddedTrousers
-            | ItemKind::Rapier
-            | ItemKind::RubyEarring
-            | ItemKind::GoldRing
-            | ItemKind::EarringOfLight
-            | ItemKind::RingOfWisdom
-            | ItemKind::EarringOfFortitude => 3,
-            ItemKind::SteelLongsword
-            | ItemKind::ChainMail
-            | ItemKind::IronBoots
-            | ItemKind::Scythe
-            | ItemKind::RingOfLight
-            | ItemKind::RadiantMace
-            | ItemKind::Battleaxe
-            | ItemKind::Flail
-            | ItemKind::TowerShield
-            | ItemKind::GreatHelm
-            | ItemKind::Trident
-            | ItemKind::EarringOfInsight
-            | ItemKind::EarringOfWisdom
-            | ItemKind::EarringOfStrength
-            | ItemKind::RingOfFocus => 4,
-            ItemKind::SilveredSword
-            | ItemKind::PlateArmor
-            | ItemKind::GauntletsOfStrength
-            | ItemKind::RubyRing
-            | ItemKind::RingOfPower
-            | ItemKind::RingOfPresence
-            | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor => 6,
-            ItemKind::HelmOfInsight | ItemKind::ElvenBoots | ItemKind::RingOfHaste => 7,
-            ItemKind::BootsOfSwiftness
-            | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword
-            | ItemKind::Claymore => 6,
-            ItemKind::HolyBlade | ItemKind::UnholyBlade => 7,
-            ItemKind::RunedSword | ItemKind::RunicArmor | ItemKind::NecroticScythe => 8,
-            ItemKind::Potion
-            | ItemKind::Gold
-            | ItemKind::ScrollIdentify
-            | ItemKind::FoodRation
-            | ItemKind::FoodBread
-            | ItemKind::FoodCheese
-            | ItemKind::FoodApple
-            | ItemKind::FoodJerky
-            | ItemKind::FoodMeat => 1,
-            ItemKind::ShortBow => 2,
-            ItemKind::Bow => 3,
-            ItemKind::Longbow | ItemKind::Crossbow => 4,
-            ItemKind::SiegeBallista => 7,
-            ItemKind::CurePoisonPotion
-            | ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollEnchantWeapon => 2,
-            ItemKind::CureDiseasePotion
-            | ItemKind::ScrollDestroyArmor
-            | ItemKind::ScrollDestroyWeapon => 3,
-            ItemKind::EarringOfWarding | ItemKind::RingOfWarding | ItemKind::RingOfSeeking => 5,
-        }
+        self.def().min_depth
     }
 
     pub(crate) fn slots(self) -> &'static [GearSlot] {
-        match self {
-            ItemKind::RustyDagger
-            | ItemKind::IronLongsword
-            | ItemKind::SteelLongsword
-            | ItemKind::SilveredSword
-            | ItemKind::RunedSword
-            | ItemKind::GoblinSword
-            | ItemKind::Rapier
-            | ItemKind::ShortSword
-            | ItemKind::Scythe
-            | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword
-            | ItemKind::Warhammer
-            | ItemKind::HolyBlade
-            | ItemKind::UnholyBlade
-            | ItemKind::RadiantMace
-            | ItemKind::NecroticScythe
-            | ItemKind::Battleaxe
-            | ItemKind::Flail
-            | ItemKind::Spear
-            | ItemKind::Trident
-            | ItemKind::Claymore
-            | ItemKind::ShortBow
-            | ItemKind::Bow
-            | ItemKind::Longbow
-            | ItemKind::Crossbow
-            | ItemKind::SiegeBallista
-            | ItemKind::Lantern => &WEAPON_SLOTS,
-            ItemKind::WoodenShield
-            | ItemKind::SteelShield
-            | ItemKind::TowerShield => &LEFT_HAND_ONLY,
-            ItemKind::LeatherCap
-            | ItemKind::IronHelmet
-            | ItemKind::HelmOfInsight
-            | ItemKind::GreatHelm => &HEAD_ONLY,
-            ItemKind::CopperEarring
-            | ItemKind::SilverEarring
-            | ItemKind::RubyEarring
-            | ItemKind::EarringOfLight
-            | ItemKind::EarringOfFortitude
-            | ItemKind::EarringOfInsight
-            | ItemKind::EarringOfWisdom
-            | ItemKind::EarringOfStrength
-            | ItemKind::EarringOfWarding => &EAR_SLOTS,
-            ItemKind::PaddedArmor
-            | ItemKind::LeatherArmor
-            | ItemKind::ChainMail
-            | ItemKind::PlateArmor
-            | ItemKind::RunicArmor
-            | ItemKind::GoblinArmor
-            | ItemKind::ScaleMail
-            | ItemKind::Robes => &ARMOR_ONLY,
-            ItemKind::CopperRing
-            | ItemKind::SilverRing
-            | ItemKind::GoldRing
-            | ItemKind::RubyRing
-            | ItemKind::RingOfPower
-            | ItemKind::RingOfWisdom
-            | ItemKind::RingOfPresence
-            | ItemKind::RingOfLight
-            | ItemKind::RingOfHaste
-            | ItemKind::RingOfFocus
-            | ItemKind::RingOfWarding
-            | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor
-            | ItemKind::RingOfSeeking => &RING_SLOTS,
-            ItemKind::ClothGloves | ItemKind::LeatherGloves | ItemKind::GauntletsOfStrength => {
-                &GLOVES_ONLY
-            }
-            ItemKind::ClothTrousers | ItemKind::LeatherTrousers | ItemKind::StuddedTrousers => {
-                &TROUSERS_ONLY
-            }
-            ItemKind::SoftBoots
-            | ItemKind::LeatherBoots
-            | ItemKind::IronBoots
-            | ItemKind::ElvenBoots
-            | ItemKind::BootsOfSwiftness => &BOOTS_ONLY,
-            ItemKind::Potion
-            | ItemKind::CurePoisonPotion
-            | ItemKind::CureDiseasePotion
-            | ItemKind::Gold
-            | ItemKind::ScrollEnchantArmor
-            | ItemKind::ScrollDestroyArmor
-            | ItemKind::ScrollEnchantWeapon
-            | ItemKind::ScrollDestroyWeapon
-            | ItemKind::ScrollIdentify
-            | ItemKind::FoodRation
-            | ItemKind::FoodBread
-            | ItemKind::FoodCheese
-            | ItemKind::FoodApple
-            | ItemKind::FoodJerky
-            | ItemKind::FoodMeat => &NO_SLOTS,
-        }
+        self.def().slots
     }
 
-    /// Bonuses to STR, DEX, CON, INT, WIS, CHA while equipped.
     pub(crate) fn attribute_bonuses(self) -> [i32; 6] {
-        match self {
-            ItemKind::HelmOfInsight => [0, 0, 0, 1, 1, 0],
-            ItemKind::SilverEarring => [0, 1, 0, 0, 0, 0],
-            ItemKind::RubyEarring => [0, 0, 0, 0, 0, 1],
-            ItemKind::SilverRing => [0, 1, 0, 0, 0, 0],
-            ItemKind::GoldRing => [0, 0, 1, 0, 0, 0],
-            ItemKind::RubyRing => [0, 0, -1, 2, 0, 0],
-            ItemKind::RingOfPower => [2, -1, 0, 0, 0, 0],
-            ItemKind::RingOfWisdom => [0, 0, 0, 0, 1, 0],
-            ItemKind::RingOfPresence => [0, 0, 0, -1, 0, 2],
-            ItemKind::EarringOfFortitude => [0, 0, 1, 0, 0, 0],
-            ItemKind::EarringOfInsight | ItemKind::RingOfFocus => [0, 0, 0, 1, 0, 0],
-            ItemKind::EarringOfWisdom => [0, 0, 0, 0, 1, 0],
-            ItemKind::EarringOfStrength => [1, 0, 0, 0, 0, 0],
-            ItemKind::RingOfTheSage => [-1, 0, 0, 1, 1, 0],
-            ItemKind::RingOfVigor => [1, -1, 1, 0, 0, 0],
-            ItemKind::GauntletsOfStrength => [2, 0, 0, 0, 0, 0],
-            ItemKind::ElvenBoots => [0, 1, 0, 0, 0, 0],
-            _ => [0; 6],
-        }
+        self.def().attributes
     }
 
     pub(crate) fn sight_bonus(self) -> i32 {
-        match self {
-            ItemKind::EarringOfLight | ItemKind::RingOfLight => 3,
-            ItemKind::Lantern => 5,
-            ItemKind::RadiantMace => 1,
-            _ => 0,
-        }
+        self.def().sight_bonus
     }
 
-    /// Speed bonus in tenths (2 = +0.2).
     pub(crate) fn speed_bonus(self) -> i32 {
-        match self {
-            ItemKind::BootsOfSwiftness | ItemKind::RingOfHaste => 2,
-            _ => 0,
-        }
+        self.def().speed_bonus
     }
 
-    /// Percentage chance each turn to perform a free search.
     pub(crate) fn search_chance(self) -> u32 {
-        match self {
-            ItemKind::RingOfSeeking => RING_OF_SEEKING_SEARCH_CHANCE,
-            _ => 0,
-        }
+        self.def().search_chance
     }
 
-    /// Percentage increase to hunger from wearing this jewelry.
     pub(crate) fn hunger_increase_percent(self) -> u32 {
-        match self {
-            ItemKind::CopperEarring
-            | ItemKind::CopperRing
-            | ItemKind::SilverEarring
-            | ItemKind::SilverRing
-            | ItemKind::RubyEarring
-            | ItemKind::GoldRing
-            | ItemKind::EarringOfLight
-            | ItemKind::RingOfWisdom
-            | ItemKind::RingOfLight
-            | ItemKind::EarringOfFortitude => 5,
-            ItemKind::EarringOfInsight
-            | ItemKind::EarringOfWisdom
-            | ItemKind::EarringOfStrength
-            | ItemKind::RingOfFocus => 8,
-            ItemKind::EarringOfWarding
-            | ItemKind::RingOfWarding
-            | ItemKind::RingOfSeeking => 10,
-            ItemKind::RubyRing
-            | ItemKind::RingOfPower
-            | ItemKind::RingOfPresence
-            | ItemKind::RingOfTheSage
-            | ItemKind::RingOfVigor => 15,
-            ItemKind::RingOfHaste => 25,
-            _ => 0,
-        }
+        self.def().hunger_percent
     }
 
     pub(crate) fn is_weapon(self) -> bool {
-        matches!(
-            self,
-            ItemKind::RustyDagger
-                | ItemKind::Rapier
-                | ItemKind::ShortSword
-                | ItemKind::IronLongsword
-                | ItemKind::SteelLongsword
-                | ItemKind::SilveredSword
-                | ItemKind::RunedSword
-                | ItemKind::GoblinSword
-                | ItemKind::Scythe
-                | ItemKind::FlamingLongsword
-                | ItemKind::FrostLongsword
-                | ItemKind::Warhammer
-                | ItemKind::HolyBlade
-                | ItemKind::UnholyBlade
-                | ItemKind::RadiantMace
-                | ItemKind::NecroticScythe
-                | ItemKind::Battleaxe
-                | ItemKind::Flail
-                | ItemKind::Spear
-                | ItemKind::Trident
-                | ItemKind::Claymore
-                | ItemKind::ShortBow
-                | ItemKind::Bow
-                | ItemKind::Longbow
-                | ItemKind::Crossbow
-                | ItemKind::SiegeBallista
-        )
+        self.def().category == ItemCategory::Weapon
     }
 
     pub(crate) fn weapon_dice(self) -> Dice {
-        match self {
-            ItemKind::RustyDagger => Dice::new(1, 4),
-            ItemKind::Rapier | ItemKind::ShortSword => Dice::new(1, 6),
-            ItemKind::IronLongsword
-            | ItemKind::GoblinSword
-            | ItemKind::FlamingLongsword
-            | ItemKind::FrostLongsword
-            | ItemKind::Warhammer
-            | ItemKind::RadiantMace
-            | ItemKind::Flail
-            | ItemKind::Spear => Dice::new(1, 8),
-            ItemKind::SteelLongsword
-            | ItemKind::SilveredSword
-            | ItemKind::Scythe
-            | ItemKind::HolyBlade
-            | ItemKind::UnholyBlade
-            | ItemKind::NecroticScythe
-            | ItemKind::Battleaxe
-            | ItemKind::Trident => Dice::new(1, 10),
-            ItemKind::RunedSword | ItemKind::Claymore => Dice::new(1, 12),
-            ItemKind::ShortBow => Dice::new(1, 6),
-            ItemKind::Bow => Dice::new(1, 8),
-            ItemKind::Longbow | ItemKind::Crossbow => Dice::new(1, 10),
-            ItemKind::SiegeBallista => Dice::new(2, 8),
-            _ => Dice::new(1, 2),
-        }
+        self.def().dice
     }
 
     pub(crate) fn critical_multiplier(self) -> i32 {
-        match self {
-            ItemKind::Scythe | ItemKind::NecroticScythe => 3,
-            _ => 2,
-        }
+        self.def().critical_multiplier
     }
 
     pub(crate) fn damage_type(self) -> DamageType {
-        match self {
-            ItemKind::RustyDagger
-            | ItemKind::Rapier
-            | ItemKind::ShortSword
-            | ItemKind::Spear
-            | ItemKind::Trident
-            | ItemKind::ShortBow
-            | ItemKind::Bow
-            | ItemKind::Longbow
-            | ItemKind::Crossbow
-            | ItemKind::SiegeBallista => DamageType::Piercing,
-            ItemKind::Warhammer | ItemKind::Flail => DamageType::Bludgeoning,
-            ItemKind::FlamingLongsword => DamageType::Fire,
-            ItemKind::FrostLongsword => DamageType::Cold,
-            ItemKind::HolyBlade => DamageType::Holy,
-            ItemKind::UnholyBlade => DamageType::Unholy,
-            ItemKind::RadiantMace => DamageType::Radiant,
-            ItemKind::NecroticScythe => DamageType::Necrotic,
-            _ => DamageType::Slashing,
-        }
+        self.def().damage_type
     }
 
     pub(crate) fn weapon_uses_dexterity(self) -> bool {
-        matches!(self, ItemKind::RustyDagger | ItemKind::Rapier)
-            || self.is_ranged_weapon()
+        self.def().uses_dexterity
     }
 
     pub(crate) fn is_light_weapon(self) -> bool {
-        matches!(
-            self,
-            ItemKind::RustyDagger | ItemKind::Rapier | ItemKind::GoblinSword
-        )
+        self.def().light
     }
 
     pub(crate) fn attack_verb(self) -> &'static str {
-        match self {
-            ItemKind::RustyDagger => "stabs",
-            ItemKind::Rapier | ItemKind::Spear | ItemKind::Trident => "pierces",
-            ItemKind::GoblinSword => "hacks",
-            ItemKind::Warhammer => "crushes",
-            ItemKind::Battleaxe | ItemKind::Claymore => "cleaves",
-            ItemKind::Flail => "bashes",
-            ItemKind::RadiantMace => "smashes",
-            ItemKind::Scythe | ItemKind::NecroticScythe => "reaps",
-            ItemKind::ShortBow
-            | ItemKind::Bow
-            | ItemKind::Longbow
-            | ItemKind::Crossbow
-            | ItemKind::SiegeBallista => "shoots",
-            _ => "slashes",
-        }
+        self.def().verb
     }
 
-    /// Base armor class contribution when equipped.
     pub(crate) fn gear_ac(self) -> i32 {
-        match self {
-            ItemKind::PaddedArmor | ItemKind::Robes => 1,
-            ItemKind::LeatherArmor => 2,
-            ItemKind::GoblinArmor => 3,
-            ItemKind::ChainMail => 4,
-            ItemKind::ScaleMail => 4,
-            ItemKind::PlateArmor => 6,
-            ItemKind::RunicArmor => 7,
-            ItemKind::WoodenShield => 1,
-            ItemKind::SteelShield => 2,
-            ItemKind::TowerShield => 3,
-            ItemKind::LeatherCap => 0,
-            ItemKind::IronHelmet | ItemKind::HelmOfInsight => 1,
-            ItemKind::GreatHelm => 2,
-            ItemKind::CopperRing | ItemKind::CopperEarring => 1,
-            ItemKind::EarringOfWarding | ItemKind::RingOfWarding => 2,
-            ItemKind::LeatherTrousers
-            | ItemKind::ClothGloves
-            | ItemKind::LeatherGloves
-            | ItemKind::LeatherBoots => 0,
-            ItemKind::GauntletsOfStrength
-            | ItemKind::StuddedTrousers
-            | ItemKind::IronBoots => 1,
-            ItemKind::ClothTrousers
-            | ItemKind::SoftBoots
-            | ItemKind::ElvenBoots
-            | ItemKind::BootsOfSwiftness => 0,
-            _ => 0,
-        }
+        self.def().armor_class
     }
 
     /// Extra AC (or penalty) against a specific damage type while worn.
     pub(crate) fn ac_modifier_vs(self, damage_type: DamageType) -> i32 {
-        use DamageType::*;
-        match (self, damage_type) {
-            (ItemKind::PaddedArmor | ItemKind::Robes, Cold) => 1,
-            (ItemKind::PaddedArmor | ItemKind::Robes, Fire) => -1,
-            (ItemKind::LeatherArmor, Bludgeoning) => 1,
-            (ItemKind::LeatherArmor, Fire) => -1,
-            (ItemKind::ChainMail, Slashing) => 2,
-            (ItemKind::ChainMail, Bludgeoning) => -2,
-            (ItemKind::PlateArmor, Slashing) => 2,
-            (ItemKind::PlateArmor, Piercing) => 1,
-            (ItemKind::PlateArmor, Bludgeoning) => -2,
-            (ItemKind::RunicArmor, Fire) | (ItemKind::RunicArmor, Cold) => 2,
-            (ItemKind::RunicArmor, Unholy) => -1,
-            (ItemKind::GoblinArmor, Piercing) => 1,
-            (ItemKind::GoblinArmor, Holy) => -1,
-            (ItemKind::WoodenShield, Piercing) => 1,
-            (ItemKind::WoodenShield, Fire) => -1,
-            (ItemKind::SteelShield, Slashing) | (ItemKind::SteelShield, Piercing) => 1,
-            (ItemKind::SteelShield, Bludgeoning) => -1,
-            (ItemKind::LeatherCap, Cold) => 1,
-            (ItemKind::LeatherCap, Fire) => -1,
-            (ItemKind::IronHelmet, Slashing) => 1,
-            (ItemKind::IronHelmet, Bludgeoning) => -1,
-            (ItemKind::ScaleMail, Slashing) => 1,
-            (ItemKind::ScaleMail, Piercing) => -1,
-            (ItemKind::TowerShield, Piercing) => 2,
-            (ItemKind::TowerShield, Slashing) => 1,
-            (ItemKind::TowerShield, Bludgeoning) => -2,
-            (ItemKind::GreatHelm, Slashing) => 1,
-            (ItemKind::GreatHelm, Piercing) => -1,
-            _ => 0,
-        }
+        modifier_for(self.def().armor_class_vs, damage_type)
     }
 
     /// Flat damage soaked from the first points of a specific damage type.
     pub(crate) fn soak_vs(self, damage_type: DamageType) -> i32 {
-        use DamageType::*;
-        match (self, damage_type) {
-            (ItemKind::PaddedArmor | ItemKind::Robes, Cold) => 1,
-            (ItemKind::ChainMail, Slashing) => 1,
-            (ItemKind::PlateArmor, Slashing) | (ItemKind::PlateArmor, Piercing) => 1,
-            (ItemKind::RunicArmor, Fire)
-            | (ItemKind::RunicArmor, Cold)
-            | (ItemKind::RunicArmor, Necrotic) => 1,
-            (ItemKind::ScaleMail, Slashing) | (ItemKind::TowerShield, Piercing) => 1,
-            _ => 0,
-        }
+        modifier_for(self.def().soak_vs, damage_type)
     }
 
-    /// Heaviest armor category: 0 light, 1 medium, 2 heavy.
     pub(crate) fn armor_weight(self) -> u8 {
-        match self {
-            ItemKind::PlateArmor | ItemKind::RunicArmor | ItemKind::TowerShield => 2,
-            ItemKind::ScaleMail
-            | ItemKind::GreatHelm
-            | ItemKind::ChainMail
-            | ItemKind::GoblinArmor
-            | ItemKind::SteelShield
-            | ItemKind::IronHelmet
-            | ItemKind::IronBoots
-            | ItemKind::StuddedTrousers => 1,
-            _ => 0,
-        }
+        self.def().armor_weight
     }
+}
+
+fn modifier_for(modifiers: &[(DamageType, i32)], damage_type: DamageType) -> i32 {
+    modifiers
+        .iter()
+        .find(|(kind, _)| *kind == damage_type)
+        .map_or(0, |&(_, amount)| amount)
 }
 
 #[derive(Clone, Copy)]
@@ -1873,13 +1520,7 @@ impl PotionStack {
         if self.count == 1 {
             alloc::string::String::from(self.kind.name())
         } else {
-            let name = match self.kind {
-                ItemKind::Potion => "healing potions",
-                ItemKind::CurePoisonPotion => "potions of cure poison",
-                ItemKind::CureDiseasePotion => "potions of cure disease",
-                _ => self.kind.name(),
-            };
-            alloc::format!("{} {}", self.count, name)
+            alloc::format!("{} {}", self.count, self.kind.plural_name())
         }
     }
 }
@@ -1926,7 +1567,7 @@ impl FoodStack {
         if self.count == 1 {
             alloc::string::String::from(self.kind.name())
         } else {
-            alloc::format!("{} {}", self.count, self.kind.food_plural_name())
+            alloc::format!("{} {}", self.count, self.kind.plural_name())
         }
     }
 }

@@ -18,28 +18,14 @@ impl DungeonState {
     }
 
     pub(super) fn is_scroll_identified(&self, kind: ItemKind) -> bool {
-        let bit = match kind {
-            ItemKind::ScrollEnchantArmor => 1,
-            ItemKind::ScrollDestroyArmor => 2,
-            ItemKind::ScrollEnchantWeapon => 4,
-            ItemKind::ScrollDestroyWeapon => 8,
-            ItemKind::ScrollIdentify => 16,
-            _ => 0,
-        };
-        bit != 0 && self.scrolls_identified & bit != 0
+        kind.scroll_index()
+            .is_some_and(|index| self.scrolls_identified & (1 << index) != 0)
     }
 
     pub(crate) fn scroll_label(&self, kind: ItemKind) -> &'static str {
-        let index = match kind {
-            ItemKind::ScrollEnchantArmor => self.scroll_labels[0],
-            ItemKind::ScrollDestroyArmor => self.scroll_labels[1],
-            ItemKind::ScrollEnchantWeapon => self.scroll_labels[2],
-            ItemKind::ScrollDestroyWeapon => self.scroll_labels[3],
-            ItemKind::ScrollIdentify => self.scroll_labels[4],
-            _ => 0,
-        };
+        let label = kind.scroll_index().map_or(0, |index| self.scroll_labels[index]);
         SCROLL_LABELS
-            .get(index as usize)
+            .get(label as usize)
             .copied()
             .unwrap_or(SCROLL_LABELS[0])
     }
@@ -60,15 +46,9 @@ impl DungeonState {
     }
 
     fn mark_scroll_identified(&mut self, kind: ItemKind) {
-        let bit = match kind {
-            ItemKind::ScrollEnchantArmor => 1,
-            ItemKind::ScrollDestroyArmor => 2,
-            ItemKind::ScrollEnchantWeapon => 4,
-            ItemKind::ScrollDestroyWeapon => 8,
-            ItemKind::ScrollIdentify => 16,
-            _ => 0,
-        };
-        self.scrolls_identified |= bit;
+        if let Some(index) = kind.scroll_index() {
+            self.scrolls_identified |= 1 << index;
+        }
     }
 
     /// Handle the `,` command. Returns true when a single item was picked up
@@ -100,7 +80,7 @@ impl DungeonState {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) fn pick_item_at_player(&mut self) -> bool {
         let Some(index) = self.items.iter().position(|i| i.x == self.px && i.y == self.py) else {
             return false;
@@ -128,172 +108,98 @@ impl DungeonState {
         picked
     }
 
+    /// Pick up one item from the floor. Returns false, leaving it there, when
+    /// the pack has no room.
     pub(super) fn pick_item_at(&mut self, index: usize) -> bool {
         if index >= self.items.len() {
             return false;
         }
         let item = self.items.remove(index);
-        if item.kind == ItemKind::Gold {
+        let stored = if item.kind == ItemKind::Gold {
             let amount = item.amount.max(1) as u32;
             self.money = self.money.saturating_add(amount);
-            let mut msg = alloc::string::String::from("You pick up ");
-            msg.push_str(&alloc::format!("{} gold.", amount));
-            self.set_message(&msg);
-            self.record_debug(alloc::format!("Player picked up {} gold.", amount));
-            return true;
-        }
-        if item.is_myth_food() {
-            if let Some(stack) = self
-                .food_stacks
-                .iter_mut()
-                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
-            {
-                stack.count = stack.count.saturating_add(1);
-            } else {
-                if self.carried_len() >= MAX_CARRY {
-                    self.items.push(item);
-                    self.set_message("Your pack is full.");
-                    return false;
-                }
-                let Some(letter) = self.allocate_letter() else {
-                    self.items.push(item);
-                    self.set_message("No free inventory letter.");
-                    return false;
-                };
-                self.food_stacks.push(FoodStack {
-                    kind: item.kind,
-                    count: 1,
-                    letter,
-                    myth_id: item.myth_id,
-                });
-            }
-            let name = item.myth_def().unwrap().name;
-            self.set_message(&alloc::format!("You pick up {}.", name));
-            self.record_debug(alloc::format!("Player picked up {}.", name));
-            return true;
-        }
-        if item.kind.is_potion() {
-            if let Some(stack) = self
-                .potion_stacks
-                .iter_mut()
-                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
-            {
-                stack.count = stack.count.saturating_add(1);
-            } else {
-                if self.carried_len() >= MAX_CARRY {
-                    self.items.push(item);
-                    self.set_message("Your pack is full.");
-                    return false;
-                }
-                let Some(letter) = self.allocate_letter() else {
-                    self.items.push(item);
-                    self.set_message("No free inventory letter.");
-                    return false;
-                };
-                self.potion_stacks.push(PotionStack {
-                    kind: item.kind,
-                    count: 1,
-                    letter,
-                    myth_id: item.myth_id,
-                });
-            }
-            let (msg, debug_name) = if let Some(def) = item.myth_def() {
-                (
-                    alloc::format!("You pick up {}.", def.name),
-                    alloc::string::String::from(def.name),
-                )
-            } else {
-                (
-                    alloc::format!("You pick up a {}.", item.kind.name()),
-                    alloc::format!("a {}", item.kind.name()),
-                )
-            };
-            self.set_message(&msg);
-            self.record_debug(alloc::format!("Player picked up {}.", debug_name));
-            return true;
-        }
-        if item.kind.is_scroll() {
-            if let Some(stack) = self
-                .scroll_stacks
-                .iter_mut()
-                .find(|stack| stack.kind == item.kind)
-            {
-                stack.count = stack.count.saturating_add(1);
-            } else {
-                if self.carried_len() >= MAX_CARRY {
-                    self.items.push(item);
-                    self.set_message("Your pack is full.");
-                    return false;
-                }
-                let Some(letter) = self.allocate_letter() else {
-                    self.items.push(item);
-                    self.set_message("No free inventory letter.");
-                    return false;
-                };
-                self.scroll_stacks.push(ScrollStack {
-                    kind: item.kind,
-                    count: 1,
-                    letter,
-                });
-            }
-            let label = self.scroll_display_name(
-                item.kind,
-                self.is_scroll_identified(item.kind),
-            );
-            let msg = alloc::format!("You pick up a {}.", label);
-            self.set_message(&msg);
-            self.record_debug(alloc::format!("Player picked up {}.", label));
-            return true;
-        }
-        if item.kind.is_food() {
-            if let Some(stack) = self
-                .food_stacks
-                .iter_mut()
-                .find(|stack| stack.kind == item.kind)
-            {
-                stack.count = stack.count.saturating_add(1);
-            } else {
-                if self.carried_len() >= MAX_CARRY {
-                    self.items.push(item);
-                    self.set_message("Your pack is full.");
-                    return false;
-                }
-                let Some(letter) = self.allocate_letter() else {
-                    self.items.push(item);
-                    self.set_message("No free inventory letter.");
-                    return false;
-                };
-                self.food_stacks.push(FoodStack {
-                    kind: item.kind,
-                    count: 1,
-                    letter,
-                    myth_id: 0,
-                });
-            }
-            let label = alloc::format!("{} {}", item.kind.article(), item.kind.name());
-            self.set_message(&alloc::format!("You pick up {}.", label));
-            self.record_debug(alloc::format!("Player picked up {}.", label));
-            return true;
-        }
-        if self.carried_len() >= MAX_CARRY {
-            self.items.push(item);
-            self.set_message("Your pack is full.");
-            return false;
-        }
-        let mut gear = item.gear().expect("non-consumable item is gear");
-        let Some(letter) = self.allocate_letter() else {
-            self.items.push(item);
-            self.set_message("No free inventory letter.");
-            return false;
+            Ok(())
+        } else if item.is_myth_food() || item.kind.is_food() {
+            self.add_food(&item)
+        } else if item.kind.is_potion() {
+            self.add_potion(&item)
+        } else if item.kind.is_scroll() {
+            self.add_scroll(&item)
+        } else {
+            self.free_letter().map(|letter| {
+                let mut gear = item.gear().expect("non-consumable item is gear");
+                gear.letter = letter;
+                self.inventory.push(gear);
+            })
         };
-        gear.letter = letter;
-        self.inventory.push(gear);
-        let mut msg = alloc::string::String::from("You pick up ");
-        msg.push_str(&gear.name_with_article());
-        msg.push('.');
-        self.set_message(&msg);
-        self.record_debug(alloc::format!("Player picked up {}.", gear.name()));
+        if let Err(reason) = stored {
+            self.items.push(item);
+            self.set_message(reason);
+            return false;
+        }
+        // The action log leaves out some articles that the message has.
+        let label = self.pickup_item_label(&item);
+        let (shown, logged) = if item.kind == ItemKind::Gold {
+            (alloc::format!("{label}."), alloc::format!("{label}."))
+        } else if let Some(gear) = item.gear() {
+            (alloc::format!("{}.", gear.name_with_article()), alloc::format!("{label}."))
+        } else if item.myth_def().is_some() {
+            (alloc::format!("{label}."), alloc::format!("{label}."))
+        } else if item.kind.is_scroll() {
+            (alloc::format!("a {label}."), alloc::format!("{label}."))
+        } else {
+            let text = alloc::format!("{} {label}.", item.kind.article());
+            (text.clone(), text)
+        };
+        self.set_message(&alloc::format!("You pick up {shown}"));
+        self.record_debug(alloc::format!("Player picked up {logged}"));
         true
+    }
+
+    /// The letter for a new pack entry, or why there is no room for one.
+    fn free_letter(&self) -> Result<u8, &'static str> {
+        if self.carried_len() >= MAX_CARRY {
+            return Err("Your pack is full.");
+        }
+        self.allocate_letter().ok_or("No free inventory letter.")
+    }
+
+    fn add_food(&mut self, item: &Item) -> Result<(), &'static str> {
+        if let Some(stack) = self
+            .food_stacks
+            .iter_mut()
+            .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+        {
+            stack.count = stack.count.saturating_add(1);
+            return Ok(());
+        }
+        let letter = self.free_letter()?;
+        self.food_stacks.push(FoodStack { kind: item.kind, count: 1, letter, myth_id: item.myth_id });
+        Ok(())
+    }
+
+    fn add_potion(&mut self, item: &Item) -> Result<(), &'static str> {
+        if let Some(stack) = self
+            .potion_stacks
+            .iter_mut()
+            .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+        {
+            stack.count = stack.count.saturating_add(1);
+            return Ok(());
+        }
+        let letter = self.free_letter()?;
+        self.potion_stacks.push(PotionStack { kind: item.kind, count: 1, letter, myth_id: item.myth_id });
+        Ok(())
+    }
+
+    fn add_scroll(&mut self, item: &Item) -> Result<(), &'static str> {
+        if let Some(stack) = self.scroll_stacks.iter_mut().find(|stack| stack.kind == item.kind) {
+            stack.count = stack.count.saturating_add(1);
+            return Ok(());
+        }
+        let letter = self.free_letter()?;
+        self.scroll_stacks.push(ScrollStack { kind: item.kind, count: 1, letter });
+        Ok(())
     }
 
     pub(super) fn carried_len(&self) -> usize {

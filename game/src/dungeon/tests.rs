@@ -297,7 +297,7 @@ fn levels_contain_gold_and_gear_for_every_slot() {
         }
     }
     assert!(seen.contains(&(ItemKind::Gold as u8)));
-    for kind in ITEM_KINDS {
+    for kind in ITEMS.iter().map(|def| def.kind) {
         if kind.is_gear() {
             assert!(!kind.slots().is_empty());
             assert!(!kind.name().is_empty());
@@ -3244,7 +3244,7 @@ fn wizard_identify_spell_uses_mana_and_the_shared_target_prompt() {
 
 #[test]
 fn jewelry_has_exactly_one_fixed_effect_and_no_random_plus() {
-    for kind in ITEM_KINDS {
+    for kind in ITEMS.iter().map(|def| def.kind) {
         if !kind.is_jewelry() {
             continue;
         }
@@ -3607,7 +3607,7 @@ fn death_screen_shows_zero_over_max_hp_and_character_stats() {
 
 #[test]
 fn armor_pieces_advance_with_tier_and_accessories_are_reduced() {
-    for kind in ITEM_KINDS {
+    for kind in ITEMS.iter().map(|def| def.kind) {
         if kind.is_gear()
             && !kind.is_weapon()
             && !kind.is_jewelry()
@@ -6442,7 +6442,7 @@ fn corner_walls_connect_to_open_and_closed_doors_alike() {
 
 #[test]
 fn every_item_has_weight_and_strength_sets_carrying_capacity() {
-    for kind in ITEM_KINDS {
+    for kind in ITEMS.iter().map(|def| def.kind) {
         if kind.is_jewelry() {
             assert_eq!(kind.weight(), 0, "{} should be weightless", kind.name());
         } else {
