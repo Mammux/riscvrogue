@@ -5091,26 +5091,7 @@ impl DungeonState {
             return false;
         }
         let visibility = self.compute_visibility();
-        let mut target: Option<usize> = None;
-        let max_steps = W.max(H) as i32;
-        for step in 1..=max_steps {
-            let tx = self.px as i32 + dx * step;
-            let ty = self.py as i32 + dy * step;
-            if tx < 0 || ty < 0 || tx >= W as i32 || ty >= H as i32 {
-                break;
-            }
-            let ux = tx as usize;
-            let uy = ty as usize;
-            if is_opaque(self.tiles[uy * W + ux]) {
-                break;
-            }
-            if let Some(index) = self.find_monster_at(ux, uy) {
-                if visibility[uy * W + ux] {
-                    target = Some(index);
-                }
-                break;
-            }
-        }
+        let target = self.visible_monster_in_direction(dx, dy, &visibility);
         let Some(monster_index) = target else {
             self.set_message("The magic missile finds no visible target in that direction.");
             return false;
@@ -6877,6 +6858,12 @@ impl DungeonState {
         let mut target: Option<(usize, i32)> = None;
         for (index, monster) in self.monsters.iter().enumerate() {
             if monster.is_alive() || monster.friendly {
+                continue;
+            }
+            // Something is standing on this corpse, so it cannot rise.
+            if (monster.x, monster.y) == (self.px, self.py)
+                || self.find_monster_at(monster.x, monster.y).is_some()
+            {
                 continue;
             }
             let distance = (monster.x as i32 - self.px as i32)
@@ -9312,7 +9299,11 @@ impl DungeonState {
 
                 if x == self.px && y == self.py {
                     self.draw_tile(ctx, b'@', 97);
-                } else if let Some(monster) = self.monsters.iter().find(|m| m.x == x && m.y == y && m.is_alive()) {
+                } else if let Some(monster) = self
+                    .find_monster_at(x, y)
+                    .filter(|_| visible)
+                    .map(|index| &self.monsters[index])
+                {
                     if let Some(legend) = monster.legend() {
                         self.draw_tile(ctx, legend.glyph, legend.color);
                     } else {
@@ -11246,6 +11237,9 @@ impl DungeonState {
             {
                 break;
             }
+            if self.monster_in_sight() {
+                break;
+            }
             // In a room a run goes straight in the chosen direction until a
             // wall, door, stairs, or tunnel opening. Other room exits do not
             // stop it.
@@ -11255,9 +11249,6 @@ impl DungeonState {
 
             // Tunnel behaviour: follow a single continuing cardinal exit and
             // stop as soon as there is more than one onward choice.
-            if self.monster_in_sight() {
-                break;
-            }
             let reverse = (-dx, -dy);
             let mut onward = None;
             let mut choices = 0;
@@ -11576,8 +11567,11 @@ impl DungeonState {
             let ux = tx as usize;
             let uy = ty as usize;
             if let Some(monster_index) = self.find_monster_at(ux, uy) {
-                target = Some((monster_index, step));
-                break;
+                // Shots pass allies, like directional spells do.
+                if !self.monsters[monster_index].friendly {
+                    target = Some((monster_index, step));
+                    break;
+                }
             }
             if is_opaque(self.tiles[uy * W + ux]) {
                 break;
@@ -12209,6 +12203,10 @@ impl DungeonState {
         };
         let target_kind = self.monsters[target_index].kind;
         let target_name = self.monsters[target_index].name();
+        let target_ref = Self::monster_reference(
+            target_name,
+            self.monsters[target_index].has_proper_name(),
+        );
         if best <= 1 {
             let mut roll = Dice::new(1, 6).roll(&mut self.rng) + (attack / 2).max(1);
             if self.class_path == Some(ClassPath::Beastmaster) {
@@ -12221,14 +12219,23 @@ impl DungeonState {
                 self.monsters[target_index].sleep_turns = 0;
             }
             let dead = self.monsters[target_index].hp <= 0;
+            // Beastmasters call a living companion; every other ally was
+            // raised by a Necromancer.
+            let ally = if self.class_path == Some(ClassPath::Beastmaster) {
+                self.monsters[index].name()
+            } else {
+                "undead ally"
+            };
             self.set_message(&alloc::format!(
-                "Your undead ally strikes the {} for {} damage.",
-                target_name,
+                "Your {} strikes {} for {} damage.",
+                ally,
+                target_ref,
                 damage
             ));
             self.record_debug(alloc::format!(
-                "Undead ally attacked the {}, dealt {} damage (hp {}).",
-                target_name,
+                "{} attacked {}, dealt {} damage (hp {}).",
+                capitalize(ally),
+                target_ref,
                 damage,
                 self.monsters[target_index].hp.max(0)
             ));
@@ -12941,6 +12948,9 @@ impl GameState for DungeonState {
                                     self.set_message("Game loaded.");
                                     reloaded = true;
                                 }
+                                None if crate::save::is_other_version(&bytes) => self.set_message(
+                                    "That save is from another version of the game and cannot be loaded.",
+                                ),
                                 None => self.set_message("Save data is corrupt."),
                             }
                         } else {
@@ -15918,6 +15928,113 @@ mod tests {
                 "seed {seed} depth {depth} cannot be finished"
             );
         }
+    }
+
+    /// An open, lit 60x30 room with the player at (5, 15) and nothing else.
+    fn open_room(class: CharacterClass) -> DungeonState {
+        let mut state = DungeonState::new_with_seed(1);
+        state.select_class(class);
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.monsters.clear();
+        state.items.clear();
+        state.hidden_items.clear();
+        state.chests.clear();
+        state.px = 5;
+        state.py = 15;
+        state
+    }
+
+    #[test]
+    fn arrows_and_magic_missile_pass_allies() {
+        let mut state = open_room(CharacterClass::Ranger);
+        push_test_monster(&mut state, 8, 15, MonsterKind::Wolf, 5);
+        state.monsters[0].friendly = true;
+        for _ in 0..50 {
+            state.player_fire(1, 0);
+        }
+        assert_eq!(state.monsters[0].hp, 5);
+        push_test_monster(&mut state, 9, 15, MonsterKind::Rat, 5);
+        for _ in 0..50 {
+            state.player_fire(1, 0);
+        }
+        assert_eq!(state.monsters[0].hp, 5);
+        assert!(!state.monsters[1].is_alive());
+
+        let mut state = open_room(CharacterClass::Wizard);
+        state.mana = 50;
+        push_test_monster(&mut state, 8, 15, MonsterKind::Wolf, 1);
+        state.monsters[0].friendly = true;
+        assert!(!state.cast_magic_missile(1, 0));
+        push_test_monster(&mut state, 9, 15, MonsterKind::Rat, 1);
+        assert!(state.cast_magic_missile(1, 0));
+        assert!(state.monsters[0].is_alive());
+        assert!(!state.monsters[1].is_alive());
+    }
+
+    #[test]
+    fn monsters_out_of_sight_are_not_drawn() {
+        let mut state = open_room(CharacterClass::Warrior);
+        state.options.color = false;
+        state.explored = vec![true; W * H];
+        push_test_monster(&mut state, 50, 25, MonsterKind::Orc, 5);
+        let glyph = MonsterKind::Orc.def().glyph;
+        let drawn = |state: &mut DungeonState| {
+            let mut console = CaptureConsole { out: Vec::new() };
+            state.render_current(&mut BTerm::new(&mut console));
+            // Five rows of messages come before the map.
+            let row = console.out.split(|&b| b == b'\n').nth(5 + 25).unwrap();
+            row[50] == glyph
+        };
+        assert!(drawn(&mut state));
+        state.lit = vec![false; W * H];
+        assert!(!drawn(&mut state));
+    }
+
+    #[test]
+    fn autorun_in_a_room_stops_when_a_monster_is_in_view() {
+        let mut state = open_room(CharacterClass::Warrior);
+        state.lit = vec![false; W * H];
+        for y in 0..H {
+            state.lit[y * W + 40] = true;
+            // A wall hides the lit column until the player passes x = 20.
+            if y != 15 {
+                state.tiles[y * W + 20] = TILE_WALL;
+            }
+        }
+        push_test_monster(&mut state, 40, 3, MonsterKind::Rat, 5);
+        state.autorun(1, 0);
+        assert!((20..40).contains(&state.px), "stopped at {}", state.px);
+        assert!(state.monster_in_sight());
+    }
+
+    #[test]
+    fn animate_dead_skips_occupied_squares() {
+        let mut state = open_room(CharacterClass::Wizard);
+        state.class_path = Some(ClassPath::Necromancer);
+        state.mana = 50;
+        push_test_monster(&mut state, 7, 15, MonsterKind::Orc, 10);
+        push_test_monster(&mut state, 5, 15, MonsterKind::Orc, 10);
+        state.monsters[0].hp = 0;
+        state.monsters[1].hp = 0;
+        push_test_monster(&mut state, 7, 15, MonsterKind::Rat, 5);
+        assert!(!state.cast_animate_dead());
+        assert_eq!(state.mana, 50);
+        state.monsters[2].x = 8;
+        assert!(state.cast_animate_dead());
+        assert!(state.monsters[0].is_alive());
+    }
+
+    #[test]
+    fn a_wolf_companion_is_not_called_undead() {
+        let mut state = open_room(CharacterClass::Ranger);
+        state.class_path = Some(ClassPath::Beastmaster);
+        push_test_monster(&mut state, 8, 15, MonsterKind::Wolf, 10);
+        state.monsters[0].friendly = true;
+        push_test_monster(&mut state, 9, 15, MonsterKind::Ogre, 100);
+        state.monster_turn(0);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.starts_with("Your wolf strikes the ogre"), "{msg}");
     }
 
     #[test]

@@ -232,6 +232,14 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     out
 }
 
+/// Whether `bytes` is a save written by a different version of the format, as
+/// opposed to a damaged one.
+pub fn is_other_version(bytes: &[u8]) -> bool {
+    bytes.len() >= HEADER_LEN
+        && bytes.starts_with(MAGIC)
+        && bytes[4..6] != VERSION.to_le_bytes()
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -936,6 +944,17 @@ mod tests {
         assert_eq!(loaded.poisoned_turns, 4);
         assert!(loaded.diseased);
         assert_eq!(encode(&loaded), bytes);
+    }
+
+    #[test]
+    fn other_versions_are_told_apart_from_corruption() {
+        let mut bytes = encode(&DungeonState::new_with_seed(5));
+        assert!(!is_other_version(&bytes));
+        bytes[4..6].copy_from_slice(&(VERSION - 1).to_le_bytes());
+        assert!(decode(&bytes).is_none());
+        assert!(is_other_version(&bytes));
+        assert!(!is_other_version(b"RSRV"));
+        assert!(!is_other_version(&[0; 64]));
     }
 
     #[test]

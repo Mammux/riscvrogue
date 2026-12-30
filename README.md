@@ -135,7 +135,8 @@ features implemented by the game:
   until a wall, door, or tunnel opening. In tunnels it follows corridors
   around corners and stops at a junction with multiple cardinal exits,
   when arriving at a door from the tunnel side, when arriving on stairs down,
-  before a monster, or when a monster comes into view. Leaving a room through
+  before a monster, or, in rooms and tunnels alike, when a monster is in view.
+  Leaving a room through
   its door continues running along the tunnel beyond; other room exits do not
   stop a straight run across the room. Terrain passed during the run is
   revealed normally. Autorun aborts as soon as a new hunger stage is reached
@@ -267,7 +268,8 @@ Rooms are generated either lit or dark. Lit room floor squares are revealed as
 soon as the player has line of sight to them, regardless of distance. Dark
 room squares, corridors, and caves require line of sight and must also be
 within the player's light radius. Walls bordering a visible floor square are
-revealed normally.
+revealed normally. Explored terrain and items stay on the map, but monsters are
+only drawn while they are in view.
 
 Some magical weapons also shed their own light: a radiant mace adds 1 square to
 the bearer's light radius, and burning weapons held by the player or lying on
@@ -804,7 +806,7 @@ hidden from the cast prompt until that class level is reached.
 - **Magic Missile** (`c`, `m`, then a direction; level 1+) costs 3 mana. It
   automatically hits the first visible monster along that direction (walls
   block it) for `1d4 + wizard level + INT / 4` damage. It bypasses armor soak and
-  damage-type resistances. A killing Magic Missile uses the normal XP, loot,
+  damage-type resistances, and passes your allies. A killing Magic Missile uses the normal XP, loot,
   and monster-drop path.
 - **Identify** (`c`, then `i`; level 1+) costs 4 mana and uses the same target
   prompt as an Identify scroll, revealing an unidentified scroll or one
@@ -998,7 +1000,8 @@ non-spellcasters use a short shared cooldown instead of mana).
 - **Necromancer**: Soul Harvest restores 1 mana on kills; Grave Resilience
   halves incoming necrotic and poison damage. `c c` + direction Curse weakens
   and marks a target; `c a` Bone Armor grants `+3 AC` for 6 turns; `c r`
-  Animate Dead raises a nearby corpse as a temporary undead ally.
+  Animate Dead raises a nearby corpse as a temporary undead ally, unless
+  something is standing on it.
 - **Bishop**: Heal costs 3 mana, restores `+4` HP, and cures poison/disease;
   Radiant Aura adds `+2` light radius and reduces undead accuracy. `c m` Mass
   Heal restores `20 + WIS/2` HP and cures ailments for 7 mana; `c y`
