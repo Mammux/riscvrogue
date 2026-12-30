@@ -154,8 +154,10 @@ features implemented by the game:
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
   item (or the last potion in the stack) is dropped.
-- `w` or `W`, then an item letter: equip carried gear.
-- `T`, then an equipment letter: unequip gear.
+- `w` or `W`, then an item letter: equip carried gear. While choosing, the
+  inventory overlay grays out items that cannot be equipped. Wearing or
+  removing armor takes two turns; other gear takes one.
+- `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
 - `e`, then a food letter: eat one food item from that stack. While choosing,
   the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
@@ -175,8 +177,9 @@ features implemented by the game:
   requested, the inventory overlay opens and lists all carried and equipped
   items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
-  food item from its stack. Potions, scrolls, and food stack by type, each with
-  its own sticky inventory letter.
+  food item from its stack. While choosing, the inventory overlay grays out
+  equipped items. Potions, scrolls, and food stack by type, each with its own
+  sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items and hidden doors.
   Searching consumes one turn.
 - `.`: wait one turn.
@@ -274,10 +277,10 @@ items and creatures have a 2-square radius. These lights still respect walls.
 
 ## Encumbrance
 
-Every item has a weight. Carried inventory, equipped/worn gear, potions (each
-potion in a stack counts), and gold (100 coins per unit, rounding partial
-hundreds up) all contribute to the player's total carried weight. Maximum
-weight without penalty is `STR × 2`.
+Most items have weight; jewelry is weightless. Carried inventory,
+equipped/worn gear, potions (each potion in a stack counts), and gold (100
+coins per unit, rounding partial hundreds up) all contribute to the player's
+total carried weight. Maximum weight without penalty is `STR × 2`.
 
 Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
 overweight, with an additional 0.1 for each full additional multiple of the
@@ -409,9 +412,10 @@ typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5`. Jewelry never receives a random enhancement; its one listed
-effect is its identity. Found weapons, armor, and jewelry start unidentified:
-their generic enhancement is hidden and they show only their base name (for
-example `rapier`). Obvious magical abilities are never hidden, so a
+effect is its identity. Weapons and armor dropped by monsters are already
+identified. Gear found on the floor or in chests starts unidentified: its
+generic enhancement is hidden and it shows only its base name (for example
+`rapier`). Obvious magical abilities are never hidden, so a
 `flaming longsword` still shows that name. Using an Identify scroll on one
 item reveals its enhancement, showing `rapier +2` for magical gear or
 `longsword +0` for a mundane item, so unidentified items are never confused
@@ -455,9 +459,9 @@ consumed if you are not affected).
 ## Scrolls and spells
 
 Spell scrolls are consumable items (`?`) found as rare floor loot and monster
-drops. Identify scrolls are the most common; Enchant Armor and Enchant Weapon
-scrolls are uncommon, while Destroy Armor and Destroy Weapon scrolls are rarer
-still. Scrolls of the same spell stack like potions in a single inventory slot
+drops. Identify scrolls are the most common (and drop slightly more often than
+before); Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
+Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell stack like potions in a single inventory slot
 with a sticky letter.
 
 At the start of each new game, the five scroll spells are assigned distinct
