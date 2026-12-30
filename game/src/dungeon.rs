@@ -9365,6 +9365,7 @@ impl DungeonState {
         };
         let muting_eat = matches!(self.item_prompt, Some(ItemPrompt::Eat));
         let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
+        let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
 
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
@@ -9468,7 +9469,7 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_eat);
+                    item_line(ctx, row, &text, muting_eat || muting_equip);
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -9481,7 +9482,7 @@ impl DungeonState {
                         letter as char,
                         self.scroll_stack_name(*stack)
                     );
-                    item_line(ctx, row, &text, muting_eat || muting_quaff);
+                    item_line(ctx, row, &text, muting_eat || muting_quaff || muting_equip);
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -9490,12 +9491,19 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_quaff);
+                    item_line(ctx, row, &text, muting_quaff || muting_equip);
                     row += 1;
                 }
                 if let Some(gear) = self.inventory.iter().find(|gear| gear.letter == letter) {
                     let text = alloc::format!("{} - {}", letter as char, gear.name());
-                    item_line(ctx, row, &text, muting_eat || muting_quaff);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat
+                            || muting_quaff
+                            || (muting_equip && !gear.kind.is_gear()),
+                    );
                     row += 1;
                 }
             }
@@ -9518,7 +9526,7 @@ impl DungeonState {
                     .map(|slot| slot.short_label())
                     .unwrap_or("slot");
                 let text = alloc::format!("{} - {}: {}", gear.letter as char, label, gear.name());
-                item_line(ctx, row, &text, muting_eat || muting_quaff);
+                item_line(ctx, row, &text, muting_eat || muting_quaff || muting_equip);
                 row += 1;
             }
             if let Some(prompt) = self.item_prompt {
@@ -23089,7 +23097,7 @@ mod tests {
     }
 
     #[test]
-    fn eat_and_quaff_prompts_gray_out_inapplicable_inventory_items() {
+    fn eat_quaff_and_equip_prompts_gray_out_inapplicable_inventory_items() {
         let mut state = DungeonState::new_with_seed(287);
         state.select_class(CharacterClass::Warrior);
         state.inventory.clear();
@@ -23147,6 +23155,15 @@ mod tests {
         assert!(text.contains("\x1b[90mc - "), "{text}");
         assert!(text.contains("\x1b[90md - food ration"), "{text}");
         assert!(text.contains("\x1b[90me - iron longsword"), "{text}");
+        assert!(text.contains("\x1b[90mf - LH:"), "{text}");
+
+        state.item_prompt = Some(ItemPrompt::Equip);
+        let text = render(&state);
+        assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
+        assert!(text.contains("\x1b[90mc - "), "{text}");
+        assert!(text.contains("\x1b[90md - food ration"), "{text}");
+        assert!(text.contains("e - iron longsword"), "{text}");
+        assert!(!text.contains("\x1b[90me - iron longsword"), "{text}");
         assert!(text.contains("\x1b[90mf - LH:"), "{text}");
     }
 
