@@ -595,7 +595,7 @@ impl FramebufferConsole {
                     self.cursor_x = next.min(self.cols().saturating_sub(1));
                 }
                 0x08 => self.cursor_x = self.cursor_x.saturating_sub(1),
-                _ if byte >= 0x20 => self.draw_char(decode_cp437(byte)),
+                _ if byte >= 0x20 => self.draw_char(crate::console::cp437_char(byte)),
                 _ => {}
             },
             AnsiState::Esc => {
@@ -671,34 +671,6 @@ impl FramebufferConsole {
     }
 }
 
-fn decode_cp437(byte: u8) -> char {
-    match byte {
-        // Box-drawing and block chars commonly used by roguelikes.
-        0xB0 => '░',
-        0xB1 => '▒',
-        0xB2 => '▓',
-        0xB3 => '│',
-        0xB4 => '┤',
-        0xBF => '┐',
-        0xC0 => '└',
-        0xC1 => '┴',
-        0xC2 => '┬',
-        0xC3 => '├',
-        0xC4 => '─',
-        0xC5 => '┼',
-        0xD9 => '┘',
-        0xDA => '┌',
-        0xDB => '█',
-        0xDC => '▄',
-        0xDD => '▌',
-        0xDE => '▐',
-        0xDF => '▀',
-        0xFA => '·',
-        0xFE => '■',
-        0xFF => '\u{00A0}',
-        _ => byte as char,
-    }
-}
 
 fn sgr_color(code: u16) -> Option<Rgb888> {
     let color = match code {

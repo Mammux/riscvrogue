@@ -17,6 +17,13 @@ if [ ! -f "$DISK" ]; then
     mkdir -p target
     truncate -s 8M "$DISK"
 fi
+IMAGE="$ROOT/$IMAGE"
+DISK="$ROOT/$DISK"
+
+# rvemu writes rvemu.dtb and rvemu.dts into its working directory; keep those
+# scratch files out of the repository root.
+WORKDIR="$ROOT/target/rvemu-run"
+mkdir -p "$WORKDIR"
 
 # rvemu reads stdin in canonical mode, so put the terminal into non-canonical
 # no-echo mode while the game is running.
@@ -26,4 +33,4 @@ if [ -t 0 ]; then
     stty -icanon -echo
 fi
 
-"$RVEMU_CLI" -k "$IMAGE" -f "$DISK"
+(cd "$WORKDIR" && "$RVEMU_CLI" -k "$IMAGE" -f "$DISK")

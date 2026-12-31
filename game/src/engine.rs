@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::input::{decode_key, GameKey};
+use crate::input::{decode_escape, decode_key, GameKey};
 use crate::io::Console;
 
 pub enum TickResult {
@@ -197,12 +197,66 @@ impl<'a, C: Console + ?Sized> BTerm<'a, C> {
         self.console
     }
 
+    /// Read one ANSI arrow-key sequence after its leading Escape byte.
+    ///
+    /// Serial terminals deliver Escape and the rest of a cursor-key sequence
+    /// as separate bytes. Wait briefly for the remaining bytes, then fall back
+    /// to a plain Escape if nothing follows.
+    fn read_escape(&mut self) -> GameKey {
+        const ESCAPE_TIMEOUT_MS: u64 = 20;
+        const ESCAPE_MAX_SPINS: u32 = 50_000;
+
+        let start = self.console.now_ms();
+        let mut sequence = [0u8; 8];
+        sequence[0] = 0x1b;
+        let mut len = 1usize;
+        let mut spins = 0u32;
+
+        loop {
+            if let Some(byte) = self.console.poll_byte() {
+                if len >= sequence.len() {
+                    return GameKey::Unknown;
+                }
+                sequence[len] = byte;
+                len += 1;
+
+                if len == 2 {
+                    if byte != b'[' && byte != b'O' {
+                        return GameKey::Char(0x1b);
+                    }
+                } else if sequence[1] == b'O' {
+                    if len == 3 {
+                        return decode_escape(&sequence[..len]).unwrap_or(GameKey::Unknown);
+                    }
+                } else if (0x40..=0x7e).contains(&byte) {
+                    return decode_escape(&sequence[..len]).unwrap_or(GameKey::Unknown);
+                } else if !(0x20..=0x3f).contains(&byte) {
+                    return GameKey::Unknown;
+                }
+            } else {
+                spins += 1;
+                let elapsed = self.console.now_ms().wrapping_sub(start);
+                if elapsed >= ESCAPE_TIMEOUT_MS || spins >= ESCAPE_MAX_SPINS {
+                    return if len == 1 {
+                        GameKey::Char(0x1b)
+                    } else {
+                        GameKey::Unknown
+                    };
+                }
+                core::hint::spin_loop();
+            }
+        }
+    }
+
     /// Return one pending key, or `None` if no input is available.
     pub fn poll_key(&mut self) -> Option<GameKey> {
         let byte = self.console.poll_byte()?;
         if byte == CTRL_L {
             self.shown = None;
             return None;
+        }
+        if byte == 0x1b {
+            return Some(self.read_escape());
         }
         Some(decode_key(byte))
     }

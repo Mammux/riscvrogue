@@ -157,7 +157,17 @@ impl UartConsole {
 
 impl game::io::Console for UartConsole {
     fn write_byte(&mut self, byte: u8) {
-        write_byte(byte);
+        if byte >= 0x80 {
+            // The game's screen uses CP437 bytes. Terminals (and the browser
+            // console) expect UTF-8, so expand the glyph before sending it.
+            let mut buf = [0u8; 4];
+            let encoded = crate::console::cp437_char(byte).encode_utf8(&mut buf);
+            for &part in encoded.as_bytes() {
+                write_byte(part);
+            }
+        } else {
+            write_byte(byte);
+        }
     }
 
     fn poll_byte(&mut self) -> Option<u8> {

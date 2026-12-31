@@ -70,7 +70,14 @@ riscvrogue/
 │   ├── run-qemu.sh         # opens the game in a window
 │   ├── run-rvemu.sh        # terminal run through the rvemu emulator
 │   ├── smoke-rvemu.sh      # headless rvemu save/load check
+│   ├── build-rvemu-web.sh  # builds the WASM wrapper and kernel for the web
+│   ├── serve-rvemu-web.sh  # serves web/ locally
 │   └── rvemu.patch         # fixes applied to the pinned rvemu checkout
+├── web/
+│   ├── index.html          # browser terminal page
+│   ├── app.js              # rvemu WASM driver + xterm.js integration
+│   ├── rvemu-web/lib.rs    # no-bindgen WASM wrapper around rvemu core
+│   └── vendor/             # xterm.js + xterm-addon-fit (same as rvemu.app)
 ├── kernel/
 │   ├── linker.ld           # high-half VMA, low physical load addresses
 │   ├── linker-rvemu.ld     # adds the M-mode SBI shim at 0x80000000
@@ -145,8 +152,9 @@ is unavailable.
 console, without graphics:
 
 ```sh
-./scripts/run-rvemu.sh     # terminal session; first run clones/builds patched rvemu
-./scripts/smoke-rvemu.sh   # headless boot, save, quit, reboot, load, quit check
+./scripts/run-rvemu.sh        # terminal session; first run clones/builds patched rvemu
+./scripts/smoke-rvemu.sh      # headless boot, save, quit, reboot, load, quit check
+./scripts/serve-rvemu-web.sh  # build and serve the browser version on :8000
 ```
 
 The runner builds a flat rvemu image with the kernel's `rvemu` feature, which
@@ -155,8 +163,14 @@ clones rvemu into `target/rvemu` and applies `scripts/rvemu.patch` for its
 legacy VirtIO-block and interrupt quirks. Set `RVEMU_CLI` to use an already
 patched binary. The game uses the terminal UI (no VirtIO GPU/keyboard under
 rvemu) and shares `target/riscvrogue-disk.img` with the QEMU runner. Quit with
-`#quit` then `y` so the patched CLI writes the disk image back; details and
-known limitations are in [docs/rvemu.md](docs/rvemu.md).
+`#quit` then `y` so the patched CLI writes the disk image back.
+
+The browser version uses the same kernel image via a small WASM wrapper and
+xterm.js (the terminal library used by rvemu.app, vendored locally under
+`web/vendor/`). Open the URL printed by `serve-rvemu-web.sh`; saves persist in
+browser `localStorage`. Terminal glyphs are emitted as UTF-8 and arrow keys work
+in both the terminal and browser versions. Details and known limitations are in
+[docs/rvemu.md](docs/rvemu.md).
 
 ## Controls
 

@@ -37,9 +37,47 @@ pub fn decode_key(byte: u8) -> GameKey {
     }
 }
 
+/// Decode an ANSI arrow-key escape sequence from a serial or browser terminal.
+///
+/// Accepts both CSI (`ESC [`) and SS3 (`ESC O`) cursor keys, and the
+/// `ESC [ 1 ; 2 X` form terminals send for Shift+Arrow.
+pub fn decode_escape(sequence: &[u8]) -> Option<GameKey> {
+    let body = if sequence.starts_with(&[0x1b, b'[']) || sequence.starts_with(&[0x1b, b'O']) {
+        &sequence[2..]
+    } else {
+        return None;
+    };
+    let (modifier, arrow) = match body {
+        [arrow] => (1u8, *arrow),
+        [b'1', b';', modifier, arrow] if modifier.is_ascii_digit() => (*modifier - b'0', *arrow),
+        _ => return None,
+    };
+    let run = modifier == 2;
+    let byte = match arrow {
+        b'A' => if run { 0x13 } else { b'k' },
+        b'B' => if run { 0x14 } else { b'j' },
+        b'C' => if run { 0x12 } else { b'l' },
+        b'D' => if run { 0x11 } else { b'h' },
+        _ => return None,
+    };
+    Some(decode_key(byte))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_escape_sequences_map_to_movement_and_runs() {
+        assert!(matches!(decode_escape(b"\x1b[A"), Some(GameKey::Move { dx: 0, dy: -1 })));
+        assert!(matches!(decode_escape(b"\x1b[B"), Some(GameKey::Move { dx: 0, dy: 1 })));
+        assert!(matches!(decode_escape(b"\x1b[C"), Some(GameKey::Move { dx: 1, dy: 0 })));
+        assert!(matches!(decode_escape(b"\x1b[D"), Some(GameKey::Move { dx: -1, dy: 0 })));
+        assert!(matches!(decode_escape(b"\x1bOA"), Some(GameKey::Move { dx: 0, dy: -1 })));
+        assert!(matches!(decode_escape(b"\x1b[1;2C"), Some(GameKey::Run { dx: 1, dy: 0 })));
+        assert!(matches!(decode_escape(b"\x1b[1;2D"), Some(GameKey::Run { dx: -1, dy: 0 })));
+        assert!(decode_escape(b"\x1b[Z").is_none());
+    }
 
     #[test]
     fn roguelike_commands_are_not_reserved_or_aliased() {

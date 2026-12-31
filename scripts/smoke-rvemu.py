@@ -86,6 +86,8 @@ def test_save_and_load():
     start = len(machine.output)
     machine.send(b"w")
     machine.expect(b"You begin as a Warrior", start)
+    # CP437 wall corners must arrive as UTF-8, not Latin-1 mojibake.
+    machine.expect("┌".encode("utf-8"), start)
     machine.send(b"S")
     machine.expect(b"Game saved.", start)
     machine.send(b"#quit\n")
