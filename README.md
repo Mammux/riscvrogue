@@ -807,7 +807,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 39.
+on the current floor are stored in the save. The save format version is 40.
 
 ## Monsters
 
@@ -959,9 +959,14 @@ preserved when you backtrack or save/load.
 ## Monster special abilities
 
 Several monsters cast ranged special abilities when they have line of sight
-and are 2-6 tiles away, then wait a few turns before using them again:
+and are 2-6 tiles away. Casting is telegraphed: an awake monster first spends a
+turn beginning a **2-turn windup**, warning the player when visible, and only
+casts after two turns in range with line of sight. Leaving range or breaking
+line of sight pauses the countdown; moving adjacent makes it melee instead;
+putting it to sleep cancels the windup. After casting it waits a few turns
+before starting another windup:
 
-- Fire imps and kitsune hurl fire bolts (range 5, 3-turn cooldown).
+- Fire imps and kitsune hurl fire bolts (range 5, 2-turn cooldown).
 - Ifrit and dragon whelps breathe fire (range 6, 3-turn cooldown).
 - Liches hurl necrotic bolts that deal heavy damage (range 6, 3-turn cooldown).
 - Zealots call down holy bolts (range 5, 3-turn cooldown).
@@ -971,7 +976,8 @@ and are 2-6 tiles away, then wait a few turns before using them again:
   resistance prevents the confusion (range 5, 4-turn cooldown).
 
 Damage from these abilities is reduced by the usual resistances and gear soak.
-Look at a monster with `/` or inspect its bestiary entry to see its ability.
+Look at a monster with `/` or inspect its bestiary entry to see its ability and
+any pending windup countdown.
 
 ## Status effects and resistances
 

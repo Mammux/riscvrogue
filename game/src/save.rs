@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 39;
+const VERSION: u16 = 40;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -94,6 +94,8 @@ fn push_monster(out: &mut Vec<u8>, monster: &Monster) {
     push_i32(out, monster.attack);
     push_u16(out, monster.energy);
     out.push(monster.ability_cooldown);
+    out.push(monster.intent);
+    out.push(monster.windup);
     out.push(monster.sleep_turns);
     out.push(monster.curse_turns);
     out.push(monster.friendly as u8);
@@ -407,6 +409,14 @@ impl<'a> Reader<'a> {
         let attack = self.i32()?;
         let energy = self.u16()?;
         let ability_cooldown = self.u8()?;
+        let intent = self.u8()?;
+        if intent != 0 && MonsterSpell::from_id(intent - 1).is_none() {
+            return None;
+        }
+        let windup = self.u8()?;
+        if windup > 2 {
+            return None;
+        }
         let sleep_turns = self.u8()?;
         let curse_turns = self.u8()?;
         let friendly = self.u8()? != 0;
@@ -426,6 +436,8 @@ impl<'a> Reader<'a> {
             attack,
             energy,
             ability_cooldown,
+            intent,
+            windup,
             name_id,
             legend_id,
             sleep_turns,
@@ -1374,7 +1386,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 1,
-            energy: 0, ability_cooldown: 0,
+            energy: 0, ability_cooldown: 1, intent: 3, windup: 2,
             sleep_turns: 7,
             curse_turns: 4,
             friendly: true,
@@ -1395,6 +1407,9 @@ mod tests {
         assert_eq!(loaded.god, God::Quetzalcoatl);
         assert_eq!(loaded.god_standing, -15);
         assert_eq!(loaded.pray_cooldown, 123);
+        assert_eq!(loaded.monsters[0].ability_cooldown, 1);
+        assert_eq!(loaded.monsters[0].intent, 3);
+        assert_eq!(loaded.monsters[0].windup, 2);
         assert_eq!(loaded.monsters[0].sleep_turns, 7);
         assert_eq!(loaded.monsters[0].curse_turns, 4);
         assert!(loaded.monsters[0].friendly);

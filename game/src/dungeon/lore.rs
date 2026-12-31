@@ -315,8 +315,25 @@ impl DungeonState {
             .special_ability()
             .map(|spell| alloc::format!(" It can cast {}.", spell.name()))
             .unwrap_or_default();
+        let intent = if monster.intent != 0 {
+            MonsterSpell::from_id(monster.intent - 1)
+                .map(|spell| {
+                    if monster.windup > 0 {
+                        alloc::format!(
+                            " It is gathering power for {} (casts in {} turn(s)).",
+                            spell.name(),
+                            monster.windup
+                        )
+                    } else {
+                        alloc::format!(" It is gathering power for {}.", spell.name())
+                    }
+                })
+                .unwrap_or_default()
+        } else {
+            alloc::string::String::new()
+        };
         alloc::format!(
-            "{}: {} (HP {}/{}, attack {}, AC {}, {} faction).{}",
+            "{}: {} (HP {}/{}, attack {}, AC {}, {} faction).{}{}",
             name,
             description,
             monster.hp.max(0),
@@ -324,7 +341,8 @@ impl DungeonState {
             monster.attack,
             kind.def().ac,
             monster.faction().label(),
-            spell
+            spell,
+            intent
         )
     }
 

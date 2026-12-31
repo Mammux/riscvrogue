@@ -469,6 +469,29 @@ pub(crate) enum MonsterSpell {
 }
 
 impl MonsterSpell {
+    pub(crate) fn id(self) -> u8 {
+        match self {
+            Self::FireBolt => 0,
+            Self::FireBreath => 1,
+            Self::NecroticBolt => 2,
+            Self::HolyBolt => 3,
+            Self::Riddle => 4,
+            Self::Wail => 5,
+        }
+    }
+
+    pub(crate) fn from_id(id: u8) -> Option<Self> {
+        match id {
+            0 => Some(Self::FireBolt),
+            1 => Some(Self::FireBreath),
+            2 => Some(Self::NecroticBolt),
+            3 => Some(Self::HolyBolt),
+            4 => Some(Self::Riddle),
+            5 => Some(Self::Wail),
+            _ => None,
+        }
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::FireBolt => "fire bolt",
@@ -540,6 +563,8 @@ pub struct Monster {
     pub(crate) attack: i32,
     pub(crate) energy: u16,
     pub(crate) ability_cooldown: u8,
+    pub(crate) intent: u8,
+    pub(crate) windup: u8,
     pub(crate) name_id: u8,
     pub(crate) legend_id: u16,
     pub(crate) sleep_turns: u8,
@@ -559,7 +584,7 @@ impl Monster {
             hp,
             max_hp: hp,
             attack: def.attack + bonus / 2,
-            energy: 0, ability_cooldown: 0,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0,
             name_id: 0,
             legend_id: 0,
             sleep_turns: 0,
