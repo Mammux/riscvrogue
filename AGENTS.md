@@ -6,12 +6,10 @@ Context for OpenCode / AI agents working on this repository.
 
 Bare-metal RISC-V roguelike for QEMU. Kernel and game are a single-address-space
 `no_std` Rust workspace (no hardware bring-up planned). The game is a
-turn-based dungeon crawler with a large amount of gameplay implemented in
-`game/src/dungeon.rs`.
+turn-based dungeon crawler; its gameplay is in `game/src/dungeon.rs` and the
+modules under `game/src/dungeon/`.
 
-- Branch for current work: `feat/roadmap-runtime-and-game`
-- PR: https://github.com/Mammux/riscvrogue/pull/1 (base `main`)
-- Keep commits on that branch and push to PR #1 unless told otherwise.
+- Work on a branch and open a pull request against `main`.
 - User prefers concise progress summaries and commits after changes.
 
 ## Non-goals / constraints
@@ -27,30 +25,45 @@ turn-based dungeon crawler with a large amount of gameplay implemented in
 
 ```sh
 ./scripts/test-host.sh   # host game rules + save codec tests
-./scripts/smoke-qemu.sh  # headless QEMU boot/quit smoke test
+./scripts/smoke-qemu.sh  # headless QEMU test: boot, save, reboot, load, quit
 cargo check              # fast compile check
 ```
 
 Always run `./scripts/test-host.sh` and `./scripts/smoke-qemu.sh` before
-committing gameplay changes. Existing suite has 145+ host tests; keep zero
-compiler warnings.
+committing. Keep zero compiler warnings. CI runs the same two scripts.
+
+The compiler is a fixed nightly, set in `rust-toolchain.toml`.
 
 ## Repository layout
 
-- `game/src/dungeon.rs` — nearly all gameplay: state, maps/rooms, items, gear,
-  monsters, AI, combat, classes/paths, spells, UI rendering, save-facing fields,
-  and most tests.
+- `game/src/dungeon.rs` — `DungeonState`, the turn loop, and commands. Its
+  modules, in `game/src/dungeon/`, extend `DungeonState` with more methods:
+  - `items.rs` — the `ITEMS` table and gear.
+  - `spells.rs` — the `SPELLS` table, targeting, spells and path abilities.
+  - `monsters.rs`, `monster_turn.rs` — monster kinds; what monsters do.
+  - `combat.rs`, `classes.rs`, `prayer.rs`, `inventory.rs`, `vision.rs`,
+    `options.rs` — what their names say.
+  - `levels.rs`, `spawn.rs` — level generation; filling levels.
+  - `threads.rs` — sites, choices and opponents of the optional threads.
+  - `render.rs`, `text.rs`, `lore.rs` — screens, messages, descriptions.
+  - `tests.rs` — most tests.
 - `game/src/save.rs` — versioned/checksummed save codec (`VERSION` currently
-  35) + options codec + save round-trip tests.
+  37) + options codec + save round-trip tests.
 - `game/src/legendary.rs` — generated 714 legendary creatures; descriptions are
   intentionally source-neutral (`"A legendary spider."`, etc.).
 - `game/src/mythic_items.rs` — 889 generated mythological objects.
-- `game/src/engine.rs`, `input.rs`, `io.rs`, `rng.rs` — host/QEMU shared game
-  engine and primitives.
+- `game/src/plotlines.rs` — the threads' stages, schedule and texts.
+- `game/src/engine.rs` — main loop and `BTerm`, the screen. Drawing changes a
+  copy in memory; `present` sends the cells that changed to the console.
+- `game/src/input.rs`, `io.rs`, `rng.rs` — keys, the `Console` trait, and
+  random numbers.
 - `kernel/src/` — SBI/FDT/UART/PLIC/Sv39 paging/VirtIO block/gfx console.
-  Framebuffer console scales a logical 80×40 canvas to the physical display
+  `virtio.rs` has the DMA memory and device lookup that VirtIO drivers share.
+  The kernel sleeps until an interrupt; `timer::wait_for_interrupt` explains
+  how to do that without missing one. Framebuffer console scales a logical 80×40 canvas to the physical display
   resolution passed via VirtIO GPU EDID.
-- `scripts/run-qemu.sh` — windowed QEMU with display-size detection.
+- `scripts/run-qemu.sh` — windowed QEMU with display-size detection, for macOS
+  and Linux.
 - `scripts/smoke-qemu.sh` / `smoke-qemu.py` — headless smoke test.
 - `README.md` — detailed current mechanics, controls, classes, spells, content.
 
@@ -65,11 +78,10 @@ etc. requires:
 1. Encoding/decoding in `save.rs`.
 2. Incrementing `VERSION`.
 3. Updating/adding round-trip tests in `save.rs`.
-4. Remembering transient fields (e.g. `choosing_path`, `autorunning`,
-   `pending_path_spell`) are initialized in `decode` but not encoded.
+4. Remembering transient fields (e.g. `choosing_path`, `autorunning`) are initialized in `decode` but not encoded.
 
 Adding fields to `Item` or `Monster` structs also means updating many struct
-literals in `dungeon.rs` tests. Use compiler errors or careful scripted edits.
+literals in `dungeon/tests.rs`. Use compiler errors or careful scripted edits.
 Current state: `unique_mask` is `u32` (26 unique artifacts), `named_mask` is
 `u16` (14 named monsters; 2 bits left), scroll labels are 5 distinct spells.
 
@@ -100,21 +112,24 @@ second) and updates the displayed class title/HUD short label:
 - Bard: Minstrel / Swordsinger
 - Druid: Shapeshifter / Grove Warden
 
-Spell/ability keys are dispatched through `c` (`ItemPrompt::CastSpell`) and
-direction prompts (`PathDirectionTarget` stores `pending_path_spell`;
-dedicated prompts exist for older spells). When adding a spell or path ability,
-update ALL relevant places:
+Spell and ability keys are read after `c` (`ItemPrompt::CastSpell`), and spells
+that need a direction then ask for it (`ItemPrompt::SpellTarget`). To add one:
 
-- `spell_name_for_key`
-- `required_spell_level`
-- `spell_cost`
-- `cast_prompt_text` (`base_letters` and/or `path_spell_letters`)
-- `handle_item_prompt` (`CastSpell` and `PathDirectionTarget` dispatch)
-- cast method implementation (check mana/cooldown, target validity, turn cost,
-  sleep wake, death handling via `handle_monster_death`)
-- class-select UI / `select_class` / `roll_starting_stats` / `max_mana` /
-  `mana_regeneration_period` / `gain_xp` / HUD MP eligibility for new classes
-- README and tests.
+- Add an entry to `SPELLS` in `dungeon/spells.rs` with its class or path, key,
+  name, level, cost and effect. The prompt, the level and cost checks, and the
+  dispatch use it.
+- Write the effect. It calls `pay` once nothing can go wrong any more, and
+  returns whether a turn has passed. Use the shared helpers: `target_in_direction`,
+  `adjacent_enemy`, `enemies_near`, `strike_with`, `strike_all` and
+  `finish_strikes` handle companions, sleep, curses, resistance and death.
+- Update README and tests.
+
+A new class also needs the class-select UI, `select_class`,
+`roll_starting_stats`, `max_mana`, `mana_regeneration_period`, `gain_xp` and the
+HUD's MP field.
+
+To add an item, append it to `ItemKind` and to `ITEMS` in `dungeon/items.rs`, in
+the same order, because saves store the number of the kind.
 
 Key keys avoid movement letters (`h j k l y u b n` and digits) because input
 decoding maps them to `GameKey::Move`; note `b`/`n` already existed for
@@ -160,9 +175,5 @@ Weapons/armor/jewelry found in loot start with `bonus_known = false`:
 
 ## Known notes
 
-- CI workflow `.github/workflows/ci.yml` installs `qemu-system-misc`; on the
-  current GitHub runner `qemu-system-riscv64` was not found after that install,
-  so CI's QEMU step may fail until the package/install is adjusted. Local
-  `smoke-qemu.sh` passes.
 - `README.md` is the source of truth for controls and mechanics; update it when
   adding user-visible behavior.

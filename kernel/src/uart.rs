@@ -77,10 +77,7 @@ pub fn init() {
         write_reg(REG_IER, 0x01); // received-data-available interrupt
     }
 
-    plic::init();
-    if p.uart_irq != 0 {
-        plic::enable_irq(p.uart_irq as u32);
-    }
+    plic::enable_irq(p.uart_irq);
 }
 
 pub fn write_byte(byte: u8) {
@@ -180,7 +177,7 @@ impl game::io::Console for UartConsole {
     }
 
     fn wait_until(&mut self, deadline_ms: Option<u64>) {
-        timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
+        timer::wait_for_interrupt(deadline_ms, has_input);
     }
 
     fn save_slot(&mut self, bytes: &[u8]) -> bool {

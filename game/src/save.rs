@@ -51,6 +51,31 @@ fn decode_blessing(code: u8) -> Option<Option<God>> {
     }
 }
 
+fn push_item(out: &mut Vec<u8>, item: &Item) {
+    out.push(item.kind as u8);
+    out.push(item.x as u8);
+    out.push(item.y as u8);
+    push_u16(out, item.amount);
+    out.push(item.bonus);
+    out.push(item.bonus_known as u8);
+    out.push(item.unique);
+    push_u16(out, item.myth_id);
+    out.push(blessing_code(item.blessing));
+}
+
+/// Bytes written by `push_gear`.
+const GEAR_LEN: usize = 8;
+
+fn push_gear(out: &mut Vec<u8>, gear: &Gear) {
+    out.push(gear.kind as u8);
+    out.push(gear.bonus);
+    out.push(gear.bonus_known as u8);
+    out.push(gear.letter);
+    out.push(gear.unique);
+    push_u16(out, gear.myth_id);
+    out.push(blessing_code(gear.blessing));
+}
+
 pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
@@ -142,27 +167,11 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     }
     push_u16(&mut payload, state.items.len() as u16);
     for item in &state.items {
-        payload.push(item.kind as u8);
-        payload.push(item.x as u8);
-        payload.push(item.y as u8);
-        push_u16(&mut payload, item.amount);
-        payload.push(item.bonus);
-        payload.push(item.bonus_known as u8);
-        payload.push(item.unique);
-        push_u16(&mut payload, item.myth_id);
-        payload.push(blessing_code(item.blessing));
+        push_item(&mut payload, item);
     }
     push_u16(&mut payload, state.hidden_items.len() as u16);
     for item in &state.hidden_items {
-        payload.push(item.kind as u8);
-        payload.push(item.x as u8);
-        payload.push(item.y as u8);
-        push_u16(&mut payload, item.amount);
-        payload.push(item.bonus);
-        payload.push(item.bonus_known as u8);
-        payload.push(item.unique);
-        push_u16(&mut payload, item.myth_id);
-        payload.push(blessing_code(item.blessing));
+        push_item(&mut payload, item);
     }
     push_u16(&mut payload, state.chests.len() as u16);
     for chest in &state.chests {
@@ -170,49 +179,18 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(chest.y as u8);
         payload.push(chest.contents.len() as u8);
         for item in &chest.contents {
-            payload.push(item.kind as u8);
-            payload.push(item.x as u8);
-            payload.push(item.y as u8);
-            push_u16(&mut payload, item.amount);
-            payload.push(item.bonus);
-            payload.push(item.bonus_known as u8);
-            payload.push(item.unique);
-            push_u16(&mut payload, item.myth_id);
-            payload.push(blessing_code(item.blessing));
+            push_item(&mut payload, item);
         }
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     for gear in &state.inventory {
-        payload.push(gear.kind as u8);
-        payload.push(gear.bonus);
-        payload.push(gear.bonus_known as u8);
-        payload.push(gear.letter);
-        payload.push(gear.unique);
-        push_u16(&mut payload, gear.myth_id);
-        payload.push(blessing_code(gear.blessing));
+        push_gear(&mut payload, gear);
     }
-    for slot in 0..SLOT_COUNT {
-        match state.equipment[slot] {
-            Some(gear) => {
-                payload.push(1);
-                payload.push(gear.kind as u8);
-                payload.push(gear.bonus);
-                payload.push(gear.bonus_known as u8);
-                payload.push(gear.letter);
-                payload.push(gear.unique);
-                push_u16(&mut payload, gear.myth_id);
-                payload.push(blessing_code(gear.blessing));
-            }
-            None => {
-                payload.push(0);
-                payload.push(0);
-                payload.push(0);
-                payload.push(0);
-                payload.push(0);
-                payload.push(0);
-                push_u16(&mut payload, 0);
-                payload.push(0);
-            }
+    for slot in &state.equipment {
+        payload.push(slot.is_some() as u8);
+        match slot {
+            Some(gear) => push_gear(&mut payload, gear),
+            None => payload.extend_from_slice(&[0; GEAR_LEN]),
         }
     }
     payload.push(state.threads.len() as u8);
@@ -290,6 +268,46 @@ impl<'a> Reader<'a> {
     fn remaining(&self) -> usize {
         self.bytes.len().saturating_sub(self.pos)
     }
+    fn position(&mut self) -> Option<(usize, usize)> {
+        let x = self.u8()? as usize;
+        let y = self.u8()? as usize;
+        (x < W && y < H).then_some((x, y))
+    }
+    fn item(&mut self) -> Option<Item> {
+        let kind = ItemKind::from_u8(self.u8()?)?;
+        let (x, y) = self.position()?;
+        let amount = self.u16()?;
+        let bonus = self.bonus()?;
+        let bonus_known = self.u8()? != 0;
+        let unique = self.u8()?;
+        let myth_id = self.myth_id()?;
+        let blessing = decode_blessing(self.u8()?)?;
+        Some(Item { x, y, kind, amount, bonus, unique, myth_id, blessing, bonus_known })
+    }
+    /// A count followed by that many items.
+    fn items(&mut self) -> Option<Vec<Item>> {
+        let len = self.u16()? as usize;
+        if len > W * H {
+            return None;
+        }
+        (0..len).map(|_| self.item()).collect()
+    }
+    fn gear(&mut self) -> Option<Gear> {
+        let kind = ItemKind::from_u8(self.u8()?)?;
+        let mut gear = Gear::with_bonus(kind, self.bonus()?);
+        gear.bonus_known = self.u8()? != 0;
+        gear.letter = self.u8()?;
+        gear.unique = self.u8()?;
+        gear.myth_id = self.myth_id()?;
+        gear.blessing = decode_blessing(self.u8()?)?;
+        Some(gear)
+    }
+    fn bonus(&mut self) -> Option<u8> {
+        self.u8().filter(|&bonus| bonus <= 6)
+    }
+    fn myth_id(&mut self) -> Option<u16> {
+        self.u16().filter(|&id| id as usize <= MYTH_ITEMS.len())
+    }
 }
 
 pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
@@ -360,11 +378,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let turn = r.u64()?;
-    let px = r.u8()? as usize;
-    let py = r.u8()? as usize;
-    if px >= W || py >= H {
-        return None;
-    }
+    let (px, py) = r.position()?;
     let hit_points = r.i32()?;
     let mana = r.i32()?;
     let strength = r.i32()?;
@@ -390,10 +404,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let letter = r.u8()?;
-        let myth_id = r.u16()?;
-        if myth_id as usize > MYTH_ITEMS.len() {
-            return None;
-        }
+        let myth_id = r.myth_id()?;
         potion_stacks.push(PotionStack { kind, count, letter, myth_id });
     }
     let scrolls_identified = r.u8()?;
@@ -443,10 +454,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             return None;
         }
         let letter = r.u8()?;
-        let myth_id = r.u16()?;
-        if myth_id as usize > MYTH_ITEMS.len() {
-            return None;
-        }
+        let myth_id = r.myth_id()?;
         if myth_id == 0 {
             if !kind.is_food() {
                 return None;
@@ -492,11 +500,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let mut monsters = Vec::with_capacity(monster_len);
     for _ in 0..monster_len {
         let kind = MonsterKind::from_u8(r.u8()?)?;
-        let x = r.u8()? as usize;
-        let y = r.u8()? as usize;
-        if x >= W || y >= H {
-            return None;
-        }
+        let (x, y) = r.position()?;
         let hp = r.i32()?;
         let max_hp = r.i32()?;
         let attack = r.i32()?;
@@ -515,53 +519,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, sleep_turns, curse_turns, friendly, kind });
     }
 
-    let item_len = r.u16()? as usize;
-    if item_len > W * H {
-        return None;
-    }
-    let mut items = Vec::with_capacity(item_len);
-    for _ in 0..item_len {
-        let kind = ItemKind::from_u8(r.u8()?)?;
-        let x = r.u8()? as usize;
-        let y = r.u8()? as usize;
-        if x >= W || y >= H {
-            return None;
-        }
-        let amount = r.u16()?;
-        let bonus = r.u8()?;
-        let bonus_known = r.u8()? != 0;
-        let unique = r.u8()?;
-        let myth_id = r.u16()?;
-        let blessing = decode_blessing(r.u8()?)?;
-        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
-            return None;
-        }
-        items.push(Item { x, y, kind, amount, bonus, unique, myth_id, blessing, bonus_known });
-    }
-
-    let hidden_len = r.u16()? as usize;
-    if hidden_len > W * H {
-        return None;
-    }
-    let mut hidden_items = Vec::with_capacity(hidden_len);
-    for _ in 0..hidden_len {
-        let kind = ItemKind::from_u8(r.u8()?)?;
-        let x = r.u8()? as usize;
-        let y = r.u8()? as usize;
-        if x >= W || y >= H {
-            return None;
-        }
-        let amount = r.u16()?;
-        let bonus = r.u8()?;
-        let bonus_known = r.u8()? != 0;
-        let unique = r.u8()?;
-        let myth_id = r.u16()?;
-        let blessing = decode_blessing(r.u8()?)?;
-        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
-            return None;
-        }
-        hidden_items.push(Item { x, y, kind, amount, bonus, unique, myth_id, blessing, bonus_known });
-    }
+    let items = r.items()?;
+    let hidden_items = r.items()?;
 
     let chest_len = r.u16()? as usize;
     if chest_len > W * H {
@@ -569,44 +528,12 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let mut chests = Vec::with_capacity(chest_len);
     for _ in 0..chest_len {
-        let x = r.u8()? as usize;
-        let y = r.u8()? as usize;
-        if x >= W || y >= H {
-            return None;
-        }
+        let (x, y) = r.position()?;
         let contents_len = r.u8()? as usize;
         if contents_len == 0 || contents_len > 3 {
             return None;
         }
-        let mut contents = Vec::with_capacity(contents_len);
-        for _ in 0..contents_len {
-            let kind = ItemKind::from_u8(r.u8()?)?;
-            let item_x = r.u8()? as usize;
-            let item_y = r.u8()? as usize;
-            if item_x >= W || item_y >= H {
-                return None;
-            }
-            let amount = r.u16()?;
-            let bonus = r.u8()?;
-            let bonus_known = r.u8()? != 0;
-            let unique = r.u8()?;
-            let myth_id = r.u16()?;
-            let blessing = decode_blessing(r.u8()?)?;
-            if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
-                return None;
-            }
-            contents.push(Item {
-                x: item_x,
-                y: item_y,
-                kind,
-                amount,
-                bonus,
-                unique,
-                myth_id,
-                blessing,
-                bonus_known,
-            });
-        }
+        let contents = (0..contents_len).map(|_| r.item()).collect::<Option<Vec<_>>>()?;
         chests.push(Chest { x, y, contents });
     }
 
@@ -614,47 +541,13 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if inv_len > MAX_CARRY {
         return None;
     }
-    let mut inventory = Vec::with_capacity(inv_len);
-    for _ in 0..inv_len {
-        let kind = ItemKind::from_u8(r.u8()?)?;
-        let bonus = r.u8()?;
-        let bonus_known = r.u8()? != 0;
-        let letter = r.u8()?;
-        let unique = r.u8()?;
-        let myth_id = r.u16()?;
-        let blessing = decode_blessing(r.u8()?)?;
-        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
-            return None;
-        }
-        let mut gear = Gear::with_bonus(kind, bonus);
-        gear.bonus_known = bonus_known;
-        gear.letter = letter;
-        gear.unique = unique;
-        gear.myth_id = myth_id;
-        gear.blessing = blessing;
-        inventory.push(gear);
-    }
+    let inventory = (0..inv_len).map(|_| r.gear()).collect::<Option<Vec<_>>>()?;
     let mut equipment = [None; SLOT_COUNT];
     for slot in &mut equipment {
-        let present = r.u8()?;
-        let kind = r.u8()?;
-        let bonus = r.u8()?;
-        let bonus_known = r.u8()? != 0;
-        let letter = r.u8()?;
-        let unique = r.u8()?;
-        let myth_id = r.u16()?;
-        let blessing = decode_blessing(r.u8()?)?;
-        if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
-            return None;
-        }
-        if present != 0 {
-            let mut gear = Gear::with_bonus(ItemKind::from_u8(kind)?, bonus);
-            gear.bonus_known = bonus_known;
-            gear.letter = letter;
-            gear.unique = unique;
-            gear.myth_id = myth_id;
-            gear.blessing = blessing;
-            *slot = Some(gear);
+        if r.u8()? != 0 {
+            *slot = Some(r.gear()?);
+        } else {
+            r.take(GEAR_LEN)?;
         }
     }
     let thread_len = r.u8()? as usize;
@@ -784,7 +677,6 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         look_cursor: None,
         fire_mode: false,
         autorunning: false,
-        pending_path_spell: 0,
     })
 }
 

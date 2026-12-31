@@ -1,6 +1,6 @@
 //! Supervisor trap entry and dispatch.
 //!
-//! Only timer interrupts are handled today. Synchronous exceptions and
+//! Timer, UART and keyboard interrupts are handled. Synchronous exceptions and
 //! unexpected interrupts produce a diagnostic and stop the machine.
 
 use core::arch::global_asm;
@@ -8,7 +8,7 @@ use core::arch::global_asm;
 use crate::console::SbiConsole;
 use crate::sbi;
 use crate::timer;
-use crate::{fdt, plic, uart};
+use crate::{fdt, gfx_console, plic, uart};
 
 const INTERRUPT_BIT: usize = 1 << (usize::BITS as usize - 1);
 const SUPERVISOR_TIMER_INTERRUPT: usize = 5;
@@ -141,6 +141,8 @@ extern "C" fn rust_trap_handler(cause: usize, sepc: usize, tval: usize) -> usize
                 }
                 if irq == fdt::platform().uart_irq {
                     uart::handle_interrupt();
+                } else {
+                    gfx_console::handle_interrupt(irq);
                 }
                 plic::complete(irq);
             }
