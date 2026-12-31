@@ -10339,6 +10339,7 @@ impl DungeonState {
         let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
         let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
         let muting_drop = matches!(self.item_prompt, Some(ItemPrompt::Drop));
+        let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
@@ -10443,6 +10444,7 @@ impl DungeonState {
             let money_muted = muting_eat
                 || muting_quaff
                 || muting_equip
+                || muting_identify
                 || (muting_drop && self.money == 0);
             let money_text = alloc::format!("$ - {} gold", self.money);
             item_line(ctx, row, &money_text, money_muted);
@@ -10462,7 +10464,12 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_eat || muting_equip);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat || muting_equip || muting_identify,
+                    );
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -10475,7 +10482,15 @@ impl DungeonState {
                         letter as char,
                         self.scroll_stack_name(*stack)
                     );
-                    item_line(ctx, row, &text, muting_eat || muting_quaff || muting_equip);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat
+                            || muting_quaff
+                            || muting_equip
+                            || (muting_identify && self.is_scroll_identified(stack.kind)),
+                    );
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -10484,7 +10499,12 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_quaff || muting_equip);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_quaff || muting_equip || muting_identify,
+                    );
                     row += 1;
                 }
                 if let Some(gear) = self.inventory.iter().find(|gear| gear.letter == letter) {
@@ -10495,7 +10515,8 @@ impl DungeonState {
                         &text,
                         muting_eat
                             || muting_quaff
-                            || (muting_equip && !gear.kind.is_gear()),
+                            || (muting_equip && !gear.kind.is_gear())
+                            || (muting_identify && !gear.needs_identification()),
                     );
                     row += 1;
                 }
@@ -10523,7 +10544,11 @@ impl DungeonState {
                     ctx,
                     row,
                     &text,
-                    muting_eat || muting_quaff || muting_equip || muting_drop,
+                    muting_eat
+                        || muting_quaff
+                        || muting_equip
+                        || muting_drop
+                        || (muting_identify && !gear.needs_identification()),
                 );
                 row += 1;
             }
@@ -24904,6 +24929,75 @@ mod tests {
         assert!(text.contains("e - iron longsword"), "{text}");
         assert!(!text.contains("\x1b[90me - iron longsword"), "{text}");
         assert!(text.contains("\x1b[90mf - LH:"), "{text}");
+    }
+
+    #[test]
+    fn identify_prompt_whitens_unidentified_and_grays_identified_items() {
+        let mut state = DungeonState::new_with_seed(288);
+        state.select_class(CharacterClass::Warrior);
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.money = 50;
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'b',
+            myth_id: 0,
+        });
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantArmor,
+            count: 1,
+            letter: b'c',
+        });
+        state.mark_scroll_identified(ItemKind::ScrollEnchantArmor);
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollIdentify,
+            count: 1,
+            letter: b'd',
+        });
+        state.food_stacks.push(FoodStack {
+            kind: ItemKind::FoodRation,
+            count: 1,
+            letter: b'e',
+            myth_id: 0,
+        });
+        let mut hidden_weapon = Gear::with_bonus(ItemKind::IronLongsword, 2);
+        hidden_weapon.bonus_known = false;
+        hidden_weapon.letter = b'f';
+        state.inventory.push(hidden_weapon);
+        let mut known_weapon = Gear::with_bonus(ItemKind::IronLongsword, 2);
+        known_weapon.letter = b'g';
+        state.inventory.push(known_weapon);
+        let mut hidden_armor = Gear::with_bonus(ItemKind::LeatherArmor, 1);
+        hidden_armor.bonus_known = false;
+        hidden_armor.letter = b'h';
+        state.equipment[GearSlot::Armor.index()] = Some(hidden_armor);
+        let mut known_shield = Gear::with_bonus(ItemKind::SteelShield, 1);
+        known_shield.letter = b'i';
+        state.equipment[GearSlot::LeftHand.index()] = Some(known_shield);
+        state.options.inventory_open = true;
+        state.item_prompt = Some(ItemPrompt::IdentifyTarget);
+
+        let mut console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            state.render_side_panel(&mut ctx);
+        }
+        let text = alloc::string::String::from_utf8_lossy(&console.out).into_owned();
+        assert!(text.contains("\x1b[90m$ - 50 gold"), "{text}");
+        assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
+        assert!(text.contains("\x1b[90mc - "), "{text}");
+        assert!(text.contains("d - ") && !text.contains("\x1b[90md - "), "{text}");
+        assert!(text.contains("\x1b[90me - food ration"), "{text}");
+        assert!(text.contains("f - iron longsword"), "{text}");
+        assert!(!text.contains("\x1b[90mf - iron longsword"), "{text}");
+        assert!(text.contains("\x1b[90mg - iron longsword +2"), "{text}");
+        assert!(text.contains("h - Armor: leather armor"), "{text}");
+        assert!(!text.contains("\x1b[90mh - Armor: leather armor"), "{text}");
+        assert!(text.contains("\x1b[90mi - LH: steel shield +1"), "{text}");
     }
 
     #[test]
