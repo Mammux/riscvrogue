@@ -170,7 +170,8 @@ features implemented by the game:
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. Potions, scrolls, and food stack by type, each with
   its own sticky inventory letter.
-- `s`: search the nearby area (radius 2) for hidden items and hidden doors.
+- `s`: search the nearby area (radius 2) for hidden items, hidden doors, and
+  hidden traps, and attempt to disarm revealed traps.
   Searching consumes one turn.
 - `.`: wait one turn.
 - `>` while standing on stairs: descend to the next level. `#down` or
@@ -418,6 +419,13 @@ item reveals its enhancement, showing `rapier +2` for magical gear or
 `longsword +0` for a mundane item, so unidentified items are never confused
 with known mundane `+0` gear. Identification applies only to that individual
 item; another `rapier +2` found later is unidentified again.
+
+Found magic gear can also be blessed or cursed. A blessed item gains `+1` to
+its weapon attack/damage or armor AC; a cursed item suffers `-1` and clings to
+you once equipped, preventing removal until its curse is lifted. Blessings are
+hidden like enhancement bonuses and are revealed together when the item is
+identified (`rapier +2 (blessed)` or `longsword +1 (cursed)`). Trying to remove
+a cursed equipped item reveals that it cannot be removed.
 
 An unidentified weapon's enhancement does not apply to attack rolls or damage,
 and unidentified armor still grants its ordinary base AC but not its hidden

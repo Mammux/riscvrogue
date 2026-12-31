@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -137,6 +137,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, item.amount);
         payload.push(item.bonus);
         payload.push(item.bonus_known as u8);
+        payload.push(item.blessing as u8);
         payload.push(item.unique);
         push_u16(&mut payload, item.myth_id);
     }
@@ -148,6 +149,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, item.amount);
         payload.push(item.bonus);
         payload.push(item.bonus_known as u8);
+        payload.push(item.blessing as u8);
         payload.push(item.unique);
         push_u16(&mut payload, item.myth_id);
     }
@@ -163,6 +165,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
             push_u16(&mut payload, item.amount);
             payload.push(item.bonus);
             payload.push(item.bonus_known as u8);
+            payload.push(item.blessing as u8);
             payload.push(item.unique);
             push_u16(&mut payload, item.myth_id);
         }
@@ -172,6 +175,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(gear.kind as u8);
         payload.push(gear.bonus);
         payload.push(gear.bonus_known as u8);
+        payload.push(gear.blessing as u8);
         payload.push(gear.letter);
         payload.push(gear.unique);
         push_u16(&mut payload, gear.myth_id);
@@ -183,11 +187,13 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                 payload.push(gear.kind as u8);
                 payload.push(gear.bonus);
                 payload.push(gear.bonus_known as u8);
+                payload.push(gear.blessing as u8);
                 payload.push(gear.letter);
                 payload.push(gear.unique);
                 push_u16(&mut payload, gear.myth_id);
             }
             None => {
+                payload.push(0);
                 payload.push(0);
                 payload.push(0);
                 payload.push(0);
@@ -493,12 +499,13 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let amount = r.u16()?;
         let bonus = r.u8()?;
         let bonus_known = r.u8()? != 0;
+        let blessing = Blessing::from_u8(r.u8()?)?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
-        items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
+        items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known, blessing });
     }
 
     let hidden_len = r.u16()? as usize;
@@ -516,12 +523,13 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let amount = r.u16()?;
         let bonus = r.u8()?;
         let bonus_known = r.u8()? != 0;
+        let blessing = Blessing::from_u8(r.u8()?)?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
         if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
             return None;
         }
-        hidden_items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known });
+        hidden_items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known, blessing });
     }
 
     let chest_len = r.u16()? as usize;
@@ -550,6 +558,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             let amount = r.u16()?;
             let bonus = r.u8()?;
             let bonus_known = r.u8()? != 0;
+            let blessing = Blessing::from_u8(r.u8()?)?;
             let unique = r.u8()?;
             let myth_id = r.u16()?;
             if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
@@ -564,6 +573,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
                 unique,
                 myth_id,
                 bonus_known,
+                blessing,
             });
         }
         chests.push(Chest { x, y, contents });
@@ -578,6 +588,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let kind = ItemKind::from_u8(r.u8()?)?;
         let bonus = r.u8()?;
         let bonus_known = r.u8()? != 0;
+        let blessing = Blessing::from_u8(r.u8()?)?;
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
@@ -586,6 +597,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         let mut gear = Gear::with_bonus(kind, bonus);
         gear.bonus_known = bonus_known;
+        gear.blessing = blessing;
         gear.letter = letter;
         gear.unique = unique;
         gear.myth_id = myth_id;
@@ -597,6 +609,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let kind = r.u8()?;
         let bonus = r.u8()?;
         let bonus_known = r.u8()? != 0;
+        let blessing = Blessing::from_u8(r.u8()?)?;
         let letter = r.u8()?;
         let unique = r.u8()?;
         let myth_id = r.u16()?;
@@ -606,6 +619,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         if present != 0 {
             let mut gear = Gear::with_bonus(ItemKind::from_u8(kind)?, bonus);
             gear.bonus_known = bonus_known;
+            gear.blessing = blessing;
             gear.letter = letter;
             gear.unique = unique;
             gear.myth_id = myth_id;
@@ -812,6 +826,7 @@ mod tests {
         state.level = 4;
         state.speed = 14;
         let mut helmet = Gear::with_bonus(ItemKind::IronHelmet, 3);
+        helmet.blessing = Blessing::Blessed;
         helmet.letter = b'a';
         state.equipment[4] = Some(helmet);
         let mut armor = Gear::with_bonus(ItemKind::GoblinArmor, 2);
@@ -826,7 +841,7 @@ mod tests {
             bonus: 2,
             unique: 0,
             myth_id: 0,
-            bonus_known: true,
+            bonus_known: true, blessing: Blessing::Cursed,
         });
         state.hidden_items.push(Item {
             x: 4,
@@ -836,7 +851,7 @@ mod tests {
             bonus: 0,
             unique: 0,
             myth_id: 0,
-            bonus_known: false,
+            bonus_known: false, blessing: Blessing::Uncursed,
         });
         state.chests.push(Chest {
             x: 6,
@@ -850,7 +865,7 @@ mod tests {
                     bonus: 0,
                     unique: 0,
                     myth_id: 0,
-                    bonus_known: false,
+                    bonus_known: false, blessing: Blessing::Uncursed,
                 },
                 Item {
                     x: 6,
@@ -860,7 +875,7 @@ mod tests {
                     bonus: 0,
                     unique: 0,
                     myth_id: 0,
-                    bonus_known: false,
+                    bonus_known: false, blessing: Blessing::Uncursed,
                 },
             ],
         });
@@ -896,6 +911,7 @@ mod tests {
         assert_eq!(loaded.equipment, state.equipment);
         assert_eq!(loaded.equipment[4].unwrap().bonus, 3);
         assert!(loaded.equipment[4].unwrap().bonus_known);
+        assert_eq!(loaded.equipment[4].unwrap().blessing, Blessing::Blessed);
         assert_eq!(loaded.equipment[4].unwrap().letter, b'a');
         assert_eq!(loaded.equipment[5].unwrap().letter, b'b');
         assert!(!loaded.equipment[5].unwrap().bonus_known);
@@ -903,6 +919,7 @@ mod tests {
         assert_eq!(loaded.hidden_items, state.hidden_items);
         assert_eq!(loaded.chests, state.chests);
         assert!(loaded.items.last().unwrap().bonus_known);
+        assert_eq!(loaded.items.last().unwrap().blessing, Blessing::Cursed);
         assert_eq!(loaded.items.last().unwrap().bonus, 2);
         assert_eq!(loaded.inventory[0].kind, ItemKind::RingOfFocus);
         assert_eq!(loaded.inventory.last().unwrap().unique, 1);
@@ -1056,7 +1073,7 @@ mod tests {
             bonus: 3,
             unique: 0,
             myth_id: aegis,
-            bonus_known: false,
+            bonus_known: false, blessing: Blessing::Uncursed,
         });
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::Potion,

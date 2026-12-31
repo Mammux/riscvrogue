@@ -2048,11 +2048,20 @@ pub(crate) struct Gear {
     pub(crate) myth_id: u16,
     /// Whether this item's generic magical enhancement (+N) is known.
     pub(crate) bonus_known: bool,
+    pub(crate) blessing: Blessing,
 }
 
 impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
-        Self { kind, bonus: 0, letter: 0, unique: 0, myth_id: 0, bonus_known: false }
+        Self {
+            kind,
+            bonus: 0,
+            letter: 0,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: false,
+            blessing: Blessing::Uncursed,
+        }
     }
 
     pub(crate) fn with_bonus(kind: ItemKind, bonus: u8) -> Self {
@@ -2060,7 +2069,15 @@ impl Gear {
         // +6 is the highest enhancement that can survive scroll enchantment;
         // random loot still caps at +5.
         let bonus = if kind.is_jewelry() { 0 } else { bonus.min(6) };
-        Self { kind, bonus, letter: 0, unique: 0, myth_id: 0, bonus_known: true }
+        Self {
+            kind,
+            bonus,
+            letter: 0,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: true,
+            blessing: Blessing::Uncursed,
+        }
     }
 
     pub(crate) fn name(&self) -> alloc::string::String {
@@ -2070,10 +2087,15 @@ impl Gear {
         if let Some(def) = self.myth_def() {
             return alloc::string::String::from(def.name);
         }
-        if self.kind.is_identifiable_gear() && self.bonus_known {
+        let base = if self.kind.is_identifiable_gear() && self.bonus_known {
             alloc::format!("{} +{}", self.kind.name(), self.bonus)
         } else {
             alloc::string::String::from(self.kind.name())
+        };
+        if self.bonus_known && self.blessing != Blessing::Uncursed {
+            alloc::format!("{} ({})", base, self.blessing.label())
+        } else {
+            base
         }
     }
 
@@ -2185,13 +2207,13 @@ impl Gear {
         if self.kind.is_weapon() || self.kind.is_jewelry() {
             0
         } else {
-            self.active_bonus()
+            self.active_bonus() + self.blessing.modifier()
         }
     }
 
     pub(crate) fn to_hit_bonus(&self) -> i32 {
         if self.kind.is_weapon() {
-            self.active_bonus()
+            self.active_bonus() + self.blessing.modifier()
         } else {
             0
         }
@@ -2199,7 +2221,7 @@ impl Gear {
 
     pub(crate) fn damage_bonus(&self) -> i32 {
         if self.kind.is_weapon() {
-            self.active_bonus()
+            self.active_bonus() + self.blessing.modifier()
         } else {
             0
         }
@@ -2406,6 +2428,41 @@ impl Monster {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Blessing {
+    Cursed = 0,
+    Uncursed = 1,
+    Blessed = 2,
+}
+
+impl Blessing {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Cursed),
+            1 => Some(Self::Uncursed),
+            2 => Some(Self::Blessed),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Cursed => "cursed",
+            Self::Uncursed => "uncursed",
+            Self::Blessed => "blessed",
+        }
+    }
+
+    fn modifier(self) -> i32 {
+        match self {
+            Self::Cursed => -1,
+            Self::Uncursed => 0,
+            Self::Blessed => 1,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Item {
     pub(crate) x: usize,
@@ -2416,6 +2473,7 @@ pub(crate) struct Item {
     pub(crate) unique: u8,
     pub(crate) myth_id: u16,
     pub(crate) bonus_known: bool,
+    pub(crate) blessing: Blessing,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2448,6 +2506,7 @@ impl Item {
             gear.unique = self.unique;
             gear.myth_id = self.myth_id;
             gear.bonus_known = self.bonus_known;
+            gear.blessing = self.blessing;
             Some(gear)
         } else {
             None
@@ -3756,6 +3815,7 @@ impl DungeonState {
             unique: gear.unique,
             myth_id: gear.myth_id,
             bonus_known: gear.bonus_known,
+            blessing: gear.blessing,
         });
         let msg = if gear.is_named() {
             alloc::format!("You drop {}.", gear.name())
@@ -3781,7 +3841,7 @@ impl DungeonState {
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
+        self.items.push(Item { x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id });
         let msg = if let Some(def) = myth_def(myth_id) {
             alloc::format!("You drop {}.", def.name)
         } else {
@@ -3810,7 +3870,7 @@ impl DungeonState {
             y: self.py,
             kind,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: 0,
         });
@@ -3839,7 +3899,7 @@ impl DungeonState {
             y: self.py,
             kind,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id,
         });
@@ -3955,6 +4015,11 @@ impl DungeonState {
         msg.push_str(" (");
         msg.push_str(target.label());
         msg.push_str(").");
+        if gear.blessing == Blessing::Cursed {
+            msg.push_str(" A terrible curse takes hold!");
+        } else if gear.blessing == Blessing::Blessed {
+            msg.push_str(" You feel a warm blessing.");
+        }
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player equipped {} ({}).", gear.name(), target.label()));
         true
@@ -3964,6 +4029,17 @@ impl DungeonState {
         let Some(gear) = self.equipment.get(slot_index).copied().flatten() else {
             return false;
         };
+        if gear.blessing == Blessing::Cursed {
+            self.set_message(&alloc::format!(
+                "The cursed {} clings tightly to you!",
+                gear.name()
+            ));
+            self.record_debug(alloc::format!(
+                "Player could not remove cursed {}.",
+                gear.name()
+            ));
+            return false;
+        }
         if self.carried_len() >= MAX_CARRY {
             self.set_message("Your pack is full.");
             return false;
@@ -4610,9 +4686,16 @@ impl DungeonState {
             ));
         }
 
+        let blessing_note = if gear.bonus_known && gear.blessing != Blessing::Uncursed {
+            alloc::format!(" It is {}.", gear.blessing.label())
+        } else {
+            alloc::string::String::new()
+        };
+
         if kind == ItemKind::Lantern {
-            return Some(alloc::string::String::from(
-                "A hand-held lantern that shines in the dark. It extends light radius by 5 squares while carried in a hand.",
+            return Some(alloc::format!(
+                "A hand-held lantern that shines in the dark. It extends light radius by 5 squares while carried in a hand.{}",
+                blessing_note
             ));
         }
 
@@ -4651,7 +4734,7 @@ impl DungeonState {
             } else if gear.needs_identification() {
                 let magical = if kind.is_magic() { "magical " } else { "" };
                 text.push_str(&alloc::format!(
-                    "The {}{} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}; its enhancement bonus has not been identified.",
+                    "The {}{} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}; its enhancement bonus and blessing have not been identified.",
                     magical,
                     gear.name(),
                     gear.damage_type().label(),
@@ -4699,6 +4782,7 @@ impl DungeonState {
             if kind.is_weapon() && gear.damage_type() == DamageType::Fire {
                 text.push_str(" It burns brightly and lights the surrounding squares.");
             }
+            text.push_str(&blessing_note);
             return Some(alloc::string::String::from(text.trim_end()));
         }
 
@@ -4709,9 +4793,14 @@ impl DungeonState {
             .unwrap_or_default();
         if kind.is_jewelry() {
             let unknown_suffix = if gear.needs_identification() {
-                " Its enhancement bonus has not been identified."
+                " Its enhancement bonus and blessing have not been identified."
             } else {
                 ""
+            };
+            let jewelry_blessing = if gear.bonus_known && gear.blessing != Blessing::Uncursed {
+                alloc::format!(" It is {}.", gear.blessing.label())
+            } else {
+                alloc::string::String::new()
             };
             let mut effects = alloc::string::String::new();
             if total_ac > 0 {
@@ -4734,28 +4823,31 @@ impl DungeonState {
             }
             if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 || gear.search_chance() > 0 {
                 return Some(alloc::format!(
-                    "{}{} {}{}",
+                    "{}{} {}{}{}",
                     myth_intro,
                     if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is jewelry.", gear.name()) },
                     text.trim_end(),
-                    unknown_suffix
+                    unknown_suffix,
+                    jewelry_blessing
                 ));
             }
             if effects.is_empty() {
                 return Some(alloc::format!(
-                    "{}{}{}",
+                    "{}{}{}{}",
                     myth_intro,
                     if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is inert jewelry.", gear.name()) },
-                    unknown_suffix
+                    unknown_suffix,
+                    jewelry_blessing
                 ));
             }
             return Some(alloc::format!(
-                "{}{} {} grants {}.{}",
+                "{}{} {} grants {}.{}{}",
                 myth_intro,
                 if gear.myth_id > 0 { "Legendary jewelry" } else { "The jewelry" },
                 gear.name(),
                 effects,
-                unknown_suffix
+                unknown_suffix,
+                jewelry_blessing
             ));
         }
 
@@ -4786,7 +4878,7 @@ impl DungeonState {
         } else if gear.needs_identification() {
             let magical = if kind.is_magic() { "magical " } else { "" };
             text.push_str(&alloc::format!(
-                "The {}{} gives {} base AC; its enhancement bonus has not been identified.",
+                "The {}{} gives {} base AC; its enhancement bonus and blessing have not been identified.",
                 magical,
                 gear.name(),
                 kind.gear_ac()
@@ -4862,6 +4954,7 @@ impl DungeonState {
             }
             text.push('.');
         }
+        text.push_str(&blessing_note);
         Some(alloc::string::String::from(text.trim()))
     }
 
@@ -11488,7 +11581,7 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: false,
+                    bonus: drop.bonus, bonus_known: false, blessing: Blessing::Uncursed,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                 });
@@ -11509,7 +11602,7 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: false,
+                    bonus: drop.bonus, bonus_known: false, blessing: Blessing::Uncursed,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                 });
@@ -11534,7 +11627,7 @@ impl DungeonState {
                         y: my,
                         kind: unique.kind,
                         amount: 0,
-                        bonus: unique.bonus, bonus_known: false,
+                        bonus: unique.bonus, bonus_known: false, blessing: Blessing::Uncursed,
                         unique: unique.unique,
                         myth_id: 0,
                     });
@@ -11560,7 +11653,7 @@ impl DungeonState {
                         y: my,
                         kind: myth.kind,
                         amount: 0,
-                        bonus: myth.bonus, bonus_known: false,
+                        bonus: myth.bonus, bonus_known: false, blessing: Blessing::Uncursed,
                         unique: 0,
                         myth_id: myth.myth_id,
                     });
@@ -11581,7 +11674,7 @@ impl DungeonState {
                     y: my,
                     kind: food,
                     amount: 0,
-                    bonus: 0, bonus_known: false,
+                    bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                     unique: 0,
                     myth_id: 0,
                 });
@@ -11600,7 +11693,7 @@ impl DungeonState {
                         y: my,
                         kind: food,
                         amount: 0,
-                        bonus: 0, bonus_known: false,
+                        bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                         unique: 0,
                         myth_id: 0,
                     });
@@ -11622,7 +11715,7 @@ impl DungeonState {
                     y: my,
                     kind,
                     amount: 0,
-                    bonus: 0, bonus_known: false,
+                    bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                     unique: 0,
                     myth_id: 0,
                 });
@@ -14009,7 +14102,7 @@ fn place_item<R: RngCore>(
             continue;
         }
         if !items.iter().any(|i| i.x == x && i.y == y) {
-            items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known: false });
+            items.push(Item { x, y, kind, amount, bonus, unique, myth_id, bonus_known: false, blessing: Blessing::Uncursed });
             return true;
         }
     }
@@ -14027,7 +14120,7 @@ fn place_item<R: RngCore>(
                     bonus,
                     unique,
                     myth_id,
-                    bonus_known: false,
+                    bonus_known: false, blessing: Blessing::Uncursed,
                 });
                 return true;
             }
@@ -14080,19 +14173,19 @@ fn place_blocked_item<R: RngCore>(
 
 fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
     let roll = rng.next_u32() % 100;
-    let (kind, amount, bonus, bonus_known) = if roll < 40 {
+    let (kind, amount, bonus, bonus_known, blessing) = if roll < 40 {
         let gear = random_magic_gear(depth, rng);
-        (gear.kind, 0, gear.bonus, gear.bonus_known)
+        (gear.kind, 0, gear.bonus, gear.bonus_known, gear.blessing)
     } else if roll < 65 {
         let amount = (3 + rng.next_u32() % (15 + depth * 5)) as u16;
-        (ItemKind::Gold, amount, 0, false)
+        (ItemKind::Gold, amount, 0, false, Blessing::Uncursed)
     } else if roll < 80 {
-        (random_potion_kind(depth, rng), 0, 0, false)
+        (random_potion_kind(depth, rng), 0, 0, false, Blessing::Uncursed)
     } else if roll < 92 {
-        (random_food_kind(rng), 0, 0, false)
+        (random_food_kind(rng), 0, 0, false, Blessing::Uncursed)
     } else {
         let kind = scroll_kind_for_roll(rng.next_u32() % 100).unwrap_or(ItemKind::Potion);
-        (kind, 0, 0, false)
+        (kind, 0, 0, false, Blessing::Uncursed)
     };
     Item {
         x: 0,
@@ -14103,6 +14196,7 @@ fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
         unique: 0,
         myth_id: 0,
         bonus_known,
+        blessing,
     }
 }
 
@@ -14300,7 +14394,16 @@ pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut
 
 fn random_magic_gear<R: RngCore>(depth: u32, rng: &mut R) -> Gear {
     let kind = random_gear_loot(depth, rng);
-    roll_magic_bonus(kind, depth, rng)
+    let mut gear = roll_magic_bonus(kind, depth, rng);
+    let roll = rng.next_u32() % 100;
+    gear.blessing = if roll < 12 {
+        Blessing::Cursed
+    } else if roll < 24 {
+        Blessing::Blessed
+    } else {
+        Blessing::Uncursed
+    };
+    gear
 }
 
 fn wrap_message_text(text: &str, width: usize) -> Vec<alloc::string::String> {
@@ -15617,7 +15720,7 @@ mod tests {
     fn sword_is_carried_then_equipped_and_unequipped() {
         let mut state = DungeonState::new_with_seed(11);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
         let strength = state.strength;
         assert!(state.pick_item_at_player());
         assert_eq!(state.strength, strength);
@@ -15641,7 +15744,7 @@ mod tests {
     fn gold_is_picked_up_into_money_not_inventory() {
         let mut state = DungeonState::new_with_seed(12);
         state.items.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 17, bonus: 0 , bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
         state.inventory.clear();
         state.money = 3;
         assert!(state.pick_item_at_player());
@@ -15942,7 +16045,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::Gold,
             amount: 9,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
             myth_id: 0,
         });
@@ -16208,7 +16311,7 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::Potion,
                 amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
             myth_id: 0,
         });
@@ -16238,9 +16341,9 @@ mod tests {
         state.inventory.clear();
         state.potion_stacks.clear();
         state.money = 0;
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 7, bonus: 0 , bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0 , bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 0 , bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
 
         state.options.autopickup = AutoPickup::from_text(b"$");
         assert!(state.auto_pickup_at_player());
@@ -18406,7 +18509,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::ClothGloves,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
             myth_id: 0,
         });
@@ -18419,7 +18522,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::LeatherArmor,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
             myth_id: 0,
         });
@@ -18432,7 +18535,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::IronBoots,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
             myth_id: 0,
         });
@@ -18793,7 +18896,7 @@ mod tests {
                 y: state.py,
                 kind,
                 amount: 0,
-                bonus: 0, bonus_known: false,
+                bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
                 myth_id: 0,
             });
@@ -18857,7 +18960,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::IronHelmet,
             amount: 0,
-            bonus: 1, bonus_known: true,
+            bonus: 1, bonus_known: true, blessing: Blessing::Uncursed,
                 unique: 0,
             myth_id: 0,
         });
@@ -19083,7 +19186,7 @@ mod tests {
                 y: state.py,
                 kind,
                 amount: 0,
-                bonus: 0, bonus_known: false,
+                bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
                 myth_id: 0,
             });
@@ -19721,9 +19824,9 @@ mod tests {
         state.items.clear();
         state.inventory.clear();
         state.potion_stacks.clear();
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, bonus_known: false, unique: 0, myth_id: 0 });
-        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Gold, amount: 12, bonus: 0, bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::IronLongsword, amount: 0, bonus: 1, bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
+        state.items.push(Item { x: state.px, y: state.py, kind: ItemKind::Potion, amount: 0, bonus: 0, bonus_known: false, blessing: Blessing::Uncursed, unique: 0, myth_id: 0 });
 
         assert!(!state.start_pickup());
         assert!(state.pickup_list);
@@ -19957,7 +20060,7 @@ mod tests {
                 bonus: 0,
                 unique: 0,
                 myth_id: 0,
-                bonus_known: false,
+                bonus_known: false, blessing: Blessing::Uncursed,
             },
             Item {
                 x: 15,
@@ -19967,7 +20070,7 @@ mod tests {
                 bonus: 0,
                 unique: 0,
                 myth_id: 0,
-                bonus_known: false,
+                bonus_known: false, blessing: Blessing::Uncursed,
             },
         ];
         let turn_before = state.turn;
@@ -19982,6 +20085,75 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn item_blessings_affect_gear_and_are_revealed_by_identification() {
+        let mut saw_blessed = false;
+        let mut saw_cursed = false;
+        for seed in 0..300u64 {
+            let state = DungeonState::new_with_seed(seed);
+            for item in state.items.iter().chain(state.hidden_items.iter()).chain(state.chests.iter().flat_map(|chest| chest.contents.iter())) {
+                if item.kind.is_identifiable_gear() {
+                    if item.blessing == Blessing::Blessed {
+                        saw_blessed = true;
+                    }
+                    if item.blessing == Blessing::Cursed {
+                        saw_cursed = true;
+                    }
+                }
+            }
+            if saw_blessed && saw_cursed {
+                break;
+            }
+        }
+        assert!(saw_blessed && saw_cursed, "expected both blessed and cursed loot");
+
+        let mut state = DungeonState::new_with_seed(26);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.inventory.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.px = 10;
+        state.py = 10;
+        state.tiles = vec![TILE_ROOM; W * H];
+
+        let mut blessed_sword = Gear::with_bonus(ItemKind::IronLongsword, 1);
+        blessed_sword.bonus_known = false;
+        blessed_sword.blessing = Blessing::Blessed;
+        blessed_sword.letter = b'a';
+        let mut cursed_armor = Gear::with_bonus(ItemKind::LeatherArmor, 2);
+        cursed_armor.bonus_known = false;
+        cursed_armor.blessing = Blessing::Cursed;
+        cursed_armor.letter = b'b';
+        state.inventory.push(blessed_sword);
+        state.inventory.push(cursed_armor);
+
+        assert!(!state.inventory[0].name().contains("blessed"));
+        assert!(state.examine_item(b'a').unwrap().contains("not been identified"));
+        assert!(state.identify_item(b'a'));
+        assert!(state.inventory[0].name().contains("(blessed)"), "{}", state.inventory[0].name());
+        assert!(state.examine_item(b'a').unwrap().contains("It is blessed."));
+        assert!(state.identify_item(b'b'));
+        assert!(state.inventory[1].name().contains("(cursed)"), "{}", state.inventory[1].name());
+        assert_eq!(state.inventory[0].to_hit_bonus(), 2);
+        assert_eq!(state.inventory[1].ac_bonus(), 1);
+
+        assert!(state.equip_carried(0));
+        assert_eq!(
+            state.equipment[GearSlot::RightHand.index()].unwrap().to_hit_bonus(),
+            2
+        );
+        assert!(state.equip_carried(0));
+        assert_eq!(
+            state.equipment[GearSlot::Armor.index()].unwrap().ac_bonus(),
+            1
+        );
+        assert!(!state.unequip_slot(GearSlot::Armor.index()));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("clings tightly"), "{msg}");
+        assert!(state.equipment[GearSlot::Armor.index()].is_some());
     }
 
     #[test]
@@ -20146,7 +20318,7 @@ mod tests {
                 bonus: 0,
                 unique: 0,
                 myth_id: 0,
-                bonus_known: false,
+                bonus_known: false, blessing: Blessing::Uncursed,
             });
             state.rng = GameRng::new(seed);
             state
@@ -20220,7 +20392,7 @@ mod tests {
                     bonus: 0,
                     unique: 0,
                     myth_id: 0,
-                    bonus_known: false,
+                    bonus_known: false, blessing: Blessing::Uncursed,
                 },
                 Item {
                     x: 0,
@@ -20230,7 +20402,7 @@ mod tests {
                     bonus: 0,
                     unique: 0,
                     myth_id: 0,
-                    bonus_known: false,
+                    bonus_known: false, blessing: Blessing::Uncursed,
                 },
             ],
         });
@@ -20276,7 +20448,7 @@ mod tests {
             y: state.py,
             kind: emberbrand.kind,
             amount: 0,
-            bonus: emberbrand.bonus, bonus_known: false,
+            bonus: emberbrand.bonus, bonus_known: false, blessing: Blessing::Uncursed,
             unique: emberbrand.unique,
             myth_id: 0,
         });
@@ -20478,7 +20650,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::TowerShield,
             amount: 0,
-            bonus: 3, bonus_known: false,
+            bonus: 3, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: id,
         });
@@ -20501,7 +20673,7 @@ mod tests {
             y: state.py,
             kind: ItemKind::Potion,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: id,
         });
@@ -20976,7 +21148,7 @@ mod tests {
             y: 10,
             kind: ItemKind::Gold,
             amount: 12,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: 0,
         });
@@ -21125,7 +21297,7 @@ mod tests {
             y: 10,
             kind: ItemKind::FlamingLongsword,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: 0,
         });
@@ -21643,7 +21815,7 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::ScrollEnchantArmor,
                 amount: 0,
-                bonus: 0, bonus_known: false,
+                bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
                 myth_id: 0,
             });
@@ -21985,7 +22157,7 @@ mod tests {
             bonus: 1,
             unique: 0,
             myth_id: 0,
-            bonus_known: false,
+            bonus_known: false, blessing: Blessing::Uncursed,
         };
         assert_eq!(state.pickup_item_label(&hidden), "iron longsword");
         let hidden_gear = hidden.gear().unwrap();
@@ -22006,7 +22178,7 @@ mod tests {
             bonus: 1,
             unique: 0,
             myth_id: 0,
-            bonus_known: false,
+            bonus_known: false, blessing: Blessing::Uncursed,
         };
         assert_eq!(state.pickup_item_label(&obvious_magic), "flaming longsword");
 
@@ -22314,7 +22486,7 @@ mod tests {
                 y: state.py,
                 kind: ItemKind::FoodApple,
                 amount: 0,
-                bonus: 0, bonus_known: false,
+                bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
                 unique: 0,
                 myth_id: 0,
             });
@@ -22650,7 +22822,7 @@ mod tests {
             y: state.py,
             kind: golden.base,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: golden_id,
         });
@@ -22691,7 +22863,7 @@ mod tests {
             y: state.py,
             kind: ambrosia.base,
             amount: 0,
-            bonus: 0, bonus_known: false,
+            bonus: 0, bonus_known: false, blessing: Blessing::Uncursed,
             unique: 0,
             myth_id: ambrosia_id,
         });
