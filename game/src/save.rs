@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, TALENTS, TALENT_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 44;
+const VERSION: u16 = 45;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -202,6 +202,13 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.extend_from_slice(&state.boon_ranks);
     push_u32(&mut payload, state.boon_save_depth);
     push_u32(&mut payload, state.level);
+    push_u16(&mut payload, state.talent_points);
+    payload.extend_from_slice(&state.talent_ranks);
+    payload.push(state.prepared_actives.len().min(255) as u8);
+    for &id in state.prepared_actives.iter().take(255) {
+        payload.push(id);
+    }
+    payload.extend_from_slice(&state.talent_cooldowns);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
     payload.push(state.py as u8);
@@ -829,6 +836,44 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if level == 0 {
         return None;
     }
+    let talent_points = r.u16()?;
+    let mut talent_ranks = [0u8; TALENT_COUNT];
+    for (index, rank) in talent_ranks.iter_mut().enumerate() {
+        let value = r.u8()?;
+        let max_rank = TALENTS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return None;
+        }
+        *rank = value;
+    }
+    let prepared_raw_len = r.u8()? as usize;
+    if prepared_raw_len > TALENT_COUNT {
+        return None;
+    }
+    let mut prepared_raw = Vec::with_capacity(prepared_raw_len);
+    for _ in 0..prepared_raw_len {
+        prepared_raw.push(r.u8()?);
+    }
+    let mut talent_cooldowns = [0u8; TALENT_COUNT];
+    for cooldown in talent_cooldowns.iter_mut() {
+        *cooldown = r.u8()?;
+    }
+    let slots = ((2 + level / 10).min(8) as usize).min(prepared_raw.len());
+    let mut prepared_actives: Vec<u8> = Vec::new();
+    for id in prepared_raw {
+        let Some(def) = TALENTS.get(id as usize) else {
+            continue;
+        };
+        if def.class != class
+            || !def.is_active()
+            || talent_ranks[id as usize] == 0
+            || prepared_actives.contains(&id)
+            || prepared_actives.len() >= slots
+        {
+            continue;
+        }
+        prepared_actives.push(id);
+    }
     let turn = r.u64()?;
     let (px, py) = r.position()?;
     let hit_points = r.i32()?;
@@ -1142,6 +1187,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         conducts_broken,
         skills,
         skill_points,
+        talent_points,
+        talent_ranks,
+        prepared_actives,
+        talent_cooldowns,
         pray_cooldown,
         level,
         choosing_class: false,
@@ -1205,6 +1254,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         note_edit: None,
         travel_choices: None,
         house_door_slam_shown: false,
+        talent_screen: false,
+        talent_cursor: 0,
     })
 }
 
@@ -2036,6 +2087,29 @@ fn round_trip_preserves_jars_contents_and_new_concoctions() {
     assert_eq!(loaded.jars[1].timer, 17);
     assert!(!loaded.house_door_slam_shown);
     assert_eq!(encode(&loaded), bytes);
+}
+
+#[test]
+fn round_trip_preserves_talents_loadout_and_cooldowns() {
+    let mut state = DungeonState::new_with_seed(0x7a1e);
+    state.class = CharacterClass::Warrior;
+    state.level = 10;
+    state.talent_points = 3;
+    state.talent_ranks[0] = 2;
+    state.talent_ranks[1] = 2;
+    state.talent_ranks[3] = 1;
+    state.prepared_actives = vec![1, 3, 250];
+    state.talent_cooldowns[1] = 7;
+    state.talent_cooldowns[3] = 4;
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("talents survive save");
+    assert_eq!(loaded.talent_points, 3);
+    assert_eq!(loaded.talent_ranks, state.talent_ranks);
+    assert_eq!(loaded.talent_cooldowns, state.talent_cooldowns);
+    // Unknown prepared ids are filtered out defensively on load.
+    assert_eq!(loaded.prepared_actives, vec![1, 3]);
+    assert!(!loaded.talent_screen);
+    assert_eq!(encode(&loaded), encode(&loaded));
 }
 
 #[test]

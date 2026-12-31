@@ -533,6 +533,7 @@ impl DungeonState {
         }
         ac += self.skill_rank(Skill::Armor);
         ac += self.boon_bonus(BoonEffect::AcBonus);
+        ac += self.talent_bonus(PassiveKind::Warding);
         ac.max(1)
     }
 
@@ -749,7 +750,11 @@ impl DungeonState {
             } else {
                 0
             };
-            let damage = base_damage + poison_bonus + curse_bonus + weapon_blessing_damage;
+            let damage = base_damage
+                + poison_bonus
+                + curse_bonus
+                + weapon_blessing_damage
+                + self.talent_bonus(PassiveKind::Might);
             self.monsters[monster_index].hp -= damage;
             if damage > 0 {
                 self.wake_monster(monster_index);
@@ -1016,6 +1021,7 @@ impl DungeonState {
             base_damage += 2;
         }
         base_damage += self.boon_bonus(BoonEffect::RangedDamage);
+        base_damage += self.talent_bonus(PassiveKind::Might);
         if self.has_boon_effect(BoonEffect::TwilightPact) && target_asleep {
             base_damage += base_damage / 2;
         }

@@ -279,6 +279,16 @@ features implemented by the game:
   Pathfinding and interrupts match auto-explore, and travel stops on arrival.
   In look mode (`/` or `:`), `t` travels to the cursor tile, and `N` adds a
   note to the cursor tile. Travel refuses unexplored or known-trap targets.
+- `v` or `#talents`: open the full-screen talent tree. Every level-up after
+  level 1 grants 1 talent point. Each class has three base branches of passive
+  and active talents plus two level-10 path talents; entry letters `a`-`h`
+  select, `j`/`k` move, `Enter` or `+` spends a point (prerequisites, path and
+  max rank are enforced), and `p` prepares/unprepares a learned active when no
+  hostiles are visible. Active loadout slots are 2, becoming 3 at level 10.
+  Prepared actives appear as uppercase letters in the `c` cast prompt and use
+  mana or their own cooldowns; talent cooldowns tick each player turn and
+  persist in saves. Passives add damage, AC, maximum HP, maximum mana, or
+  cooldown reduction.
 - `#brew`: open the alchemy prompt and pick a recipe with a letter. Brewing
   consumes exactly the listed input stacks and takes one turn; Esc cancels
   without a turn. Recipes include 2 healing potions -> greater healing potion,
@@ -841,7 +851,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 44.
+on the current floor are stored in the save. The save format version is 45.
 
 ## Monsters
 

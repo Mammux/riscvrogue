@@ -384,6 +384,7 @@ impl DungeonState {
                 "Shop: #shop  Conducts: #conduct",
                 "Recruit: #recruit  Companions: #companions",
                 "Skills: #skills  Train: #train",
+                "Talents: v or #talents",
                 "Boons: #boons  Brew: #brew",
                 "Jars: p put   g get",
                 "Quit: #quit Enter",
@@ -1333,6 +1334,10 @@ impl DungeonState {
     pub(super) fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
         if self.options.debug_open {
             self.render_debug(ctx);
+            return;
+        }
+        if self.talent_screen {
+            self.render_talents(ctx);
             return;
         }
         if self.options.history_open {

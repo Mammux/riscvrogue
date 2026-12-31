@@ -201,7 +201,8 @@ impl DungeonState {
         (4 + con.max(0) * 2
             + (self.level.saturating_sub(1) as i32) * 4
             + (self.depth as i32 - 1) * 4
-            + self.boon_bonus(BoonEffect::MaxHpPerLevel) * self.level as i32)
+            + self.boon_bonus(BoonEffect::MaxHpPerLevel) * self.level as i32
+            + self.talent_bonus(PassiveKind::Toughness) * 4)
             .max(1)
     }
 
@@ -231,28 +232,32 @@ impl DungeonState {
                 (self.intelligence.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
-                    + self.skill_rank(Skill::Arcana) * 2)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2)
                     .max(0)
             }
             CharacterClass::Paladin => {
                 (self.wisdom.max(0)
                     + (self.level.saturating_sub(1) as i32) * 2
                     + (self.depth as i32 - 1) * 2
-                    + self.skill_rank(Skill::Arcana) * 2)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2)
                     .max(0)
             }
             CharacterClass::Cleric | CharacterClass::Druid => {
                 (self.wisdom.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
-                    + self.skill_rank(Skill::Arcana) * 2)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2)
                     .max(0)
             }
             CharacterClass::Bard => {
                 (self.charisma.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
-                    + self.skill_rank(Skill::Arcana) * 2)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2)
                     .max(0)
             }
             _ => 0,
@@ -311,6 +316,7 @@ impl DungeonState {
                 _ => {}
             }
             self.skill_points = self.skill_points.saturating_add(1);
+            self.talent_points = self.talent_points.saturating_add(1);
             let mut msg = alloc::string::String::from("You attain level ");
             msg.push_str(&alloc::format!("{}!", self.level));
             self.set_message(&msg);
@@ -351,6 +357,12 @@ impl DungeonState {
         self.choosing_path = false;
         self.path_buff_turns = 0;
         self.path_cooldown = 0;
+        self.talent_points = 0;
+        self.talent_ranks = [0; TALENT_COUNT];
+        self.prepared_actives.clear();
+        self.talent_cooldowns = [0; TALENT_COUNT];
+        self.talent_screen = false;
+        self.talent_cursor = 0;
         self.roll_starting_stats();
         self.mana = self.max_mana();
         if initial_selection {

@@ -26,6 +26,7 @@ mod prayer;
 mod render;
 mod spawn;
 mod spells;
+mod talents;
 mod text;
 mod threads;
 mod travel;
@@ -44,6 +45,7 @@ pub(crate) use self::options::*;
 pub use self::prayer::God;
 use self::prayer::*;
 use self::spawn::*;
+pub(crate) use self::talents::*;
 use self::text::*;
 use self::vision::*;
 
@@ -383,6 +385,10 @@ pub struct DungeonState {
     pub(crate) conducts_broken: u8,
     pub(crate) skills: [u8; 4],
     pub(crate) skill_points: u16,
+    pub(crate) talent_points: u16,
+    pub(crate) talent_ranks: [u8; TALENT_COUNT],
+    pub(crate) prepared_actives: Vec<u8>,
+    pub(crate) talent_cooldowns: [u8; TALENT_COUNT],
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -450,6 +456,8 @@ pub struct DungeonState {
     pub(crate) note_edit: Option<(usize, usize, Vec<u8>)>,
     pub(crate) travel_choices: Option<Vec<TravelChoice>>,
     pub(crate) house_door_slam_shown: bool,
+    pub(crate) talent_screen: bool,
+    pub(crate) talent_cursor: usize,
 }
 
 impl DungeonState {
@@ -525,6 +533,10 @@ impl DungeonState {
             conducts_broken: 0,
             skills: [0; 4],
             skill_points: 0,
+            talent_points: 0,
+            talent_ranks: [0; TALENT_COUNT],
+            prepared_actives: Vec::new(),
+            talent_cooldowns: [0; TALENT_COUNT],
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -595,6 +607,8 @@ impl DungeonState {
             note_edit: None,
             travel_choices: None,
             house_door_slam_shown: false,
+            talent_screen: false,
+            talent_cursor: 0,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1739,13 +1753,13 @@ impl DungeonState {
                 }
             }
             ItemPrompt::CastSpell => {
-                if letter == b'?' {
+                if ch == b'?' {
                     self.spell_help_open = true;
                     self.item_prompt = Some(ItemPrompt::CastSpell);
                     self.replace_message("Spell descriptions: press ? or Esc to close.");
                     return;
                 }
-                if self.choose_spell(letter) {
+                if self.choose_spell(ch) {
                     self.end_turn();
                 }
             }
@@ -2217,7 +2231,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 19] = [
+        const COMMANDS: [&[u8]; 20] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2237,6 +2251,7 @@ impl DungeonState {
             b"#explore",
             b"#note",
             b"#brew",
+            b"#talents",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2335,6 +2350,9 @@ impl DungeonState {
                             self.item_prompt = Some(ItemPrompt::Brew);
                             self.replace_message("Brew which recipe? [a-z, Esc cancels]");
                         }
+                    }
+                    b"#talents" => {
+                        self.open_talent_screen();
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -2439,6 +2457,7 @@ impl DungeonState {
         self.money_drop_input = None;
         self.note_edit = None;
         self.travel_choices = None;
+        self.talent_screen = false;
     }
 
     fn close_spell_help(&mut self) {
@@ -2683,6 +2702,7 @@ impl DungeonState {
             self.pray_cooldown -= 1;
         }
         self.tick_jars();
+        self.tick_talent_cooldowns();
         self.check_house_awareness();
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
@@ -3137,6 +3157,7 @@ impl GameState for DungeonState {
                     self.look_cursor = None;
                     self.fire_mode = false;
                     self.shop_at = None;
+                    self.talent_screen = false;
                     if cancelling_prompt {
                         self.replace_message("Cancelled.");
                     } else if cancelling_fire {
@@ -3153,6 +3174,8 @@ impl GameState for DungeonState {
                 ) {
                     self.close_spell_help();
                 }
+            } else if self.talent_screen {
+                self.handle_talent_key(key);
             } else if self.note_edit.is_some() {
                 self.handle_note_edit(key);
             } else if self.travel_choices.is_some() {
@@ -3289,6 +3312,9 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b't') => {
                         self.open_travel_chooser();
+                    }
+                    GameKey::Char(b'v') => {
+                        self.open_talent_screen();
                     }
                     GameKey::Char(b'e') => {
                         self.options.inventory_open = true;

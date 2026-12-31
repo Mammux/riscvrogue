@@ -10786,3 +10786,192 @@ fn monster_houses_generate_sleeping_and_wake_together() {
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("The door slams shut!"), "{msg}");
 }
+
+#[test]
+fn talent_points_prereqs_path_gating_and_loadout_work() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.gain_xp(DungeonState::xp_for_next_level(1));
+    assert_eq!(state.level, 2);
+    assert_eq!(state.talent_points, 1);
+    state.gain_xp(DungeonState::xp_for_next_level(2) - state.xp);
+    assert_eq!(state.level, 3);
+    assert_eq!(state.talent_points, 2);
+
+    state.talent_points = 10;
+    assert!(state.spend_talent(0));
+    assert_eq!(state.talent_rank(0), 1);
+    assert_eq!(state.talent_points, 9);
+    assert!(state.spend_talent(1));
+    assert_eq!(state.talent_rank(1), 1);
+    assert!(state.spend_talent(1));
+    assert_eq!(state.talent_rank(1), 2);
+    assert!(!state.spend_talent(1), "max rank enforced");
+    assert!(!state.spend_talent(3), "prerequisite enforced");
+    assert!(!state.spend_talent(8), "other-class id rejected");
+
+    assert!(state.spend_talent(2));
+    assert!(state.spend_talent(3));
+    let points_before = state.talent_points;
+    assert!(!state.spend_talent(6), "path required");
+    assert_eq!(state.talent_points, points_before);
+    state.class_path = Some(ClassPath::Berserker);
+    assert!(state.spend_talent(6));
+    assert_eq!(state.talent_rank(6), 1);
+    assert_eq!(state.talent_points, points_before - 1);
+
+    // Loadout capacity grows at level 10 and unknown talents are rejected.
+    let mut loadout = open_room(CharacterClass::Warrior);
+    loadout.monsters.clear();
+    loadout.talent_points = 20;
+    for id in [0, 1, 2, 3, 4, 5] {
+        assert!(loadout.spend_talent(id));
+    }
+    assert!(loadout.toggle_prepared_talent(1));
+    assert!(loadout.toggle_prepared_talent(3));
+    assert_eq!(loadout.prepared_actives.len(), 2);
+    assert!(!loadout.toggle_prepared_talent(5), "slots full at low level");
+    assert!(!loadout.toggle_prepared_talent(0), "passive cannot be prepared");
+    loadout.level = 10;
+    assert_eq!(loadout.talent_slots(), 3);
+    assert!(loadout.toggle_prepared_talent(5));
+    assert_eq!(loadout.prepared_actives.len(), 3);
+    assert!(loadout.toggle_prepared_talent(3));
+    assert_eq!(loadout.prepared_actives, vec![1, 5]);
+    push_test_monster(&mut loadout, 5, 14, MonsterKind::Orc, 10);
+    loadout.lit = vec![true; W * H];
+    assert!(!loadout.toggle_prepared_talent(3), "cannot swap in combat");
+}
+
+#[test]
+fn active_talents_check_costs_targets_cooldowns_and_hit_cleanly() {
+    let key = DungeonState::prepared_talent_key(0);
+
+    // PowerStrike: adjacent strike, cooldown, no-target case.
+    let mut strike = open_room(CharacterClass::Warrior);
+    strike.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    strike.lit = vec![true; W * H];
+    strike.talent_ranks[1] = 1;
+    strike.prepared_actives.push(1);
+    push_test_monster(&mut strike, 6, 15, MonsterKind::Orc, 100);
+    assert!(strike.cast(key, 1, 0));
+    assert!(strike.monsters[0].hp < 100);
+    assert_eq!(strike.talent_cooldowns[1], 3);
+    assert!(!strike.cast(key, 1, 0));
+    strike.monsters.clear();
+    for _ in 0..3 {
+        strike.end_turn();
+    }
+    assert_eq!(strike.talent_cooldowns[1], 0);
+    assert!(!strike.cast(key, 1, 0));
+    assert_eq!(strike.talent_cooldowns[1], 0);
+
+    // Shield: self buff, persistent until cooldown expires.
+    let mut shield = open_room(CharacterClass::Warrior);
+    shield.talent_ranks[3] = 1;
+    shield.prepared_actives.push(3);
+    let base_ac = shield.armor_class();
+    assert!(shield.cast(key, 0, 0));
+    assert_eq!(shield.shield_turns, 5);
+    assert_eq!(shield.armor_class(), base_ac + 4);
+    assert_eq!(shield.talent_cooldowns[3], 5);
+    assert!(!shield.cast(key, 0, 0));
+
+    // Heal: refuses at full HP without spending, heals and cools down otherwise.
+    let mut heal = open_room(CharacterClass::Warrior);
+    heal.talent_ranks[5] = 1;
+    heal.prepared_actives.push(5);
+    heal.hit_points = heal.max_hp();
+    assert!(!heal.cast(key, 0, 0));
+    assert_eq!(heal.talent_cooldowns[5], 0);
+    heal.hit_points = 1;
+    assert!(heal.cast(key, 0, 0));
+    assert!(heal.hit_points > 1);
+    assert_eq!(heal.talent_cooldowns[5], 4);
+    assert!(!heal.cast(key, 0, 0));
+
+    // Bolt (Wizard): no mana, no target, then a successful cast.
+    let mut bolt = open_room(CharacterClass::Wizard);
+    bolt.lit = vec![true; W * H];
+    bolt.talent_ranks[29] = 1;
+    bolt.prepared_actives.push(29);
+    push_test_monster(&mut bolt, 8, 15, MonsterKind::Orc, 100);
+    bolt.mana = 0;
+    assert!(!bolt.cast(key, 1, 0));
+    assert_eq!(bolt.monsters[0].hp, 100);
+    bolt.mana = 10;
+    bolt.monsters.clear();
+    assert!(!bolt.cast(key, 1, 0));
+    assert_eq!(bolt.mana, 10);
+    push_test_monster(&mut bolt, 8, 15, MonsterKind::Orc, 100);
+    assert!(bolt.cast(key, 1, 0));
+    assert_eq!(bolt.mana, 6);
+    assert!(bolt.monsters[0].hp < 100);
+}
+
+#[test]
+fn passive_talents_modify_hp_ac_mana_and_damage() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    let base_hp = state.max_hp();
+    let base_ac = state.armor_class();
+    state.talent_ranks[4] = 2;
+    state.talent_ranks[2] = 3;
+    assert_eq!(state.max_hp(), base_hp + 8);
+    assert_eq!(state.armor_class(), base_ac + 3);
+
+    let mut wizard = open_room(CharacterClass::Wizard);
+    let base_mana = wizard.max_mana();
+    wizard.talent_ranks[28] = 2;
+    assert_eq!(wizard.max_mana(), base_mana + 4);
+
+    let mut plain = open_room(CharacterClass::Warrior);
+    plain.monsters.clear();
+    plain.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut plain, 6, 15, MonsterKind::Orc, 100);
+    plain.rng = rng_with_first_d20(19);
+    plain.attack_monster(0);
+    let plain_damage = 100 - plain.monsters[0].hp;
+
+    let mut mighty = open_room(CharacterClass::Warrior);
+    mighty.monsters.clear();
+    mighty.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut mighty, 6, 15, MonsterKind::Orc, 100);
+    mighty.talent_ranks[0] = 2;
+    mighty.rng = rng_with_first_d20(19);
+    mighty.attack_monster(0);
+    let mighty_damage = 100 - mighty.monsters[0].hp;
+    assert_eq!(mighty_damage, plain_damage + 2);
+}
+
+#[test]
+fn talent_screen_spends_prepares_and_renders() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.talent_points = 2;
+    tick_keys(&mut state, b"v");
+    assert!(state.talent_screen);
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("TALENTS"), "{text}");
+    assert!(text.contains("Points: 2"), "{text}");
+    assert!(text.contains("Active slots: 0/2"), "{text}");
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.talent_rank(0), 1);
+    assert_eq!(state.talent_points, 1);
+    tick_keys(&mut state, b"j");
+    tick_keys(&mut state, b"+");
+    assert_eq!(state.talent_rank(1), 1);
+    assert_eq!(state.talent_points, 0);
+    tick_keys(&mut state, b"p");
+    assert_eq!(state.prepared_actives, vec![1]);
+    let prompt = state.cast_prompt_text();
+    assert!(prompt.contains("A Crushing Blow"), "{prompt}");
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.talent_screen);
+
+    for ch in b"#talents" {
+        state.handle_command_key(GameKey::Char(*ch));
+    }
+    state.handle_command_key(GameKey::Char(b'\n'));
+    assert!(state.talent_screen);
+}
