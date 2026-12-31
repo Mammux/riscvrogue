@@ -7697,7 +7697,9 @@ fn mythical_foods_are_eaten_with_e_while_drinks_are_quaffed_with_q() {
     let examined = state.examine_item(letter).unwrap();
     assert!(examined.contains("Golden apple"), "{examined}");
     assert!(examined.contains("satiety"), "{examined}");
-    assert_eq!(state.condition_status(), Some(alloc::string::String::from(" Status: Very Hungry")));
+    let status = state.condition_status().unwrap();
+    assert!(status.contains("Very Hungry"), "{status}");
+    assert!(status.contains("Sanity"), "{status}");
 
     // q refuses mythical food.
     assert!(!state.quaff_potion(letter));
@@ -11634,4 +11636,150 @@ fn word_of_recall_travels_between_depth_one_and_deepest_levels() {
     assert_eq!(state.deepest_depth, 2);
     assert!(state.is_scroll_identified(ItemKind::ScrollRecall));
     assert!(SCROLL_LABELS.contains(&state.scroll_label(ItemKind::ScrollRecall)));
+}
+
+#[test]
+fn sanity_thresholds_penalties_and_starting_values_work() {
+    let mut state = open_room(CharacterClass::Warrior);
+    assert_eq!(state.sanity, 100);
+    state.sanity = 75;
+    assert_eq!(state.sanity_tier(), "Uneasy");
+    assert_eq!(state.sanity_to_hit_penalty(), 0);
+    assert_eq!(state.sanity_ac_penalty(), 0);
+    state.sanity = 74;
+    assert_eq!(state.sanity_tier(), "Shaken");
+    assert_eq!(state.sanity_to_hit_penalty(), -1);
+    assert_eq!(state.sanity_ac_penalty(), -1);
+    state.sanity = 75;
+    let base_ac = state.armor_class();
+    state.sanity = 50;
+    assert_eq!(state.sanity_ac_penalty(), -1);
+    state.sanity = 49;
+    assert_eq!(state.sanity_tier(), "Disturbed");
+    assert_eq!(state.sanity_to_hit_penalty(), -2);
+    assert_eq!(state.armor_class(), base_ac - 1);
+    state.sanity = 24;
+    assert_eq!(state.sanity_tier(), "Broken");
+    assert_eq!(state.sanity_to_hit_penalty(), -3);
+    assert_eq!(state.sanity_ac_penalty(), -2);
+
+    let mut wizard = open_room(CharacterClass::Wizard);
+    wizard.sanity = 50;
+    let full_mana = wizard.max_mana();
+    wizard.sanity = 49;
+    assert_eq!(wizard.max_mana(), full_mana * 90 / 100);
+
+    let mut necro = open_room(CharacterClass::Wizard);
+    necro.level = 10;
+    necro.select_path(ClassPath::Necromancer);
+    assert_eq!(necro.sanity, 80);
+    let before = necro.sanity;
+    necro.change_sanity(50, "test");
+    assert_eq!(necro.sanity, 100);
+    necro.change_sanity(-1000, "test");
+    assert_eq!(necro.sanity, 0);
+    assert!(necro.madness_turns >= 3);
+    let _ = before;
+}
+
+#[test]
+fn madness_episode_actions_reset_sanity_and_survive_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.tiles = vec![TILE_ROOM; W * H];
+    state.px = 30;
+    state.py = 15;
+    state.turn = 0;
+    state.change_sanity(-100, "shock");
+    assert_eq!(state.sanity, 0);
+    let episode = state.madness_turns;
+    assert!((3..=5).contains(&episode), "episode {episode}");
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("Madness"), "{text}");
+
+    let bytes = crate::save::encode(&state);
+    let mut loaded = crate::save::decode(&bytes).expect("madness persists");
+    assert_eq!(loaded.madness_turns, episode);
+    assert_eq!(loaded.sanity, 0);
+    let mut turns_run = 0u8;
+    while loaded.madness_turns > 0 {
+        let before = loaded.turn;
+        tick_keys(&mut loaded, b".");
+        assert_eq!(loaded.turn, before + 1, "madness should consume a turn");
+        turns_run += 1;
+        assert!(turns_run <= 10, "madness episode did not end");
+    }
+    assert_eq!(turns_run, episode);
+    assert_eq!(loaded.sanity, 15);
+    let msg = core::str::from_utf8(loaded.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("madness passes"), "{msg}");
+    assert_eq!(loaded.condition_status().unwrap().contains("Sanity 15"), true);
+}
+
+#[test]
+fn sanity_drains_once_per_horror_and_dawnmother_restores_it() {
+    let mut legend = open_room(CharacterClass::Warrior);
+    legend.monsters.clear();
+    let mut def = Monster::new_legend(1, 8, 15, 1).expect("legend");
+    def.awareness = AWARENESS_AWARE;
+    legend.monsters.push(def);
+    let visibility = vec![true; W * H];
+    legend.sanity = 100;
+    legend.note_visible_monsters(&visibility);
+    assert_eq!(legend.sanity, 98);
+    legend.note_visible_monsters(&visibility);
+    assert_eq!(legend.sanity, 98, "legend horror drains only once");
+
+    let mut friendly = open_room(CharacterClass::Warrior);
+    friendly.monsters.clear();
+    let mut friendly_def = Monster::new_legend(2, 8, 15, 1).expect("legend");
+    friendly_def.friendly = true;
+    friendly.monsters.push(friendly_def);
+    friendly.note_visible_monsters(&visibility);
+    assert_eq!(friendly.sanity, 100);
+
+    let mut myth = open_room(CharacterClass::Warrior);
+    myth.sanity = 100;
+    myth.trigger_mythic_horror(1);
+    let after_first = myth.sanity;
+    assert!(after_first < 100);
+    myth.trigger_mythic_horror(1);
+    assert_eq!(myth.sanity, after_first);
+
+    let mut prayer = open_room(CharacterClass::Warrior);
+    prayer.monsters.clear();
+    prayer.god = God::Dawnmother;
+    prayer.piety = 50;
+    prayer.sanity = 40;
+    prayer.hit_points = prayer.max_hp();
+    prayer.pray_cooldown = 0;
+    prayer.satiety = MAX_SATIETY;
+    assert!(prayer.pray());
+    assert!(prayer.sanity >= 55, "sanity was {}", prayer.sanity);
+
+    let mut eater = open_room(CharacterClass::Warrior);
+    eater.food_stacks.clear();
+    eater.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedAberration,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    eater.sanity = 50;
+    assert!(eater.eat_food(b'a'));
+    assert_eq!(eater.sanity, 48);
+}
+
+#[test]
+fn sanity_madness_and_horror_bits_round_trip_in_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.sanity = 42;
+    state.madness_turns = 2;
+    state.horror_seen[0] = 0b1010_0101;
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("sanity survives save");
+    assert_eq!(loaded.sanity, 42);
+    assert_eq!(loaded.madness_turns, 2);
+    assert_eq!(loaded.horror_seen, state.horror_seen);
+    assert!(loaded.condition_status().unwrap().contains("Madness"));
 }

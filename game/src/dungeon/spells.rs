@@ -336,6 +336,14 @@ impl DungeonState {
         if let Cooldown(turns) = spell.cost {
             self.path_cooldown = turns;
         }
+        if self.class_path == Some(ClassPath::Necromancer) {
+            let drain = match spell.name {
+                "Animate Dead" => 5,
+                "Drain Life" => 4,
+                _ => 2,
+            };
+            self.change_sanity(-drain, "necromancy");
+        }
         self.record_recap(alloc::format!("Cast {}.", spell.name));
     }
 
@@ -925,6 +933,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         let mut heal = 8 + self.wisdom.max(0) / 2;
         if bishop || self.has_path(Warden) {
             heal += 4;
@@ -951,6 +960,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         self.diseased = false;
         self.set_message("Your disease is cured.");
         self.record_debug(alloc::format!(
@@ -966,6 +976,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         self.poisoned_turns = 0;
         self.set_message("The poison leaves your body.");
         self.record_debug(alloc::format!(
@@ -1161,6 +1172,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         let restored = self.restore_hit_points(20 + self.wisdom.max(0) / 2);
         self.poisoned_turns = 0;
         self.diseased = false;

@@ -321,6 +321,7 @@ impl DungeonState {
             self.scroll_stacks.remove(index);
         }
         if !was_identified {
+            self.change_sanity(-1, "forbidden scroll");
             self.mark_scroll_identified(kind);
             self.set_message(&alloc::format!(
                 "You read the {}. It is a {}!",

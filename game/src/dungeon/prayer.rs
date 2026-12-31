@@ -449,6 +449,8 @@ impl DungeonState {
                 self.poisoned_turns = 0;
                 self.diseased = false;
                 self.bless_turns = self.bless_turns.max(5);
+                let sanity_gain = 10 + self.piety.max(0) / 10;
+                self.change_sanity(sanity_gain, "Dawnmother's comfort");
                 let mut msg = if restored > 0 {
                     alloc::format!(
                         "The Dawnmother answers your prayer, restoring {} hit points.",

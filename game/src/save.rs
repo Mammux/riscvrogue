@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 49;
+const VERSION: u16 = 50;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -239,6 +239,12 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_item(&mut payload, item);
     }
     push_u32(&mut payload, state.recall_depth);
+    push_i32(&mut payload, state.sanity);
+    payload.push(state.madness_turns);
+    push_u16(&mut payload, state.horror_seen.len() as u16);
+    for word in &state.horror_seen {
+        push_u64(&mut payload, *word);
+    }
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
     payload.push(state.py as u8);
@@ -946,6 +952,20 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let stash = r.items()?;
     let recall_depth = r.u32()?;
+    let sanity = r.i32()?.clamp(0, 100);
+    let madness_turns = r.u8()?;
+    if madness_turns > 10 {
+        return None;
+    }
+    let horror_words = r.u16()? as usize;
+    let expected_horror = (MYTH_ITEMS.len() + 63) / 64;
+    if horror_words != expected_horror {
+        return None;
+    }
+    let mut horror_seen = Vec::with_capacity(horror_words);
+    for _ in 0..horror_words {
+        horror_seen.push(r.u64()?);
+    }
     let slots = ((2 + level / 10).min(8) as usize).min(prepared_raw.len());
     let mut prepared_actives: Vec<u8> = Vec::new();
     for id in prepared_raw {
@@ -1290,6 +1310,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         recall_depth,
         stash_open: false,
         stash_page: 0,
+        sanity,
+        madness_turns,
+        horror_seen,
         pray_cooldown,
         level,
         choosing_class: false,

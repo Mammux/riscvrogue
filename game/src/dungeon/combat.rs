@@ -536,6 +536,7 @@ impl DungeonState {
         ac += self.skill_rank(Skill::Armor);
         ac += self.boon_bonus(BoonEffect::AcBonus);
         ac += self.talent_bonus(PassiveKind::Warding);
+        ac += self.sanity_ac_penalty();
         ac.max(1)
     }
 
@@ -637,7 +638,10 @@ impl DungeonState {
                 break;
             }
             let (raw_roll, magic_bonus, bless_bonus) = self.player_attack_roll(weapon);
-            let to_hit_bonus = magic_bonus + bless_bonus + self.skill_rank(Skill::Melee);
+            let to_hit_bonus = magic_bonus
+                + bless_bonus
+                + self.skill_rank(Skill::Melee)
+                + self.sanity_to_hit_penalty();
             let total_roll = raw_roll + to_hit_bonus;
             let weapon_text = match weapon {
                 Some(gear) => {
@@ -984,7 +988,8 @@ impl DungeonState {
             + range_penalty
             + ranger_bonus
             + ranged_skill
-            + blessed_boon;
+            + blessed_boon
+            + self.sanity_to_hit_penalty();
         let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
         if !hit {
             let mut text = alloc::format!(

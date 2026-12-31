@@ -11,12 +11,15 @@ pub(crate) enum EncounteredMonster {
 
 impl DungeonState {
     pub(super) fn note_visible_monsters(&mut self, visibility: &[bool]) {
+        let mut new_legends = Vec::new();
+        let mut undead_horror = false;
         for monster in &self.monsters {
             if !monster.is_alive() {
                 continue;
             }
             let index = monster.y * W + monster.x;
             if visibility.get(index).copied().unwrap_or(false) {
+                let new_kind = self.encountered_kinds & (1u64 << (monster.kind as u32)) == 0;
                 self.encountered_kinds |= 1u64 << (monster.kind as u32);
                 if named_def(monster.name_id).is_some() {
                     self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
@@ -25,8 +28,20 @@ impl DungeonState {
                     && !self.encountered_legends.contains(&monster.legend_id)
                 {
                     self.encountered_legends.push(monster.legend_id);
+                    if !monster.friendly {
+                        new_legends.push(monster.legend_id);
+                    }
+                }
+                if new_kind && !monster.friendly && monster.kind.is_undead() {
+                    undead_horror = true;
                 }
             }
+        }
+        for _ in new_legends {
+            self.change_sanity(-2, "legendary horror");
+        }
+        if undead_horror {
+            self.change_sanity(-1, "undead horror");
         }
     }
 

@@ -877,7 +877,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 49.
+on the current floor are stored in the save. The save format version is 50.
 
 ## Monsters
 
@@ -966,6 +966,24 @@ bones record, you find a pile of old bones, some gold, and a hostile skeleton
 that has risen from the fallen adventurer. The death screen displays the top
 five scores from the scoreboard once a run has ended. Bones and score records
 are checksummed; storage failures do not block gameplay.
+
+## Sanity and shock
+
+Player sanity runs from 0 to 100 and starts at 100 (a Wizard choosing the
+Necromancer path starts at 80). It is shown in the status line when below 100
+as Uneasy (75-99), Shaken (50-74, -1 to-hit and -1 AC), Disturbed (25-49, -2
+to-hit and -10% maximum mana), Broken (1-24, -3 to-hit and -2 AC), or Madness.
+At 0 sanity the player enters a 3-5 turn madness episode: commands are ignored
+and a deterministic random move or wait is performed through the normal turn
+pipeline; when it ends sanity resets to 15. Madness state and RNG persist in
+saves.
+
+Drains include Necromancer spellcasting (-2, or more for Drain Life and
+Animate Dead), reading an unidentified scroll (-1), meeting a legendary
+creature (-2 once), first seeing an undead kind (-1), finding a mythic item
+(-1 to -3 once per item), and eating aberration meat (-2). Dawnmother prayer
+restores 10 + piety/10 sanity, and Cleric healing/curing spells restore 2.
+Sanity does not kill directly.
 
 ## World history, factions, and reputation
 

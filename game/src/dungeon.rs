@@ -27,6 +27,7 @@ mod monsters;
 mod options;
 mod prayer;
 mod render;
+mod sanity;
 mod spawn;
 mod spells;
 mod talents;
@@ -479,6 +480,9 @@ pub struct DungeonState {
     pub(crate) recall_depth: u32,
     pub(crate) stash_open: bool,
     pub(crate) stash_page: usize,
+    pub(crate) sanity: i32,
+    pub(crate) madness_turns: u8,
+    pub(crate) horror_seen: Vec<u64>,
 }
 
 impl DungeonState {
@@ -642,6 +646,9 @@ impl DungeonState {
             recall_depth: 0,
             stash_open: false,
             stash_page: 0,
+            sanity: 100,
+            madness_turns: 0,
+            horror_seen: vec![0u64; (MYTH_ITEMS.len() + 63) / 64],
         };
         state.place_plot_sites(&rooms);
         state
@@ -2816,6 +2823,8 @@ impl DungeonState {
         self.tick_jars();
         self.tick_talent_cooldowns();
         self.tick_corpses();
+        self.tick_madness_episode();
+        self.maybe_hallucinate();
         self.check_house_awareness();
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
@@ -3234,6 +3243,13 @@ impl GameState for DungeonState {
             self.set_message("You are stunned and cannot act.");
             self.end_turn();
             self.finish_action();
+            self.apply_options(ctx);
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+
+        if self.madness_turns > 0 && key.is_some() {
+            self.handle_madness_turn();
             self.apply_options(ctx);
             self.render_current(ctx);
             return TickResult::Continue;

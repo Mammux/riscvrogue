@@ -124,6 +124,7 @@ impl DungeonState {
     pub(super) fn condition_status(&self) -> Option<alloc::string::String> {
         let overweight = self.is_overweight();
         let hunger = self.hunger_status_text();
+        let troubled_mind = self.sanity < 100 || self.madness_turns > 0;
         if self.poisoned_turns == 0
             && !self.diseased
             && self.confused_turns == 0
@@ -131,6 +132,7 @@ impl DungeonState {
             && self.stunned_turns == 0
             && !overweight
             && hunger.is_none()
+            && !troubled_mind
         {
             return None;
         }
@@ -188,6 +190,25 @@ impl DungeonState {
             }
             text.push(' ');
             text.push_str(hunger);
+            any = true;
+        }
+        if troubled_mind {
+            if any {
+                text.push(',');
+            }
+            if self.madness_turns > 0 {
+                text.push_str(&alloc::format!(
+                    " Madness ({} turn{})",
+                    self.madness_turns,
+                    if self.madness_turns == 1 { "" } else { "s" }
+                ));
+            } else {
+                text.push_str(&alloc::format!(
+                    " Sanity {} ({})",
+                    self.sanity,
+                    self.sanity_tier()
+                ));
+            }
         }
         Some(text)
     }

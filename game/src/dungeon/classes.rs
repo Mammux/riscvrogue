@@ -227,41 +227,38 @@ impl DungeonState {
     }
 
     pub(crate) fn max_mana(&self) -> i32 {
-        match self.class {
+        let base = match self.class {
             CharacterClass::Wizard => {
-                (self.intelligence.max(0) * 2
+                self.intelligence.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
                     + self.skill_rank(Skill::Arcana) * 2
-                    + self.talent_bonus(PassiveKind::Focus) * 2)
-                    .max(0)
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
             CharacterClass::Paladin => {
-                (self.wisdom.max(0)
+                self.wisdom.max(0)
                     + (self.level.saturating_sub(1) as i32) * 2
                     + (self.depth as i32 - 1) * 2
                     + self.skill_rank(Skill::Arcana) * 2
-                    + self.talent_bonus(PassiveKind::Focus) * 2)
-                    .max(0)
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
             CharacterClass::Cleric | CharacterClass::Druid => {
-                (self.wisdom.max(0) * 2
+                self.wisdom.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
                     + self.skill_rank(Skill::Arcana) * 2
-                    + self.talent_bonus(PassiveKind::Focus) * 2)
-                    .max(0)
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
             CharacterClass::Bard => {
-                (self.charisma.max(0) * 2
+                self.charisma.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
                     + self.skill_rank(Skill::Arcana) * 2
-                    + self.talent_bonus(PassiveKind::Focus) * 2)
-                    .max(0)
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
-            _ => 0,
-        }
+            _ => return 0,
+        };
+        (base.max(0) * self.sanity_mana_percent()) / 100
     }
 
     pub(super) fn mana_regeneration_period(&self) -> u8 {
@@ -368,6 +365,9 @@ impl DungeonState {
         self.talent_cooldowns = [0; TALENT_COUNT];
         self.talent_screen = false;
         self.talent_cursor = 0;
+        self.sanity = 100;
+        self.madness_turns = 0;
+        self.horror_seen = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         self.roll_starting_stats();
         self.mana = self.max_mana();
         if initial_selection {
@@ -416,6 +416,9 @@ impl DungeonState {
         }
         self.class_path = Some(path);
         self.choosing_path = false;
+        if path == ClassPath::Necromancer {
+            self.sanity = self.sanity.min(80);
+        }
         let msg = alloc::format!("You become a {}!", path.label());
         self.replace_message(&msg);
         self.record_debug(alloc::format!("Player chose the {} path.", path.label()));

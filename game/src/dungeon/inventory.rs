@@ -143,6 +143,7 @@ impl DungeonState {
         }
         if item.myth_id > 0 {
             self.record_mythic_deed(item.myth_id);
+            self.trigger_mythic_horror(item.myth_id);
         }
         // The action log leaves out some articles that the message has.
         let label = self.pickup_item_label(&item);
@@ -1046,6 +1047,9 @@ impl DungeonState {
         {
             self.break_conduct(CONDUCT_VEGETARIAN);
         }
+        if matches!(kind, ItemKind::MeatAberration | ItemKind::CookedAberration) {
+            self.change_sanity(-2, "aberration meat");
+        }
         self.food_stacks[index].count -= 1;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
@@ -1123,6 +1127,7 @@ impl DungeonState {
             self.scroll_stacks.remove(index);
         }
         if !was_identified {
+            self.change_sanity(-1, "forbidden scroll");
             self.mark_scroll_identified(kind);
             self.set_message(&alloc::format!(
                 "You read the {}. It is a {}!",
