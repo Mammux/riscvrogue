@@ -393,6 +393,46 @@ impl MonsterKind {
         }
     }
 
+    pub(crate) fn faction(self) -> Faction {
+        match self {
+            MonsterKind::Rat
+            | MonsterKind::Bat
+            | MonsterKind::Snake
+            | MonsterKind::Wolf
+            | MonsterKind::GiantSpider
+            | MonsterKind::Griffin
+            | MonsterKind::Manticore
+            | MonsterKind::Taniwha
+            | MonsterKind::Bunyip => Faction::Beast,
+            MonsterKind::Goblin
+            | MonsterKind::Orc
+            | MonsterKind::Ogre
+            | MonsterKind::Troll
+            | MonsterKind::Hobgoblin
+            | MonsterKind::Bugbear
+            | MonsterKind::GoblinArcher
+            | MonsterKind::OrcArcher
+            | MonsterKind::FrostTroll => Faction::Goblinoid,
+            MonsterKind::Wraith
+            | MonsterKind::Skeleton
+            | MonsterKind::Lich
+            | MonsterKind::Jiangshi
+            | MonsterKind::Dullahan
+            | MonsterKind::Banshee
+            | MonsterKind::Draugr
+            | MonsterKind::Rusalka => Faction::Undead,
+            MonsterKind::FireImp
+            | MonsterKind::Kitsune
+            | MonsterKind::Sphinx
+            | MonsterKind::Rakshasa
+            | MonsterKind::Oni
+            | MonsterKind::Ifrit
+            | MonsterKind::Wendigo
+            | MonsterKind::FeatheredSerpent => Faction::Outsider,
+            _ => Faction::Mortal,
+        }
+    }
+
     pub(crate) fn special_ability(self) -> Option<MonsterSpell> {
         match self {
             MonsterKind::FireImp | MonsterKind::Kitsune => Some(MonsterSpell::FireBolt),
@@ -402,6 +442,29 @@ impl MonsterKind {
             MonsterKind::Sphinx => Some(MonsterSpell::Riddle),
             MonsterKind::Banshee => Some(MonsterSpell::Wail),
             _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Faction {
+    Player,
+    Beast,
+    Goblinoid,
+    Undead,
+    Outsider,
+    Mortal,
+}
+
+impl Faction {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Player => "player",
+            Self::Beast => "beast",
+            Self::Goblinoid => "goblinoid",
+            Self::Undead => "undead",
+            Self::Outsider => "outsider",
+            Self::Mortal => "mortal",
         }
     }
 }
@@ -2496,6 +2559,14 @@ impl Monster {
             .unwrap_or(self.kind.def().name)
     }
 
+    pub(crate) fn faction(&self) -> Faction {
+        if self.friendly {
+            Faction::Player
+        } else {
+            self.kind.faction()
+        }
+    }
+
     pub(crate) fn has_proper_name(&self) -> bool {
         self.name_id > 0 || self.legend_id > 0
     }
@@ -2720,11 +2791,6 @@ const CONDUCT_ILLITERATE: u8 = 2;
 const CONDUCT_PACIFIST: u8 = 4;
 const CONDUCT_ATHEIST: u8 = 8;
 const CONDUCT_POVERTY: u8 = 16;
-const CONDUCT_ALL: u8 = CONDUCT_VEGETARIAN
-    | CONDUCT_ILLITERATE
-    | CONDUCT_PACIFIST
-    | CONDUCT_ATHEIST
-    | CONDUCT_POVERTY;
 const CONDUCT_NAMES: [(&str, u8); 5] = [
     ("vegetarian", CONDUCT_VEGETARIAN),
     ("illiterate", CONDUCT_ILLITERATE),
@@ -3894,13 +3960,14 @@ impl DungeonState {
             .map(|spell| alloc::format!(" It can cast {}.", spell.name()))
             .unwrap_or_default();
         alloc::format!(
-            "{}: {} (HP {}/{}, attack {}, AC {}).{}",
+            "{}: {} (HP {}/{}, attack {}, AC {}, {} faction).{}",
             name,
             description,
             monster.hp.max(0),
             monster.max_hp,
             monster.attack,
             kind.def().ac,
+            monster.faction().label(),
             spell
         )
     }
@@ -8899,6 +8966,7 @@ impl DungeonState {
     }
 
     pub(crate) fn descend(&mut self) {
+        let companions = self.take_companions();
         self.store_current_level();
         self.depth += 1;
         let target_index = self.depth.saturating_sub(1) as usize;
@@ -8908,6 +8976,7 @@ impl DungeonState {
             .and_then(|slot| slot.take())
         {
             self.restore_level_snapshot(snapshot, TILE_STAIRS_UP);
+            self.place_companions(companions);
             self.set_message("You descend deeper into the dungeon.");
             let depth = self.depth;
             self.record_debug(alloc::format!("Player descended to depth {}.", depth));
@@ -8971,6 +9040,7 @@ impl DungeonState {
         self.lit = lit;
         self.px = px;
         self.py = py;
+        self.place_companions(companions);
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
         let depth = self.depth;
@@ -8982,6 +9052,7 @@ impl DungeonState {
             self.set_message("There are no stairs leading up from here.");
             return;
         }
+        let companions = self.take_companions();
         self.store_current_level();
         self.depth -= 1;
         let target_index = self.depth.saturating_sub(1) as usize;
@@ -8991,6 +9062,7 @@ impl DungeonState {
             .and_then(|slot| slot.take())
         {
             self.restore_level_snapshot(snapshot, TILE_STAIRS);
+            self.place_companions(companions);
             self.set_message("You climb back up the stairs.");
             let depth = self.depth;
             self.record_debug(alloc::format!("Player ascended to depth {}.", depth));
@@ -9004,6 +9076,7 @@ impl DungeonState {
             {
                 self.restore_level_snapshot(snapshot, TILE_STAIRS_UP);
             }
+            self.place_companions(companions);
         }
     }
 
@@ -9861,6 +9934,7 @@ impl DungeonState {
                 "Monster lore: #monster Enter",
                 "Pray: #pray Enter",
                 "Conducts: #conduct Enter",
+                "Recruit: #recruit  Companions: #companions",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -10511,6 +10585,139 @@ impl DungeonState {
         } else {
             self.set_message("There are no stairs leading down here.");
         }
+    }
+
+    fn take_companions(&mut self) -> Vec<Monster> {
+        let mut companions = Vec::new();
+        let mut remaining = Vec::with_capacity(self.monsters.len());
+        for monster in self.monsters.drain(..) {
+            if monster.is_alive() && monster.friendly {
+                companions.push(monster);
+            } else {
+                remaining.push(monster);
+            }
+        }
+        self.monsters = remaining;
+        companions
+    }
+
+    fn find_free_spot_near_player(&self) -> Option<(usize, usize)> {
+        for radius in 1i32..=4 {
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx.abs().max(dy.abs()) != radius {
+                        continue;
+                    }
+                    let nx = self.px as i32 + dx;
+                    let ny = self.py as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
+                        continue;
+                    }
+                    let ux = nx as usize;
+                    let uy = ny as usize;
+                    if self.find_monster_at(ux, uy).is_none() && self.is_walkable(nx, ny) {
+                        return Some((ux, uy));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn place_companions(&mut self, companions: Vec<Monster>) {
+        for mut companion in companions {
+            if let Some((x, y)) = self.find_free_spot_near_player() {
+                companion.x = x;
+                companion.y = y;
+            } else {
+                companion.x = self.px;
+                companion.y = self.py;
+            }
+            companion.energy = 0;
+            companion.sleep_turns = 0;
+            self.monsters.push(companion);
+        }
+    }
+
+    fn try_recruit_companion(&mut self) -> bool {
+        let mut target: Option<(usize, i32)> = None;
+        for (index, monster) in self.monsters.iter().enumerate() {
+            if !monster.is_alive() || monster.friendly {
+                continue;
+            }
+            let distance = (monster.x as i32 - self.px as i32)
+                .abs()
+                .max((monster.y as i32 - self.py as i32).abs());
+            if distance <= 1 && target.map(|(_, best)| distance < best).unwrap_or(true) {
+                target = Some((index, distance));
+            }
+        }
+        let Some((index, _)) = target else {
+            self.set_message("There is no adjacent monster to recruit.");
+            return false;
+        };
+        let kind = self.monsters[index].kind;
+        let name = self.monsters[index].name();
+        let mut chance = 20 + self.charisma.max(0) * 3 + self.level as i32 * 2;
+        chance += match kind.faction() {
+            Faction::Beast => 20,
+            Faction::Goblinoid | Faction::Mortal => 0,
+            Faction::Undead => {
+                if self.class_path == Some(ClassPath::Necromancer) {
+                    30
+                } else {
+                    -25
+                }
+            }
+            Faction::Outsider => -30,
+            Faction::Player => 0,
+        };
+        let chance = chance.clamp(5, 90) as u32;
+        if self.rng.next_u32() % 100 < chance {
+            self.monsters[index].friendly = true;
+            self.monsters[index].sleep_turns = 0;
+            self.monsters[index].energy = 0;
+            self.set_message(&alloc::format!(
+                "The {} joins your cause! ({} chance)",
+                name, chance
+            ));
+            self.record_debug(alloc::format!(
+                "Recruited {} ({} faction) with {}% chance.",
+                name,
+                kind.faction().label(),
+                chance
+            ));
+            true
+        } else {
+            self.set_message(&alloc::format!(
+                "The {} refuses your offer. ({} chance)",
+                name, chance
+            ));
+            self.record_debug(alloc::format!(
+                "Failed to recruit {} ({}% chance).",
+                name, chance
+            ));
+            false
+        }
+    }
+
+    fn companion_report(&self) -> Vec<alloc::string::String> {
+        let mut lines = Vec::new();
+        for monster in &self.monsters {
+            if monster.is_alive() && monster.friendly {
+                lines.push(alloc::format!(
+                    "{}: HP {}/{} ({}).",
+                    monster.name(),
+                    monster.hp.max(0),
+                    monster.max_hp,
+                    monster.kind.faction().label()
+                ));
+            }
+        }
+        if lines.is_empty() {
+            lines.push(alloc::string::String::from("You have no companions."));
+        }
+        lines
     }
 
     fn nearby_shop(&self) -> Option<usize> {
@@ -11217,7 +11424,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 11] = [
+        const COMMANDS: [&[u8]; 13] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -11229,6 +11436,8 @@ impl DungeonState {
             b"#loot",
             b"#shop",
             b"#conduct",
+            b"#recruit",
+            b"#companions",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -11277,6 +11486,16 @@ impl DungeonState {
                     b"#conduct" => {
                         self.begin_action();
                         for line in self.conduct_lines() {
+                            self.set_message(&line);
+                        }
+                    }
+                    b"#recruit" => {
+                        self.begin_action();
+                        self.try_recruit_companion();
+                    }
+                    b"#companions" => {
+                        self.begin_action();
+                        for line in self.companion_report() {
                             self.set_message(&line);
                         }
                     }
@@ -12480,6 +12699,78 @@ impl DungeonState {
             }
     }
 
+    fn try_faction_skirmish(
+        &mut self,
+        index: usize,
+        mx: i32,
+        my: i32,
+        kind: MonsterKind,
+        attack: i32,
+        name: &'static str,
+        proper: bool,
+    ) -> bool {
+        let player_distance = (self.px as i32 - mx)
+            .abs()
+            .max((self.py as i32 - my).abs());
+        if player_distance > 8 {
+            return false;
+        }
+        let attacker_faction = kind.faction();
+        let mut target: Option<(usize, i32)> = None;
+        for (other_index, other) in self.monsters.iter().enumerate() {
+            if other_index == index || !other.is_alive() {
+                continue;
+            }
+            let hostile_to_player = other.friendly;
+            let rival_faction = !other.friendly && other.kind.faction() != attacker_faction;
+            if !hostile_to_player && !rival_faction {
+                continue;
+            }
+            let distance = (other.x as i32 - mx)
+                .abs()
+                .max((other.y as i32 - my).abs());
+            if distance <= 1 && target.map(|(_, best)| distance < best).unwrap_or(true) {
+                target = Some((other_index, distance));
+            }
+        }
+        let Some((target_index, _)) = target else {
+            return false;
+        };
+        let target_kind = self.monsters[target_index].kind;
+        let target_name = self.monsters[target_index].name();
+        let target_friendly = self.monsters[target_index].friendly;
+        let target_x = self.monsters[target_index].x;
+        let target_y = self.monsters[target_index].y;
+        let mut damage = Dice::new(1, 6).roll(&mut self.rng) + (attack / 2).max(1);
+        damage = (damage - target_kind.damage_soak()).max(0);
+        self.monsters[target_index].hp -= damage;
+        if damage > 0 {
+            self.monsters[target_index].sleep_turns = 0;
+        }
+        let dead = self.monsters[target_index].hp <= 0;
+        let subject = Self::monster_subject(name, proper);
+        let target_ref = if target_friendly {
+            alloc::format!("your {}", target_name)
+        } else {
+            alloc::format!("the {}", target_name)
+        };
+        self.set_message(&alloc::format!(
+            "{} attacks {} for {} damage!",
+            subject, target_ref, damage
+        ));
+        self.record_debug(alloc::format!(
+            "{} attacked {} (different faction) for {} damage (hp {}).",
+            capitalize(name),
+            target_name,
+            damage,
+            self.monsters[target_index].hp.max(0)
+        ));
+        if dead {
+            self.handle_monster_death(target_x, target_y, target_kind, target_name);
+        }
+        true
+    }
+
     fn try_monster_spell(
         &mut self,
         index: usize,
@@ -12776,6 +13067,9 @@ impl DungeonState {
             return;
         }
         let distance = dx.abs().max(dy.abs());
+        if self.try_faction_skirmish(index, mx, my, kind, attack, name, proper) {
+            return;
+        }
         if self.try_monster_spell(index, mx, my, px, py, kind, name, proper) {
             return;
         }
@@ -12900,13 +13194,20 @@ impl DungeonState {
                 self.monsters[target_index].sleep_turns = 0;
             }
             let dead = self.monsters[target_index].hp <= 0;
+            let ally_label = if kind.is_undead()
+                || self.class_path == Some(ClassPath::Necromancer)
+            {
+                "undead ally"
+            } else {
+                "companion"
+            };
             self.set_message(&alloc::format!(
-                "Your undead ally strikes the {} for {} damage.",
-                target_name,
-                damage
+                "Your {} strikes the {} for {} damage.",
+                ally_label, target_name, damage
             ));
             self.record_debug(alloc::format!(
-                "Undead ally attacked the {}, dealt {} damage (hp {}).",
+                "Companion ({}) attacked the {}, dealt {} damage (hp {}).",
+                ally_label,
                 target_name,
                 damage,
                 self.monsters[target_index].hp.max(0)
@@ -21037,6 +21338,131 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
+        let mut success_seed = None;
+        let mut fail_seed = None;
+        for seed in 0..1000u64 {
+            let mut rng = GameRng::new(seed);
+            let roll = rng.next_u32() % 100;
+            if roll < 50 && success_seed.is_none() {
+                success_seed = Some(seed);
+            } else if roll >= 87 && fail_seed.is_none() {
+                fail_seed = Some(seed);
+            }
+            if success_seed.is_some() && fail_seed.is_some() {
+                break;
+            }
+        }
+        let success_seed = success_seed.unwrap();
+        let fail_seed = fail_seed.unwrap();
+
+        let wolf = |x: usize, y: usize| Monster {
+            x,
+            y,
+            hp: 12,
+            max_hp: 12,
+            attack: 3,
+            energy: 0,
+            ability_cooldown: 0,
+            sleep_turns: 0,
+            curse_turns: 0,
+            friendly: false,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Wolf,
+        };
+
+        let mut state = DungeonState::new_with_seed(31);
+        state.select_class(CharacterClass::Ranger);
+        state.monsters.clear();
+        state.items.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.charisma = 15;
+        state.level = 1;
+        state.monsters.push(wolf(11, 10));
+        state.rng = GameRng::new(fail_seed);
+        assert!(!state.try_recruit_companion());
+        assert!(!state.monsters[0].friendly);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("refuses"), "{msg}");
+
+        state.rng = GameRng::new(success_seed);
+        assert!(state.try_recruit_companion());
+        assert!(state.monsters[0].friendly);
+        assert_eq!(state.monsters[0].faction(), Faction::Player);
+        assert_eq!(state.monsters[0].kind.faction(), Faction::Beast);
+        assert!(state.companion_report()[0].contains("wolf"));
+
+        state.tiles[10 * W + 11] = TILE_STAIRS;
+        state.px = 11;
+        state.py = 10;
+        state.descend();
+        assert_eq!(state.depth, 2);
+        assert_eq!(
+            state.monsters.iter().filter(|m| m.friendly && m.kind == MonsterKind::Wolf).count(),
+            1
+        );
+        assert!(
+            state.levels[0]
+                .as_ref()
+                .unwrap()
+                .monsters
+                .iter()
+                .all(|m| !m.friendly),
+            "companions should travel with the player, not remain in the old level"
+        );
+        state.ascend();
+        assert_eq!(state.depth, 1);
+        assert_eq!(
+            state.monsters.iter().filter(|m| m.friendly && m.kind == MonsterKind::Wolf).count(),
+            1
+        );
+
+        state.monsters.clear();
+        state.px = 10;
+        state.py = 10;
+        state.monsters.push(Monster {
+            x: 12,
+            y: 10,
+            hp: 10,
+            max_hp: 10,
+            attack: 6,
+            energy: 0,
+            ability_cooldown: 0,
+            sleep_turns: 0,
+            curse_turns: 0,
+            friendly: false,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Rat,
+        });
+        state.monsters.push(Monster {
+            x: 13,
+            y: 10,
+            hp: 14,
+            max_hp: 14,
+            attack: 3,
+            energy: 0,
+            ability_cooldown: 0,
+            sleep_turns: 0,
+            curse_turns: 0,
+            friendly: false,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Skeleton,
+        });
+        let skeleton_hp = state.monsters[1].hp;
+        state.monster_turn(0);
+        assert!(state.monsters[1].hp < skeleton_hp);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("attacks the skeleton"), "{msg}");
+        assert!(DungeonState::monster_look_text(&state.monsters[1]).contains("undead faction"));
     }
 
     #[test]

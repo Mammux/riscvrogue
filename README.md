@@ -182,6 +182,8 @@ features implemented by the game:
   squares, chests, and traps remain as you left them when you backtrack.
 - `#shop`: trade with an adjacent shopkeeper.
 - `#conduct`: list your intact and broken conducts plus alignment and piety.
+- `#recruit`: attempt to befriend an adjacent monster.
+- `#companions`: list your living companions and their hit points.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
@@ -711,6 +713,23 @@ gold glyphs and their own names in combat messages:
 - **Nyx the Nightmare** — a depth 10+ venomous manticore.
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
+
+## Companions and factions
+
+Monsters belong to a faction - beast, goblinoid, undead, outsider, or mortal -
+shown in look mode. Hostile monsters of different factions fight each other
+when they are adjacent and the player is nearby, and they also attack your
+companions. Beasts are easiest to befriend, mortals and goblinoids are neutral,
+undead are difficult (but easier for Necromancers), and outsiders are hardest.
+
+Use `#recruit` next to a hostile monster to try to turn it into a companion. The
+chance is based on your Charisma and level, modified by the monster's faction,
+and the attempt uses your normal RNG. Companions fight other monsters, follow
+you whenever you ascend or descend stairs (they are removed from the old level's
+saved state so they never duplicate), and their health and allegiance are saved
+with the current level. `#companions` lists your living companions and their
+hit points. Existing Necromancer Animate Dead and Beastmaster Call Companion
+abilities also create friendly companions.
 
 ## Alignment, piety, and conducts
 
