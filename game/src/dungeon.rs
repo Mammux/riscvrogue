@@ -27,6 +27,7 @@ mod spawn;
 mod spells;
 mod text;
 mod threads;
+mod travel;
 mod vision;
 #[cfg(test)]
 mod tests;
@@ -217,6 +218,15 @@ pub(crate) struct BoonDraft {
     pub(crate) offered: Vec<u8>,
 }
 
+pub(crate) const NOTE_MAX: usize = 40;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Note {
+    pub(crate) x: u8,
+    pub(crate) y: u8,
+    pub(crate) text: Vec<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LevelSnapshot {
     pub(crate) seed: u64,
@@ -230,6 +240,14 @@ pub(crate) struct LevelSnapshot {
     pub(crate) chests: Vec<Chest>,
     pub(crate) shops: Vec<Shop>,
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
+    pub(crate) notes: Vec<Note>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TravelChoice {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) label: Vec<u8>,
 }
 
 pub(crate) const DEATH_CAUSE_UNKNOWN: u8 = 0;
@@ -420,6 +438,9 @@ pub struct DungeonState {
     pub(crate) pending_bones: Option<BonesRecord>,
     pub(crate) bones_checked: bool,
     pub(crate) recap_log: Vec<Vec<u8>>,
+    pub(crate) notes: Vec<Note>,
+    pub(crate) note_edit: Option<(usize, usize, Vec<u8>)>,
+    pub(crate) travel_choices: Option<Vec<TravelChoice>>,
 }
 
 impl DungeonState {
@@ -560,6 +581,9 @@ impl DungeonState {
             pending_bones: None,
             bones_checked: false,
             recap_log: Vec::new(),
+            notes: Vec::new(),
+            note_edit: None,
+            travel_choices: None,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1744,6 +1768,7 @@ impl DungeonState {
             chests: core::mem::take(&mut self.chests),
             shops: core::mem::take(&mut self.shops),
             plot_sites: core::mem::take(&mut self.plot_sites),
+            notes: core::mem::take(&mut self.notes),
         };
         self.levels[index] = Some(snapshot);
     }
@@ -1767,6 +1792,7 @@ impl DungeonState {
         self.chests = snapshot.chests;
         self.shops = snapshot.shops;
         self.plot_sites = snapshot.plot_sites;
+        self.notes = snapshot.notes;
         self.shop_at = None;
         self.px = pos % W;
         self.py = pos / W;
@@ -2111,7 +2137,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 16] = [
+        const COMMANDS: [&[u8]; 18] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2128,6 +2154,8 @@ impl DungeonState {
             b"#skills",
             b"#train",
             b"#boons",
+            b"#explore",
+            b"#note",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2204,6 +2232,14 @@ impl DungeonState {
                         for line in self.boon_lines() {
                             self.set_message(&line);
                         }
+                    }
+                    b"#explore" => {
+                        self.begin_action();
+                        self.start_auto_explore();
+                    }
+                    b"#note" => {
+                        self.begin_action();
+                        self.start_note_at(self.px, self.py);
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -2306,6 +2342,8 @@ impl DungeonState {
         self.monster_list = false;
         self.spell_help_open = false;
         self.money_drop_input = None;
+        self.note_edit = None;
+        self.travel_choices = None;
     }
 
     fn close_spell_help(&mut self) {
@@ -2979,8 +3017,10 @@ impl GameState for DungeonState {
                 if self.spell_help_open {
                     self.close_spell_help();
                 } else {
-                    let cancelling_prompt =
-                        self.item_prompt.is_some() || self.money_drop_input.is_some();
+                    let cancelling_prompt = self.item_prompt.is_some()
+                        || self.money_drop_input.is_some()
+                        || self.note_edit.is_some()
+                        || self.travel_choices.is_some();
                     let cancelling_fire = self.fire_mode;
                     self.options.menu_open = false;
                     self.options.inventory_open = false;
@@ -2993,6 +3033,8 @@ impl GameState for DungeonState {
                     self.spell_help_open = false;
                     self.pickup_edit = None;
                     self.money_drop_input = None;
+                    self.note_edit = None;
+                    self.travel_choices = None;
                     self.command_buf.clear();
                     self.confirm_quit = false;
                     self.look_cursor = None;
@@ -3014,6 +3056,10 @@ impl GameState for DungeonState {
                 ) {
                     self.close_spell_help();
                 }
+            } else if self.note_edit.is_some() {
+                self.handle_note_edit(key);
+            } else if self.travel_choices.is_some() {
+                self.handle_travel_chooser(key);
             } else if self.look_cursor.is_some() {
                 self.handle_look_cursor(key);
             } else if self.fire_mode {
@@ -3140,6 +3186,12 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'/') => {
                         self.start_look_mode();
+                    }
+                    GameKey::Char(b'o') => {
+                        self.start_auto_explore();
+                    }
+                    GameKey::Char(b't') => {
+                        self.open_travel_chooser();
                     }
                     GameKey::Char(b'e') => {
                         self.options.inventory_open = true;

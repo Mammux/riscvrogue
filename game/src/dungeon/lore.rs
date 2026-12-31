@@ -287,6 +287,16 @@ impl DungeonState {
             GameKey::Char(ch) => {
                 if let Some((dx, dy)) = DungeonState::command_direction(ch) {
                     self.move_look_cursor(dx, dy);
+                } else if ch == b't' {
+                    if let Some((x, y)) = self.look_cursor.take() {
+                        self.begin_action();
+                        self.travel_to(x, y);
+                        self.finish_action();
+                    }
+                } else if ch == b'N' {
+                    if let Some((x, y)) = self.look_cursor.take() {
+                        self.start_note_at(x, y);
+                    }
                 } else if matches!(ch, 0x1b | b'/' | b'\n' | b'\r' | b' ') {
                     self.look_cursor = None;
                 }
@@ -407,7 +417,11 @@ impl DungeonState {
         let index = y * W + x;
         let prefix = alloc::format!("({}, {}) ", x + 1, y + 1);
         if !self.explored[index] {
-            return alloc::format!("{}Unexplored darkness.", prefix);
+            return alloc::format!(
+                "{}Unexplored darkness.{}",
+                prefix,
+                self.notes_look_text(x, y)
+            );
         }
         let visibility = self.compute_visibility();
         let visible = visibility[index];
@@ -423,6 +437,7 @@ impl DungeonState {
                 text.push_str(terrain);
             }
             text.push_str(&self.items_look_text(x, y));
+            text.push_str(&self.notes_look_text(x, y));
             return text;
         }
         if visible {
@@ -433,25 +448,30 @@ impl DungeonState {
             {
                 let mut text = alloc::format!("{}{}", prefix, Self::monster_look_text(monster));
                 text.push_str(&self.items_look_text(x, y));
+                text.push_str(&self.notes_look_text(x, y));
                 return text;
             }
             if let Some(site) = self.plot_site_at(x, y) {
                 let mut text = alloc::format!("{}{}", prefix, site.kind.look_text());
                 text.push_str(&self.items_look_text(x, y));
+                text.push_str(&self.notes_look_text(x, y));
                 return text;
             }
         } else if let Some(site) = self.plot_site_at(x, y) {
             return alloc::format!(
-                "{}{} (remembered, out of sight)",
+                "{}{} (remembered, out of sight){}",
                 prefix,
-                site.kind.look_text()
+                site.kind.look_text(),
+                self.notes_look_text(x, y)
             );
         }
         let mut text = alloc::format!("{}{}", prefix, Self::terrain_look_text(self.tile(x, y)));
         if visible {
             text.push_str(&self.items_look_text(x, y));
+            text.push_str(&self.notes_look_text(x, y));
         } else {
             text.push_str(" (remembered, out of sight)");
+            text.push_str(&self.notes_look_text(x, y));
         }
         text
     }

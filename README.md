@@ -268,6 +268,21 @@ features implemented by the game:
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
   or item symbols such as `!$`; press Enter to apply. Changed options are
   stored on disk separately from game saves and reloaded on the next boot.
+- `o` or `#explore`: auto-explore toward the nearest explored frontier using
+  the normal movement/turn pipeline. It refuses to start with hostile monsters
+  in sight, avoids known traps when a path exists, and stops on new hostiles,
+  damage, status/hunger changes, newly visible items/chests/shops/sites/stairs,
+  prompts, or arrival at stairs. A trap-only path reports that a known trap
+  blocks the way.
+- `t`: open a chooser of known points of interest on the current level (stairs,
+  shops, chests, plot sites, and notes), then press a letter to travel there.
+  Pathfinding and interrupts match auto-explore, and travel stops on arrival.
+  In look mode (`/` or `:`), `t` travels to the cursor tile, and `N` adds a
+  note to the cursor tile. Travel refuses unexplored or known-trap targets.
+- `#note`: open a one-line note editor (max 40 printable ASCII characters) for
+  the player's current tile. Enter saves, Esc cancels, and an empty buffer adds
+  nothing. Multiple notes on one tile are allowed; notes persist per level in
+  saves and appear in look descriptions and the travel chooser.
 - `?`: show the help overlay listing all commands. Command hints are kept
   out of the status area so the map and status line stay compact.
 - `D`: toggle a full-screen debug view with detailed stats (AC components,
@@ -809,7 +824,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 42.
+on the current floor are stored in the save. The save format version is 43.
 
 ## Monsters
 

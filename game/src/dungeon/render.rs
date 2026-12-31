@@ -314,12 +314,33 @@ impl DungeonState {
         let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
         let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
+        if let Some(choices) = &self.travel_choices {
+            line(ctx, row, 96, "TRAVEL");
+            row += 1;
+            for (index, choice) in choices.iter().enumerate() {
+                if row > 25 {
+                    break;
+                }
+                let label = alloc::string::String::from_utf8_lossy(&choice.label);
+                let shown: alloc::string::String = label.chars().take(30).collect();
+                let text = alloc::format!("{} {}", (b'a' + index as u8) as char, shown);
+                line(ctx, row, 97, &text);
+                row += 1;
+            }
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 90, "Esc cancel");
+            return;
+        }
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
             row += 1;
             for text in [
                 "Move: hjkl/yubn/arrows/1-9",
                 "Run: Shift+arrows",
+                "Explore: o   Travel: t",
+                "Notes: #note  Look t/N",
                 "Get: ,    Look: : or /",
                 "Search: s   Loot: #loot Enter",
                 "Inventory: i",
@@ -1286,7 +1307,14 @@ impl DungeonState {
         self.update_explored(&visibility);
         self.note_visible_monsters(&visibility);
         self.render(ctx, &visibility);
-        if self.options.inventory_open || self.options.menu_open || self.options.help_open || self.pickup_list || self.monster_list {
+        if self.options.inventory_open
+            || self.options.menu_open
+            || self.options.help_open
+            || self.pickup_list
+            || self.monster_list
+            || self.travel_choices.is_some()
+            || self.note_edit.is_some()
+        {
             self.render_side_panel(ctx);
         }
     }

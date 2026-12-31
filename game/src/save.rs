@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 42;
+const VERSION: u16 = 43;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -122,6 +122,17 @@ fn push_plot_sites(out: &mut Vec<u8>, sites: &[PlotSite]) {
     }
 }
 
+fn push_notes(out: &mut Vec<u8>, notes: &[Note]) {
+    push_u16(out, notes.len().min(512) as u16);
+    for note in notes.iter().take(512) {
+        out.push(note.x);
+        out.push(note.y);
+        let len = note.text.len().min(NOTE_MAX);
+        out.push(len as u8);
+        out.extend_from_slice(&note.text[..len]);
+    }
+}
+
 fn push_level_snapshot(out: &mut Vec<u8>, level: &LevelSnapshot) {
     push_u64(out, level.seed);
     push_u64(out, level.turn);
@@ -157,6 +168,7 @@ fn push_level_snapshot(out: &mut Vec<u8>, level: &LevelSnapshot) {
         push_shop(out, shop);
     }
     push_plot_sites(out, &level.plot_sites);
+    push_notes(out, &level.notes);
 }
 
 pub fn encode(state: &DungeonState) -> Vec<u8> {
@@ -244,6 +256,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.extend(state.explored.iter().map(|&e| e as u8));
     push_u16(&mut payload, state.lit.len() as u16);
     payload.extend(state.lit.iter().map(|&l| l as u8));
+    push_notes(&mut payload, &state.notes);
     push_u16(&mut payload, state.monsters.len() as u16);
     for monster in &state.monsters {
         push_monster(&mut payload, monster);
@@ -487,6 +500,30 @@ impl<'a> Reader<'a> {
         }
         Some(sites)
     }
+    fn notes(&mut self) -> Option<Vec<Note>> {
+        let count = self.u16()? as usize;
+        if count > 512 {
+            return None;
+        }
+        let mut notes = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (x, y) = self.position()?;
+            let len = self.u8()? as usize;
+            if len > NOTE_MAX {
+                return None;
+            }
+            let text = self.take(len)?.to_vec();
+            if text.iter().any(|&byte| byte < 0x20 || byte > 0x7e) {
+                return None;
+            }
+            notes.push(Note {
+                x: x as u8,
+                y: y as u8,
+                text,
+            });
+        }
+        Some(notes)
+    }
     fn level_snapshot(&mut self) -> Option<LevelSnapshot> {
         let seed = self.u64()?;
         let turn = self.u64()?;
@@ -539,6 +576,7 @@ impl<'a> Reader<'a> {
             .map(|_| self.shop())
             .collect::<Option<Vec<_>>>()?;
         let plot_sites = self.plot_sites()?;
+        let notes = self.notes()?;
         Some(LevelSnapshot {
             seed,
             turn,
@@ -551,6 +589,7 @@ impl<'a> Reader<'a> {
             chests,
             shops,
             plot_sites,
+            notes,
         })
     }
     fn bonus(&mut self) -> Option<u8> {
@@ -895,6 +934,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let lit: Vec<bool> = r.take(lit_len)?.iter().map(|&b| b != 0).collect();
+    let notes = r.notes()?;
 
     let monster_len = r.u16()? as usize;
     if monster_len > W * H {
@@ -1089,6 +1129,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         pending_bones: None,
         bones_checked: true,
         recap_log: Vec::new(),
+        notes,
+        note_edit: None,
+        travel_choices: None,
     })
 }
 
@@ -1857,5 +1900,46 @@ fn round_trip_preserves_previous_dungeon_levels() {
     assert_eq!(restored.depth, 2);
     assert_eq!(restored.tiles[7 * W + 7], b'%');
     assert!(restored.up_stairs_pos().is_some());
+}
+
+#[test]
+fn round_trip_preserves_level_notes_on_current_and_previous_levels() {
+    let mut state = DungeonState::new_with_seed(0x9abc);
+    state.notes.push(Note {
+        x: 4,
+        y: 5,
+        text: b"remember the trap".to_vec(),
+    });
+    state.notes.push(Note {
+        x: 4,
+        y: 5,
+        text: b"second note".to_vec(),
+    });
+    state.descend();
+    state.notes.push(Note {
+        x: 9,
+        y: 8,
+        text: b"stairs home".to_vec(),
+    });
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("valid save with notes");
+    assert_eq!(loaded.notes, state.notes);
+    assert_eq!(loaded.levels, state.levels);
+    let first = loaded.levels[0].as_ref().expect("first floor snapshot");
+    assert_eq!(first.notes.len(), 2);
+    assert_eq!(first.notes[0].text, b"remember the trap");
+
+    let mut corrupted = bytes.clone();
+    let mut note_bytes = 0usize;
+    for index in 0..corrupted.len() {
+        if corrupted[index..].starts_with(b"stairs home") {
+            note_bytes = index;
+            break;
+        }
+    }
+    assert!(note_bytes > 0);
+    corrupted[note_bytes] = 0x01;
+    // The header checksum rejects raw corruption before parsing.
+    assert!(decode(&corrupted).is_none());
 }
 }

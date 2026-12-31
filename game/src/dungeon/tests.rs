@@ -10242,3 +10242,248 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
         Some(5)
     );
 }
+
+fn auto_travel_test_map(state: &mut DungeonState) {
+    state.equipment = [None; SLOT_COUNT];
+    state.lit = vec![false; W * H];
+    state.tiles = vec![TILE_WALL; W * H];
+    state.explored = vec![true; W * H];
+    state.monsters.clear();
+    state.items.clear();
+    state.hidden_items.clear();
+    state.chests.clear();
+    state.shops.clear();
+    state.plot_sites.clear();
+    state.notes.clear();
+    state.px = 5;
+    state.py = 10;
+    state.turn = 0;
+    state.hit_points = state.max_hp();
+    state.satiety = MAX_SATIETY;
+}
+
+#[test]
+fn auto_explore_moves_to_nearest_frontier_and_reports_when_done() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    state.explored = vec![false; W * H];
+    for x in 5..=10 {
+        for y in 9..=11 {
+            let index = y * W + x;
+            state.tiles[index] = if y == 10 { TILE_CORRIDOR } else { TILE_WALL };
+            state.explored[index] = true;
+        }
+    }
+    // The unexplored column beyond x=10 is the frontier, while y=9/11 walls
+    // are already known so they do not create earlier frontier tiles.
+    state.start_auto_explore();
+    assert_eq!((state.px, state.py), (10, 10));
+    assert_eq!(state.turn, 5);
+    assert!(!state.autorunning);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Nothing left to explore here."), "{msg}");
+
+    let mut complete = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut complete);
+    complete.tiles = vec![TILE_ROOM; W * H];
+    complete.explored = vec![true; W * H];
+    complete.start_auto_explore();
+    assert_eq!(complete.turn, 0);
+    let msg = core::str::from_utf8(complete.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Nothing left to explore here."), "{msg}");
+}
+
+#[test]
+fn auto_explore_avoids_known_traps_when_an_alternative_exists() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    for x in 5..=11 {
+        state.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    for x in 5..=10 {
+        state.tiles[11 * W + x] = TILE_CORRIDOR;
+    }
+    state.tiles[12 * W + 10] = TILE_CORRIDOR;
+    state.explored[10 * W + 12] = false;
+    state.tiles[10 * W + 8] = trap_tile(TrapKind::Spike, false);
+    state.start_auto_explore();
+    assert_eq!((state.px, state.py), (11, 10));
+    assert_eq!(
+        state.tiles[10 * W + 8],
+        trap_tile(TrapKind::Spike, false)
+    );
+    assert_eq!(state.turn, 8);
+
+    let mut trapped = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut trapped);
+    for x in 5..=11 {
+        trapped.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    trapped.tiles[12 * W + 10] = TILE_CORRIDOR;
+    trapped.explored[10 * W + 12] = false;
+    trapped.tiles[10 * W + 8] = trap_tile(TrapKind::Spike, false);
+    trapped.start_auto_explore();
+    assert_eq!((trapped.px, trapped.py), (5, 10));
+    assert_eq!(trapped.turn, 0);
+    let msg = core::str::from_utf8(trapped.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("known trap"), "{msg}");
+}
+
+#[test]
+fn auto_explore_interrupts_on_hostile_hunger_and_damage() {
+    let mut hostile = open_room(CharacterClass::Warrior);
+    hostile.lit = vec![true; W * H];
+    hostile.explored = vec![true; W * H];
+    push_test_monster(&mut hostile, 10, 15, MonsterKind::Orc, 10);
+    hostile.turn = 0;
+    hostile.start_auto_explore();
+    assert_eq!(hostile.turn, 0);
+    let msg = core::str::from_utf8(hostile.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("enemies in sight"), "{msg}");
+
+    let mut hungry = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut hungry);
+    for x in 5..=15 {
+        hungry.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    hungry.tiles[16 * W + 10] = TILE_CORRIDOR;
+    hungry.explored[16 * W + 10] = false;
+    hungry.satiety = HUNGER_HUNGRY_AT + 1;
+    hungry.start_auto_explore();
+    assert_eq!((hungry.px, hungry.py), (6, 10));
+    assert_eq!(hungry.turn, 1);
+    assert_eq!(hungry.hunger_stage(), HungerStage::Hungry);
+
+    let mut poisoned = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut poisoned);
+    for x in 5..=15 {
+        poisoned.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    poisoned.tiles[16 * W + 10] = TILE_CORRIDOR;
+    poisoned.explored[16 * W + 10] = false;
+    poisoned.poisoned_turns = 1;
+    let hp_before = poisoned.hit_points;
+    poisoned.start_auto_explore();
+    assert_eq!((poisoned.px, poisoned.py), (6, 10));
+    assert_eq!(poisoned.turn, 1);
+    assert!(poisoned.hit_points < hp_before);
+}
+
+#[test]
+fn travel_look_mode_chooser_and_interrupts_work() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    for x in 5..=15 {
+        state.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    state.start_look_mode();
+    for _ in 0..5 {
+        state.handle_look_cursor(GameKey::Move { dx: 1, dy: 0 });
+    }
+    assert_eq!(state.look_cursor, Some((10, 10)));
+    state.handle_look_cursor(GameKey::Char(b't'));
+    assert_eq!(state.look_cursor, None);
+    assert_eq!((state.px, state.py), (10, 10));
+    assert_eq!(state.turn, 5);
+
+    let mut chooser = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut chooser);
+    for x in 5..=15 {
+        chooser.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    chooser.tiles[10 * W + 8] = TILE_STAIRS;
+    chooser.tiles[10 * W + 9] = TILE_SHOPKEEPER;
+    chooser.open_travel_chooser();
+    let choices = chooser.travel_choices.as_ref().expect("travel menu");
+    assert!(choices.len() >= 2);
+    assert!(choices
+        .iter()
+        .any(|choice| choice.label.starts_with(b"Stairs down")));
+    assert!(choices.iter().any(|choice| choice.label == b"Shop"));
+    let rendered = screen(|ctx| chooser.render_side_panel(ctx));
+    assert!(rendered.contains("TRAVEL"), "{rendered}");
+    assert!(rendered.contains("Stairs down"), "{rendered}");
+    chooser.handle_travel_chooser(GameKey::Char(0x1b));
+    assert!(chooser.travel_choices.is_none());
+    chooser.open_travel_chooser();
+    chooser.handle_travel_chooser(GameKey::Char(b'a'));
+    assert!(chooser.travel_choices.is_none());
+    assert_eq!((chooser.px, chooser.py), (8, 10));
+
+    let mut blocked = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut blocked);
+    for x in 5..=15 {
+        blocked.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    blocked.travel_to(9, 10);
+    assert_eq!((blocked.px, blocked.py), (9, 10));
+    assert_eq!(blocked.turn, 4);
+    // Unexplored destinations are refused without spending turns.
+    blocked.explored[10 * W + 9] = false;
+    blocked.travel_to(9, 10);
+    assert_eq!(blocked.turn, 4);
+    let msg = core::str::from_utf8(blocked.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("unexplored"), "{msg}");
+}
+
+#[test]
+fn level_notes_edit_look_render_save_and_persist_across_levels() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    for x in 5..=15 {
+        state.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    tick_keys(&mut state, b"#");
+    for ch in b"note" {
+        tick_keys(&mut state, &[*ch]);
+    }
+    tick_keys(&mut state, b"\n");
+    assert!(state.note_edit.is_some());
+    for ch in b"trap here" {
+        tick_keys(&mut state, &[*ch]);
+    }
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.notes.len(), 1);
+    assert_eq!(state.notes[0].text, b"trap here");
+    assert_eq!((state.notes[0].x, state.notes[0].y), (5, 10));
+
+    state.start_note_at(5, 10);
+    for _ in 0..50 {
+        state.handle_note_edit(GameKey::Char(b'x'));
+    }
+    state.handle_note_edit(GameKey::Char(b'\n'));
+    assert_eq!(state.notes.len(), 2);
+    assert_eq!(state.notes[1].text.len(), NOTE_MAX);
+    // Empty notes are ignored.
+    state.start_note_at(5, 10);
+    state.handle_note_edit(GameKey::Char(b'\x1b'));
+    assert_eq!(state.notes.len(), 2);
+    state.start_note_at(5, 10);
+    state.handle_note_edit(GameKey::Char(b'\n'));
+    assert_eq!(state.notes.len(), 2);
+
+    state.explored[10 * W + 5] = true;
+    let description = state.describe_look_at(5, 10);
+    assert!(description.contains("Note: trap here"), "{description}");
+
+    let mut persisted = DungeonState::new_with_seed(0x4242);
+    persisted.select_class(CharacterClass::Warrior);
+    persisted.notes.push(Note {
+        x: 7,
+        y: 8,
+        text: b"first floor".to_vec(),
+    });
+    persisted.descend();
+    persisted.notes.push(Note {
+        x: 9,
+        y: 9,
+        text: b"second floor".to_vec(),
+    });
+    let encoded = crate::save::encode(&persisted);
+    let mut loaded = crate::save::decode(&encoded).expect("notes survive save");
+    assert_eq!(loaded.notes[0].text, b"second floor");
+    loaded.ascend();
+    assert_eq!(loaded.notes[0].text, b"first floor");
+    loaded.descend();
+    assert_eq!(loaded.notes[0].text, b"second floor");
+}
