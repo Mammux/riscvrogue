@@ -1,6 +1,7 @@
 use core::convert::Infallible;
 use core::fmt;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicBool, Ordering};
 use spin::Mutex;
 
 use embedded_graphics::draw_target::DrawTarget;
@@ -13,9 +14,10 @@ use ibm437::{IBM437_8X8_BOLD, IBM437_8X8_REGULAR, IBM437_9X14_REGULAR};
 use virtio_drivers::device::gpu::VirtIOGpu;
 use virtio_drivers::device::input::{InputEvent, VirtIOInput};
 use virtio_drivers::transport::DeviceType;
-use virtio_drivers::transport::Transport;
-use virtio_drivers::transport::mmio::{MmioTransport, VirtIOHeader};
-use virtio_drivers::{BufferDirection, Hal, PhysAddr, PAGE_SIZE};
+use virtio_drivers::transport::mmio::MmioTransport;
+
+use crate::virtio::{self, KernelHal, Slot};
+use crate::{paging, plic, timer};
 
 const WIDTH_8X8: u32 = 640;
 const HEIGHT_8X8: u32 = 400;
@@ -27,15 +29,6 @@ const HEIGHT_9X14: u32 = 560;
 const DEFAULT_FG: Rgb888 = Rgb888::new(0xee, 0xee, 0xee);
 const DEFAULT_BG: Rgb888 = Rgb888::new(0x14, 0x14, 0x18);
 
-const MMIO_BASE: usize = 0x1000_1000;
-const MMIO_STEP: usize = 0x1000;
-const MMIO_COUNT: usize = 8;
-const MMIO_SIZE: usize = 0x1000;
-
-const VIRTIO_MAGIC: u32 = 0x7472_6976;
-const DEVICE_ID_GPU: u32 = 16;
-const DEVICE_ID_INPUT: u32 = 18;
-
 const EV_KEY: u16 = 0x01;
 const KEY_RELEASE: u32 = 0;
 const KEY_PRESS: u32 = 1;
@@ -43,8 +36,10 @@ const KEY_REPEAT: u32 = 2;
 const KEY_LEFTSHIFT: u16 = 42;
 const KEY_RIGHTSHIFT: u16 = 54;
 
-const DMA_POOL_SIZE: usize = 40 * 1024 * 1024;
-const DMA_BLOCKS: usize = DMA_POOL_SIZE / PAGE_SIZE;
+/// Larger displays are drawn at half size. This is a little more than 4K.
+const MAX_DISPLAY_BYTES: usize = 38 * 1024 * 1024;
+/// Memory that the framebuffer leaves for other drivers.
+const SPARE_BYTES: usize = 256 * 1024;
 
 // The guest keeps the console in a fixed logical pixel canvas for each font
 // mode and scales that canvas uniformly into the physical display scanout.
@@ -57,87 +52,24 @@ struct Align4096<T>(T);
 static mut LOGICAL_FB: Align4096<[u8; MAX_LOGICAL_BYTES]> =
     Align4096([0; MAX_LOGICAL_BYTES]);
 
-#[repr(align(4096))]
-struct DmaPool([u8; DMA_POOL_SIZE]);
+/// The keyboard's slot, once its interrupt is enabled.
+static KEYBOARD: Mutex<Option<Slot>> = Mutex::new(None);
+/// Set by the interrupt handler when the keyboard has queued events.
+static KEYBOARD_EVENT: AtomicBool = AtomicBool::new(false);
 
-static DMA_USED: Mutex<[bool; DMA_BLOCKS]> = Mutex::new([false; DMA_BLOCKS]);
-static mut DMA_POOL: DmaPool = DmaPool([0; DMA_POOL_SIZE]);
-
-fn dma_pool_vaddr() -> usize {
-    unsafe { core::ptr::addr_of_mut!(DMA_POOL.0) as *mut u8 as usize }
-}
-
-fn dma_pool_paddr() -> usize {
-    dma_pool_vaddr() - crate::paging::KERNEL_OFFSET
-}
-
-struct KernelHal;
-
-unsafe impl Hal for KernelHal {
-    fn dma_alloc(
-        pages: usize,
-        _direction: BufferDirection,
-    ) -> (PhysAddr, NonNull<u8>) {
-        assert!(pages > 0 && pages <= DMA_BLOCKS, "invalid DMA allocation");
-        let mut used = DMA_USED.lock();
-        let mut run = 0usize;
-        let mut start = None;
-        for (index, &is_used) in used.iter().enumerate() {
-            if is_used {
-                run = 0;
-            } else {
-                run += 1;
-                if run == pages {
-                    start = Some(index + 1 - pages);
-                    break;
-                }
-            }
-        }
-        let start = start.expect("virtio DMA pool exhausted");
-        for block in &mut used[start..start + pages] {
-            *block = true;
-        }
-        drop(used);
-
-        let offset = start * PAGE_SIZE;
-        let bytes = pages * PAGE_SIZE;
-        let ptr = (dma_pool_vaddr() + offset) as *mut u8;
-        unsafe { core::ptr::write_bytes(ptr, 0, bytes) };
-        let vaddr = NonNull::new(ptr).expect("dma pointer is null");
-        ( (dma_pool_paddr() + offset) as u64, vaddr )
+/// Handle a device interrupt. The events are read later by `poll_input`.
+pub fn handle_interrupt(irq: u32) {
+    // The lock is only held elsewhere before the interrupt is enabled.
+    if let Some(slot) = KEYBOARD.lock().filter(|slot| slot.irq == irq) {
+        virtio::acknowledge_interrupt(slot);
+        KEYBOARD_EVENT.store(true, Ordering::Release);
     }
-
-    unsafe fn dma_dealloc(paddr: PhysAddr, _vaddr: NonNull<u8>, pages: usize) -> i32 {
-        let base = dma_pool_paddr();
-        let paddr = paddr as usize;
-        if paddr >= base && pages > 0 {
-            let start = (paddr - base) / PAGE_SIZE;
-            if start + pages <= DMA_BLOCKS {
-                let mut used = DMA_USED.lock();
-                for block in &mut used[start..start + pages] {
-                    *block = false;
-                }
-            }
-        }
-        0
-    }
-
-    unsafe fn mmio_phys_to_virt(paddr: PhysAddr, _size: usize) -> NonNull<u8> {
-        NonNull::new(paddr as *mut u8).expect("mmio address is null")
-    }
-
-    unsafe fn share(buffer: NonNull<[u8]>, _direction: BufferDirection) -> PhysAddr {
-        (buffer.as_ptr() as *mut u8 as usize - crate::paging::KERNEL_OFFSET) as u64
-    }
-
-    unsafe fn unshare(_paddr: PhysAddr, _buffer: NonNull<[u8]>, _direction: BufferDirection) {}
 }
 
 #[derive(Debug)]
 pub enum GraphicsInitError {
     MissingGpu,
     MissingKeyboard,
-    Transport,
     Driver,
 }
 
@@ -146,7 +78,6 @@ impl fmt::Display for GraphicsInitError {
         match self {
             GraphicsInitError::MissingGpu => write!(f, "virtio-gpu device not found"),
             GraphicsInitError::MissingKeyboard => write!(f, "virtio-keyboard device not found"),
-            GraphicsInitError::Transport => write!(f, "failed to initialize virtio transport"),
             GraphicsInitError::Driver => write!(f, "failed to initialize virtio driver"),
         }
     }
@@ -183,13 +114,20 @@ pub struct FramebufferConsole {
     key_head: usize,
     key_tail: usize,
     shift_down: bool,
-    dirty: bool,
+    /// Text rows that differ from the display, one bit each.
+    dirty_rows: u64,
+    /// The area around the text has to be filled as well.
+    border_dirty: bool,
     keymap: KeymapMode,
+    keyboard_interrupt: bool,
 }
 
 impl FramebufferConsole {
     pub fn new() -> Result<Self, GraphicsInitError> {
-        let (gpu_transport, input_transport) = find_virtio_mmio_devices()?;
+        let (gpu_transport, _) =
+            virtio::find_device(DeviceType::GPU).ok_or(GraphicsInitError::MissingGpu)?;
+        let (input_transport, input_slot) =
+            virtio::find_device(DeviceType::Input).ok_or(GraphicsInitError::MissingKeyboard)?;
 
         let mut gpu = VirtIOGpu::<KernelHal, _>::new(gpu_transport)
             .map_err(|_| GraphicsInitError::Driver)?;
@@ -204,10 +142,11 @@ impl FramebufferConsole {
             .edid_preferred_resolution()
             .or_else(|_| gpu.resolution())
             .unwrap_or(fallback);
-        let max_display_pixels =
-            ((DMA_POOL_SIZE - 2 * 1024 * 1024) / 4) as u64;
-        // Halve modes that do not fit in the framebuffer pool, which keeps the
-        // aspect ratio and lets the host scale by a whole number.
+        // Halve modes that are too large, which keeps the aspect ratio and
+        // lets the host scale by a whole number.
+        let max_display_bytes =
+            MAX_DISPLAY_BYTES.min(paging::free_bytes().saturating_sub(SPARE_BYTES));
+        let max_display_pixels = (max_display_bytes / 4) as u64;
         while (display_width as u64) * (display_height as u64) > max_display_pixels {
             display_width /= 2;
             display_height /= 2;
@@ -256,10 +195,14 @@ impl FramebufferConsole {
             key_head: 0,
             key_tail: 0,
             shift_down: false,
-            dirty: false,
+            dirty_rows: 0,
+            border_dirty: true,
             keymap: KeymapMode::No,
+            keyboard_interrupt: false,
         };
 
+        *KEYBOARD.lock() = Some(input_slot);
+        console.keyboard_interrupt = plic::enable_irq(input_slot.irq);
         console.clear_screen();
         console.flush();
 
@@ -269,7 +212,8 @@ impl FramebufferConsole {
     fn flush(&mut self) {
         self.present_logical_to_display();
         let _ = self.gpu.flush();
-        self.dirty = false;
+        self.dirty_rows = 0;
+        self.border_dirty = false;
     }
 
     fn logical_framebuffer_mut(&mut self) -> &mut [u8] {
@@ -296,9 +240,6 @@ impl FramebufferConsole {
         let logical = unsafe { core::slice::from_raw_parts(logical_ptr, logical_len) };
         let display = unsafe { core::slice::from_raw_parts_mut(display_ptr, display_len) };
 
-        // Letterbox/pillarbox any unused area with the current background.
-        display.fill(bg_pixel);
-
         // Uniform scaling preserves the logical canvas aspect ratio inside
         // the emulated screen resolution (which in turn matches the host
         // physical display), so the host never has to stretch the guest.
@@ -315,42 +256,42 @@ impl FramebufferConsole {
         let offset_x = (dw - active_w) / 2;
         let offset_y = (dh - active_h) / 2;
 
-        let mut src_y = 0usize;
-        let mut y_acc = 0u64;
-        let mut last_src_y = usize::MAX;
-        for dy in 0..active_h {
-            let dst_row_start = (offset_y + dy) * dw;
-            let dst_row = dst_row_start + offset_x;
-            if src_y == last_src_y && dy > 0 {
-                // Consecutive destination rows often come from the same
-                // source row when upscaling; copy the finished row instead
-                // of resampling it.
-                let previous_row_start = (offset_y + dy - 1) * dw;
-                display.copy_within(previous_row_start..previous_row_start + dw, dst_row_start);
-            } else {
-                let src_row = src_y * lw;
-                let mut src_x = 0usize;
-                let mut x_acc = 0u64;
-                for dx in 0..active_w {
-                    display[dst_row + dx] = logical[src_row + src_x];
-                    x_acc += lw as u64;
-                    while x_acc >= active_w as u64 {
-                        x_acc -= active_w as u64;
-                        src_x += 1;
-                    }
-                    if src_x >= lw {
-                        src_x = lw - 1;
-                    }
+        if self.border_dirty {
+            // Letterbox/pillarbox any unused area with the background.
+            display.fill(bg_pixel);
+        }
+
+        let (_, cell_h) = self.cell_size();
+        let cell_h = cell_h as usize;
+        for row in 0..self.rows() {
+            if self.dirty_rows & (1 << row) == 0 {
+                continue;
+            }
+            // Display row `dy` shows canvas row `dy * lh / active_h`.
+            let first_dy = (row * cell_h * active_h).div_ceil(lh);
+            let end_dy = ((row + 1) * cell_h * active_h).div_ceil(lh);
+            let mut last_src_y = usize::MAX;
+            for dy in first_dy..end_dy {
+                let src_y = dy * lh / active_h;
+                let start = (offset_y + dy) * dw + offset_x;
+                if src_y == last_src_y {
+                    // Consecutive display rows often show the same canvas row
+                    // when upscaling; copying the finished row is faster.
+                    display.copy_within(start - dw..start - dw + active_w, start);
+                    continue;
                 }
                 last_src_y = src_y;
-            }
-            y_acc += lh as u64;
-            while y_acc >= active_h as u64 {
-                y_acc -= active_h as u64;
-                src_y += 1;
-            }
-            if src_y >= lh {
-                src_y = lh - 1;
+                let source = &logical[src_y * lw..(src_y + 1) * lw];
+                let mut src_x = 0usize;
+                let mut x_acc = 0usize;
+                for pixel in &mut display[start..start + active_w] {
+                    *pixel = source[src_x];
+                    x_acc += lw;
+                    while x_acc >= active_w {
+                        x_acc -= active_w;
+                        src_x += 1;
+                    }
+                }
             }
         }
     }
@@ -366,7 +307,7 @@ impl FramebufferConsole {
         }
         self.cursor_x = 0;
         self.cursor_y = 0;
-        self.dirty = true;
+        self.dirty_rows = u64::MAX;
     }
 
     fn scroll_up(&mut self) {
@@ -385,7 +326,7 @@ impl FramebufferConsole {
             pixel[2] = bg.r();
             pixel[3] = 0xff;
         }
-        self.dirty = true;
+        self.dirty_rows = u64::MAX;
     }
 
     fn newline(&mut self) {
@@ -424,7 +365,7 @@ impl FramebufferConsole {
         let _ = Text::with_baseline(s, Point::new(px, py), style, Baseline::Top).draw(&mut surface);
 
         self.cursor_x += 1;
-        self.dirty = true;
+        self.dirty_rows |= 1 << self.cursor_y;
     }
 
     fn process_event(&mut self, event: InputEvent) {
@@ -446,6 +387,9 @@ impl FramebufferConsole {
     }
 
     fn poll_input(&mut self) {
+        // Clear this before looking: an event that arrives afterwards sets it
+        // again, and `wait_until` then returns at once.
+        KEYBOARD_EVENT.store(false, Ordering::Release);
         while let Some(event) = self.input.pop_pending_event() {
             self.process_event(event);
         }
@@ -519,8 +463,7 @@ impl FramebufferConsole {
         self.height = height;
         self.logical_len = (width as usize) * (height as usize) * 4;
         self.font_mode = mode;
-        self.cursor_x = 0;
-        self.cursor_y = 0;
+        self.border_dirty = true;
         self.clear_screen();
     }
 
@@ -590,18 +533,18 @@ impl game::io::Console for FramebufferConsole {
     }
 
     fn needs_polling(&self) -> bool {
-        true
+        !self.keyboard_interrupt
     }
 
     fn now_ms(&mut self) -> u64 {
-        crate::timer::now_ms()
+        timer::now_ms()
     }
 
     fn wait_until(&mut self, deadline_ms: Option<u64>) {
-        if self.dirty {
+        if self.dirty_rows != 0 {
             self.flush();
         }
-        crate::timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
+        timer::wait_for_interrupt(deadline_ms, || KEYBOARD_EVENT.load(Ordering::Acquire));
     }
 
     fn save_slot(&mut self, bytes: &[u8]) -> bool {
@@ -936,42 +879,6 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         return None;
     }
     Some(key)
-}
-
-fn find_virtio_mmio_devices() -> Result<(MmioTransport<'static>, MmioTransport<'static>), GraphicsInitError> {
-    let mut gpu = None;
-    let mut input = None;
-
-    for index in 0..MMIO_COUNT {
-        let base = MMIO_BASE + index * MMIO_STEP;
-        let magic = unsafe { (base as *const u32).read_volatile() };
-        if magic != VIRTIO_MAGIC {
-            continue;
-        }
-
-        let device_id = unsafe { ((base + 0x008) as *const u32).read_volatile() };
-        if device_id != DEVICE_ID_GPU && device_id != DEVICE_ID_INPUT {
-            continue;
-        }
-
-        let header = NonNull::new(base as *mut VirtIOHeader).ok_or(GraphicsInitError::Transport)?;
-        let transport = unsafe { MmioTransport::new(header, MMIO_SIZE) }
-            .map_err(|_| GraphicsInitError::Transport)?;
-
-        match transport.device_type() {
-            DeviceType::GPU if gpu.is_none() => gpu = Some(transport),
-            DeviceType::Input if input.is_none() => input = Some(transport),
-            _ => {}
-        }
-
-        if gpu.is_some() && input.is_some() {
-            break;
-        }
-    }
-
-    let gpu = gpu.ok_or(GraphicsInitError::MissingGpu)?;
-    let input = input.ok_or(GraphicsInitError::MissingKeyboard)?;
-    Ok((gpu, input))
 }
 
 struct FramebufferSurface<'a> {

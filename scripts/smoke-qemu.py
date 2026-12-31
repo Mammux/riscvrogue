@@ -1,122 +1,170 @@
 #!/usr/bin/env python3
-"""Headless QEMU smoke test using virtio keyboard events via the monitor."""
+"""Headless QEMU smoke test.
+
+The first boot uses the graphical console: it starts a game with virtio
+keyboard events, saves it to a disk and quits. The second boot has no display,
+so the game runs on the serial port, where its text can be read: it loads the
+saved game and quits.
+"""
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-kernel = os.path.join(root, "target/riscv64gc-unknown-none-elf/debug/kernel")
-tmp = tempfile.mkdtemp(prefix="riscvrogue-smoke-")
-monitor_path = os.path.join(tmp, "monitor.sock")
-log_path = os.path.join(tmp, "serial.log")
-use_unix_monitor = hasattr(socket, "AF_UNIX")
-if use_unix_monitor:
-    monitor_arg = f"unix:{monitor_path},server=on,wait=off"
-else:
-    # Windows Python builds may not expose Unix sockets; fall back to a
-    # loopback TCP monitor so the smoke test runs there too.
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    probe.bind(("127.0.0.1", 0))
-    monitor_port = probe.getsockname()[1]
-    probe.close()
-    monitor_arg = f"tcp:127.0.0.1:{monitor_port},server=on,wait=off"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KERNEL = os.path.join(ROOT, "target/riscv64gc-unknown-none-elf/debug/kernel")
+SLOT_OFFSET = 16 * 512
+SLOT_MAGIC = b"RSVSLOT1"
+CTRL_L = b"\x0c"
 
-qemu = subprocess.Popen(
-    [
-        "qemu-system-riscv64",
-        "-machine", "virt",
-        "-cpu", "rv64",
-        "-smp", "1",
-        "-m", "128M",
-        "-bios", "default",
-        "-display", "none",
+tmp = tempfile.mkdtemp(prefix="riscvrogue-smoke-")
+disk_path = os.path.join(tmp, "disk.img")
+with open(disk_path, "wb") as disk:
+    disk.truncate(8 * 1024 * 1024)
+
+
+class Machine:
+    """A running QEMU. Everything it prints on the serial port is kept."""
+
+    def __init__(self, *arguments):
+        self.output = bytearray()
+        self.process = subprocess.Popen(
+            [
+                "qemu-system-riscv64",
+                "-machine", "virt",
+                "-cpu", "rv64",
+                "-smp", "1",
+                "-m", "128M",
+                "-bios", "default",
+                "-display", "none",
+                "-serial", "stdio",
+                "-drive", f"if=none,id=drv0,format=raw,file={disk_path}",
+                "-device", "virtio-blk-device,drive=drv0",
+                "-kernel", KERNEL,
+                *arguments,
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=0,
+        )
+        threading.Thread(target=self.read_output, daemon=True).start()
+
+    def read_output(self):
+        while chunk := self.process.stdout.read(4096):
+            self.output.extend(chunk)
+
+    def fail(self, message):
+        print(f"smoke test failed: {message}", flush=True)
+        print(self.output[-1200:].decode("latin1"), flush=True)
+        self.process.kill()
+        raise SystemExit(1)
+
+    def wait_until(self, condition, message, timeout=15.0):
+        deadline = time.time() + timeout
+        while not condition():
+            if time.time() > deadline or self.process.poll() is not None:
+                # Output may arrive just before QEMU exits.
+                time.sleep(0.2)
+                if condition():
+                    return
+                self.fail(message)
+            time.sleep(0.05)
+
+    def expect(self, text, start=0):
+        self.wait_until(lambda: text in self.output[start:], f"missing output: {text.decode()}")
+
+    def expect_exit(self):
+        self.expect(b"game exited")
+        self.wait_until(lambda: self.process.poll() is not None, "QEMU did not shut down")
+
+
+def connect_monitor(machine, family, address):
+    monitor = socket.socket(family, socket.SOCK_STREAM)
+    for _ in range(100):
+        try:
+            monitor.connect(address)
+            return monitor
+        except OSError:
+            if machine.process.poll() is not None:
+                break
+            time.sleep(0.05)
+    machine.fail("could not connect to the QEMU monitor")
+
+
+def test_graphical_console_and_saving():
+    if hasattr(socket, "AF_UNIX"):
+        family = socket.AF_UNIX
+        address = os.path.join(tmp, "monitor.sock")
+        monitor_arg = f"unix:{address},server=on,wait=off"
+    else:
+        # Windows Python builds may not expose Unix sockets; fall back to a
+        # loopback TCP monitor so the smoke test runs there too.
+        family = socket.AF_INET
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            address = probe.getsockname()
+        monitor_arg = f"tcp:127.0.0.1:{address[1]},server=on,wait=off"
+
+    machine = Machine(
         "-device", "virtio-gpu-device",
         "-device", "virtio-keyboard-device",
         "-monitor", monitor_arg,
-        "-serial", f"file:{log_path}",
-        "-kernel", kernel,
-    ],
-    stdin=subprocess.DEVNULL,
-    stdout=subprocess.DEVNULL,
-    stderr=subprocess.DEVNULL,
-)
+    )
+    machine.expect(b"starting game")
+    for text in (
+        b"Sv39 online",
+        b"device tree parsed",
+        b"UART console online",
+        b"block storage online",
+        b"framebuffer console online",
+    ):
+        machine.expect(text)
+    monitor = connect_monitor(machine, family, address)
+
+    def keys(*names):
+        for name in names:
+            monitor.sendall(f"sendkey {name}\n".encode())
+            time.sleep(0.25)
+
+    def slot_written():
+        with open(disk_path, "rb") as disk:
+            disk.seek(SLOT_OFFSET)
+            return disk.read(len(SLOT_MAGIC)) == SLOT_MAGIC
+
+    # Let the class selection appear, choose Warrior, and save. Saving now
+    # asks for SPACE to quit, which also ends the run for the reload test.
+    time.sleep(0.5)
+    keys("w", "shift-s")
+    machine.wait_until(slot_written, "the game was not saved to disk")
+    keys("spc")
+    machine.expect_exit()
+    monitor.close()
 
 
-def log_text():
-    try:
-        with open(log_path, "rb") as handle:
-            return handle.read()
-    except OSError:
-        return b""
+def test_serial_console_and_loading():
+    machine = Machine("-monitor", "none")
+    machine.expect(b"falling back to UART serial console")
+    machine.expect(b"Reload the saved game?")
+
+    def type_and_expect(typed, *texts):
+        # Only changes are sent, so ask for the whole screen.
+        start = len(machine.output)
+        machine.process.stdin.write(typed + CTRL_L)
+        for text in texts:
+            machine.expect(text, start)
+
+    type_and_expect(b"y", b"Game loaded.", b"Warrior")
+    machine.process.stdin.write(b"#quit\ny")
+    machine.expect_exit()
 
 
-def wait_for_log(needle, timeout=10.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if needle in log_text():
-            return True
-        if qemu.poll() is not None:
-            return False
-        time.sleep(0.1)
-    return False
-
-
-def fail(message):
-    print(f"smoke test failed: {message}", flush=True)
-    print(log_text()[-1200:].decode("latin1"), flush=True)
-    qemu.kill()
-    raise SystemExit(1)
-
-
-if not wait_for_log(b"starting game"):
-    fail("game did not start")
-
-if use_unix_monitor:
-    monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    monitor_address = monitor_path
-else:
-    monitor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    monitor_address = ("127.0.0.1", monitor_port)
-for _ in range(100):
-    try:
-        monitor.connect(monitor_address)
-        break
-    except OSError:
-        if qemu.poll() is not None:
-            fail("QEMU exited before the monitor socket was ready")
-        time.sleep(0.05)
-else:
-    fail("could not connect to the QEMU monitor")
-
-
-def key(name, delay=0.25):
-    monitor.sendall(f"sendkey {name}\n".encode())
-    time.sleep(delay)
-
-
-# Let the class-selection screen render, choose Warrior, then quit through
-# the extended command (shift-3 is '#').
-time.sleep(0.5)
-key("w")
-time.sleep(0.4)
-for name in ("shift-3", "q", "u", "i", "t", "ret"):
-    key(name)
-time.sleep(0.4)
-for name in ("y",):
-    key(name)
-monitor.close()
-
-deadline = time.time() + 10
-while qemu.poll() is None and time.time() < deadline:
-    time.sleep(0.1)
-if qemu.poll() is None:
-    # Retry confirmation once in case the class animation was still running.
-    fail("QEMU did not shut down after quit")
-
-log = log_text()
-for needle in (b"Sv39 online", b"device tree parsed", b"UART console online", b"game exited"):
-    if needle not in log:
-        fail(f"missing expected boot log: {needle.decode()}")
+try:
+    test_graphical_console_and_saving()
+    test_serial_console_and_loading()
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
 print("QEMU smoke test passed")
