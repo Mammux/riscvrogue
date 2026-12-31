@@ -213,7 +213,16 @@ impl DungeonState {
         let adjusted = (amount * percent / 100).max(1);
         let before = self.hit_points;
         self.hit_points = (self.hit_points + adjusted).min(self.max_hp());
-        self.hit_points - before
+        let healed = self.hit_points - before;
+        if healed > 0 {
+            self.record_recap(alloc::format!(
+                "Recovered {} HP ({}/{}).",
+                healed,
+                self.hit_points,
+                self.max_hp()
+            ));
+        }
+        healed
     }
 
     pub(crate) fn max_mana(&self) -> i32 {
@@ -359,6 +368,11 @@ impl DungeonState {
             }
         }
         self.choosing_class = false;
+        self.record_recap(alloc::format!(
+            "Began as {} following {}.",
+            class.label(),
+            self.god.label()
+        ));
         let msg = alloc::format!(
             "You begin as a {} and follow the {}.",
             class.label(),

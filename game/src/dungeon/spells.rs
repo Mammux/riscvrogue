@@ -305,6 +305,7 @@ impl DungeonState {
         if let Cooldown(turns) = spell.cost {
             self.path_cooldown = turns;
         }
+        self.record_recap(alloc::format!("Cast {}.", spell.name));
     }
 
     pub(super) fn command_direction(ch: u8) -> Option<(i32, i32)> {

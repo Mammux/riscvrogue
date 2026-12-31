@@ -232,6 +232,72 @@ pub(crate) struct LevelSnapshot {
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
 }
 
+pub(crate) const DEATH_CAUSE_UNKNOWN: u8 = 0;
+pub(crate) const DEATH_CAUSE_TRAP: u8 = 1;
+pub(crate) const DEATH_CAUSE_MONSTER_MELEE: u8 = 2;
+pub(crate) const DEATH_CAUSE_MONSTER_SPELL: u8 = 3;
+pub(crate) const DEATH_CAUSE_STARVATION: u8 = 4;
+pub(crate) const DEATH_CAUSE_POISON: u8 = 5;
+pub(crate) const DEATH_CAUSE_DISEASE: u8 = 6;
+pub(crate) const DEATH_CAUSE_MAGIC: u8 = 7;
+pub(crate) const DEATH_CAUSE_OTHER: u8 = 8;
+
+pub(crate) fn death_cause_code(text: &str) -> u8 {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("starve") {
+        DEATH_CAUSE_STARVATION
+    } else if lower.contains("poison") {
+        DEATH_CAUSE_POISON
+    } else if lower.contains("disease") || lower.contains("plague") {
+        DEATH_CAUSE_DISEASE
+    } else if lower.contains("trap")
+        || lower.contains("spike")
+        || lower.contains("pit")
+        || lower.contains("needle")
+        || lower.contains("vent")
+    {
+        DEATH_CAUSE_TRAP
+    } else if lower.contains("bolt")
+        || lower.contains("breath")
+        || lower.contains("riddle")
+        || lower.contains("wail")
+        || lower.contains("spell")
+        || lower.contains("magic")
+    {
+        DEATH_CAUSE_MONSTER_SPELL
+    } else if lower.contains("attack")
+        || lower.contains("hits you")
+        || lower.contains("bites")
+        || lower.contains("claws")
+        || lower.contains("slashes")
+        || lower.contains("strikes")
+        || lower.contains("shoots")
+        || lower.contains("drains")
+        || lower.contains("burns")
+        || lower.contains("gores")
+    {
+        DEATH_CAUSE_MONSTER_MELEE
+    } else if lower.is_empty() {
+        DEATH_CAUSE_UNKNOWN
+    } else {
+        DEATH_CAUSE_OTHER
+    }
+}
+
+pub(crate) fn death_cause_label(code: u8) -> &'static str {
+    match code {
+        DEATH_CAUSE_TRAP => "trap",
+        DEATH_CAUSE_MONSTER_MELEE => "monster melee",
+        DEATH_CAUSE_MONSTER_SPELL => "monster spell",
+        DEATH_CAUSE_STARVATION => "starvation",
+        DEATH_CAUSE_POISON => "poison",
+        DEATH_CAUSE_DISEASE => "disease",
+        DEATH_CAUSE_MAGIC => "magic",
+        DEATH_CAUSE_OTHER => "other",
+        _ => "the dungeon",
+    }
+}
+
 const BLESSING_STANDING_INTERVAL: u64 = 10;
 const SKILL_MAX_RANK: u8 = 5;
 const SKILL_NAMES: [(&str, &str); 4] = [
@@ -274,6 +340,7 @@ pub struct DungeonState {
     pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
+    pub(crate) deepest_depth: u32,
     pub(crate) levels: Vec<Option<LevelSnapshot>>,
     pub(crate) speed: u8,
     pub(crate) unique_mask: u32,
@@ -352,6 +419,7 @@ pub struct DungeonState {
     pub(crate) scoreboard: Vec<ScoreEntry>,
     pub(crate) pending_bones: Option<BonesRecord>,
     pub(crate) bones_checked: bool,
+    pub(crate) recap_log: Vec<Vec<u8>>,
 }
 
 impl DungeonState {
@@ -412,6 +480,7 @@ impl DungeonState {
             keymap_dirty: true,
             seed,
             depth: 1,
+            deepest_depth: 1,
             levels: Vec::new(),
             speed: 10,
             class: CharacterClass::Warrior,
@@ -490,6 +559,7 @@ impl DungeonState {
             scoreboard: Vec::new(),
             pending_bones: None,
             bones_checked: false,
+            recap_log: Vec::new(),
         };
         state.place_plot_sites(&rooms);
         state
@@ -1200,6 +1270,18 @@ impl DungeonState {
             return;
         }
         let recap = self.finalize_death();
+        let cause = death_cause_code(&recap.killer);
+        self.options.run_history.push(RunRecord {
+            class: self.class,
+            path: self.class_path,
+            level: recap.level,
+            depth: recap.depth,
+            turns: recap.turn,
+            gold: recap.gold,
+            cause,
+            seed: self.seed,
+        });
+        let _ = console.save_options(&crate::save::encode_options(&self.options));
         let bones = BonesRecord {
             depth: recap.depth,
             class: self.class,
@@ -1246,6 +1328,14 @@ impl DungeonState {
         if self.debug_log.len() > 32 {
             let drop = self.debug_log.len() - 32;
             self.debug_log.drain(0..drop);
+        }
+    }
+
+    pub(crate) fn record_recap(&mut self, text: alloc::string::String) {
+        self.recap_log.push(text.into_bytes());
+        if self.recap_log.len() > 12 {
+            let drop = self.recap_log.len() - 12;
+            self.recap_log.drain(0..drop);
         }
     }
 
@@ -1686,6 +1776,7 @@ impl DungeonState {
         let companions = self.take_companions();
         self.store_current_level();
         self.depth += 1;
+        self.deepest_depth = self.deepest_depth.max(self.depth);
         let target_index = self.depth.saturating_sub(1) as usize;
         if let Some(snapshot) = self
             .levels
@@ -1696,6 +1787,7 @@ impl DungeonState {
             self.place_companions(companions);
             self.set_message("You descend deeper into the dungeon.");
             let depth = self.depth;
+            self.record_recap(alloc::format!("Descended to depth {}.", depth));
             self.record_debug(alloc::format!("Player descended to depth {}.", depth));
             return;
         }
@@ -1752,6 +1844,7 @@ impl DungeonState {
         self.place_companions(companions);
         self.try_spawn_bones();
         let depth = self.depth;
+        self.record_recap(alloc::format!("Descended to depth {}.", depth));
         self.record_debug(alloc::format!("Player descended to depth {}.", depth));
     }
 
@@ -1773,6 +1866,7 @@ impl DungeonState {
             self.place_companions(companions);
             self.set_message("You climb back up the stairs.");
             let depth = self.depth;
+            self.record_recap(alloc::format!("Ascended to depth {}.", depth));
             self.record_debug(alloc::format!("Player ascended to depth {}.", depth));
         } else {
             self.depth += 1;
@@ -2206,6 +2300,7 @@ impl DungeonState {
         self.options.inventory_open = false;
         self.options.menu_open = false;
         self.options.help_open = false;
+        self.options.history_open = false;
         self.item_prompt = None;
         self.pickup_list = false;
         self.monster_list = false;
@@ -2702,6 +2797,10 @@ impl DungeonState {
                         self.replace_message("Auto-pickup: All, off, or symbols; Enter to set");
                         changed = false;
                     }
+                    b'r' | b'R' => {
+                        self.options.history_open = true;
+                        changed = false;
+                    }
                     _ => changed = false,
                 }
                 if changed {
@@ -2843,9 +2942,10 @@ impl GameState for DungeonState {
                 self.record_death_and_store(ctx.console_mut());
             }
             self.render_dead(ctx);
-            return match ctx.poll_key() {
-                Some(GameKey::Char(b' ')) => TickResult::Quit,
-                _ => TickResult::Continue,
+            return if ctx.poll_key().is_some() {
+                TickResult::Quit
+            } else {
+                TickResult::Continue
             };
         }
 
@@ -2886,6 +2986,7 @@ impl GameState for DungeonState {
                     self.options.inventory_open = false;
                     self.options.help_open = false;
                     self.options.debug_open = false;
+                    self.options.history_open = false;
                     self.item_prompt = None;
                     self.pickup_list = false;
                     self.monster_list = false;
@@ -2968,6 +3069,18 @@ impl GameState for DungeonState {
             } else if matches!(key, GameKey::Quit) {
                 self.confirm_quit = true;
                 self.replace_message("Really quit? [yn]");
+            } else if self.options.history_open {
+                if matches!(
+                    key,
+                    GameKey::Char(b'r')
+                        | GameKey::Char(b'R')
+                        | GameKey::Char(0x1b)
+                        | GameKey::Char(b'\n')
+                        | GameKey::Char(b'\r')
+                        | GameKey::Char(b' ')
+                ) {
+                    self.options.history_open = false;
+                }
             } else if self.options.menu_open {
                 if matches!(self.on_options_key(key, ctx), TickResult::Quit) {
                     return TickResult::Quit;

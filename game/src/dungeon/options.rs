@@ -1,5 +1,67 @@
 //! Display and auto-pickup options.
 
+use super::*;
+
+pub(crate) const RUN_HISTORY_MAX: usize = 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunRecord {
+    pub(crate) class: CharacterClass,
+    pub(crate) path: Option<ClassPath>,
+    pub(crate) level: u32,
+    pub(crate) depth: u32,
+    pub(crate) turns: u64,
+    pub(crate) gold: u32,
+    pub(crate) cause: u8,
+    pub(crate) seed: u64,
+}
+
+impl Default for RunRecord {
+    fn default() -> Self {
+        Self {
+            class: CharacterClass::Warrior,
+            path: None,
+            level: 1,
+            depth: 1,
+            turns: 0,
+            gold: 0,
+            cause: 0,
+            seed: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunHistory {
+    pub(crate) records: [RunRecord; RUN_HISTORY_MAX],
+    pub(crate) count: usize,
+}
+
+impl Default for RunHistory {
+    fn default() -> Self {
+        Self {
+            records: [RunRecord::default(); RUN_HISTORY_MAX],
+            count: 0,
+        }
+    }
+}
+
+impl RunHistory {
+    pub(crate) fn push(&mut self, record: RunRecord) {
+        let count = self.count.min(RUN_HISTORY_MAX);
+        let limit = (count + 1).min(RUN_HISTORY_MAX);
+        for index in (1..limit).rev() {
+            self.records[index] = self.records[index - 1];
+        }
+        self.records[0] = record;
+        self.count = limit;
+    }
+
+    pub(crate) fn records(&self) -> &[RunRecord] {
+        &self.records[..self.count.min(RUN_HISTORY_MAX)]
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct DisplayOptions {
     pub(crate) font: FontChoice,
@@ -11,6 +73,8 @@ pub(crate) struct DisplayOptions {
     pub(crate) autopickup: AutoPickup,
     pub(crate) help_open: bool,
     pub(crate) debug_open: bool,
+    pub(crate) history_open: bool,
+    pub(crate) run_history: RunHistory,
 }
 
 impl Default for DisplayOptions {
@@ -25,6 +89,8 @@ impl Default for DisplayOptions {
             autopickup: AutoPickup::Off,
             help_open: false,
             debug_open: false,
+            history_open: false,
+            run_history: RunHistory::default(),
         }
     }
 }

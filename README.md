@@ -262,7 +262,8 @@ features implemented by the game:
 - `L`: load the saved game manually; reloading deletes the save. On startup,
   if a save exists you are asked whether to reload it (`y`) or start a new
   game (`n`).
-- `O`: show the options overlay on the right side (`F` font,
+- `O`: show the options overlay on the right side (`R` opens the Hall of
+  Legends run history; `F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
   or item symbols such as `!$`; press Enter to apply. Changed options are
@@ -808,7 +809,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 41.
+on the current floor are stored in the save. The save format version is 42.
 
 ## Monsters
 
@@ -877,10 +878,18 @@ gold glyphs and their own names in combat messages:
 
 ## Death recap, bones, and scoreboards
 
-When you die, the death screen shows a recap with the cause of death, final
-class and level, depth, turns, gold, XP, alignment, piety, intact conducts, and
-a final score. Score is computed from depth, level, gold, XP, piety, and intact
-conducts (`depth*100 + level*75 + gold + XP/10 + piety + intact*25`).
+When you die, the death screen shows a recap with the killing source and depth,
+final class/path and level, turns, gold, XP, alignment, piety, intact conducts,
+seed, deepest depth reached, and a final score. A "Final moments" list shows the
+last 8 entries from a rolling 12-entry recap log (damage taken/healed, kills,
+spell casts, prayers, descents). Score is computed from depth, level, gold, XP,
+piety, and intact conducts (`depth*100 + level*75 + gold + XP/10 + piety +
+intact*25`).
+
+Each death also appends a compact run record (class, path, level, depth, turns,
+gold, cause, seed) to a persistent 20-entry **Hall of Legends** run history
+stored with the options. Open the options overlay (`O`) and press `R` to view
+it newest-first. Leaving the death screen takes any key.
 
 The death also writes a persistent **bones record** (depth, class, level, gold,
 score, and killer summary) and updates a persistent top-10 **scoreboard** in

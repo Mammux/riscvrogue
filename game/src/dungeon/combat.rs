@@ -525,8 +525,14 @@ impl DungeonState {
     }
 
     pub(super) fn apply_damage(&mut self, amount: i32) {
+        if amount <= 0 {
+            return;
+        }
         let remaining = (self.hit_points - amount).max(0);
         if remaining == 0 && self.hit_points > 0 && self.apply_boon_lethal_save() {
+            self.record_recap(alloc::string::String::from(
+                "A divine boon prevented lethal damage.",
+            ));
             return;
         }
         if remaining == 0 && self.hit_points > 0 && self.consume_empty_seat_boon() {
@@ -535,9 +541,18 @@ impl DungeonState {
             self.record_debug(alloc::string::String::from(
                 "The Empty Seat boon kept the player at 1 HP.",
             ));
+            self.record_recap(alloc::string::String::from(
+                "The Empty Seat prevented death.",
+            ));
             return;
         }
         self.hit_points = remaining;
+        self.record_recap(alloc::format!(
+            "Took {} damage (HP {}/{}).",
+            amount,
+            self.hit_points,
+            self.max_hp()
+        ));
     }
 
     pub(super) fn attack_monster(&mut self, monster_index: usize) {
@@ -1022,6 +1037,7 @@ impl DungeonState {
         kind: MonsterKind,
         monster_name: &str,
     ) {
+            self.record_recap(alloc::format!("Slew {}.", monster_name));
             self.break_conduct(CONDUCT_PACIFIST);
             if kind.is_undead() {
                 self.shift_alignment(true);

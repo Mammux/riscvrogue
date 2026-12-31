@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 41;
+const VERSION: u16 = 42;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -163,6 +163,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
+    push_u32(&mut payload, state.deepest_depth);
     push_u32(&mut payload, state.unique_mask);
     push_u16(&mut payload, state.mythic_mask.len() as u16);
     for word in &state.mythic_mask {
@@ -698,6 +699,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if depth == 0 {
         return None;
     }
+    let deepest_depth = r.u32()?;
+    if deepest_depth < depth {
+        return None;
+    }
     let unique_mask = r.u32()?;
     let myth_mask_len = r.u16()? as usize;
     if myth_mask_len != (MYTH_ITEMS.len() + 63) / 64 {
@@ -1004,6 +1009,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         keymap_dirty: true,
         seed,
         depth,
+        deepest_depth,
         levels,
         unique_mask,
         mythic_mask,
@@ -1082,11 +1088,13 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         scoreboard: Vec::new(),
         pending_bones: None,
         bones_checked: true,
+        recap_log: Vec::new(),
     })
 }
 
 const OPTIONS_MAGIC: &[u8; 4] = b"RSVO";
-const OPTIONS_VERSION: u8 = 2;
+const OPTIONS_VERSION: u8 = 3;
+const RUN_RECORD_LEN: usize = 21;
 
 /// Encode the persistent subset of display options (layout/menu state is
 /// deliberately omitted).
@@ -1110,6 +1118,19 @@ pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
         pickup_chars.len() as u8,
     ];
     body.extend_from_slice(pickup_chars);
+    let history = options.run_history.records();
+    let history_len = history.len().min(RUN_HISTORY_MAX);
+    body.push(history_len as u8);
+    for record in history.iter().take(history_len) {
+        body.push(record.class as u8);
+        body.push(record.path.map(|path| path as u8).unwrap_or(0));
+        body.push(record.level.min(255) as u8);
+        body.push(record.depth.min(255) as u8);
+        push_u32(&mut body, record.turns.min(u32::MAX as u64) as u32);
+        push_u32(&mut body, record.gold);
+        body.push(record.cause);
+        push_u64(&mut body, record.seed);
+    }
     let mut out = Vec::with_capacity(5 + body.len() + 8);
     out.extend_from_slice(OPTIONS_MAGIC);
     out.push(OPTIONS_VERSION);
@@ -1127,7 +1148,7 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     let body = &bytes[5..bytes.len() - 8];
     let mut sum = [0u8; 8];
     sum.copy_from_slice(&bytes[bytes.len() - 8..]);
-    if body.len() < 6 || checksum(body) != u64::from_le_bytes(sum) {
+    if body.len() < 7 || checksum(body) != u64::from_le_bytes(sum) {
         return false;
     }
     let font = match FontChoice::from_u8(body[0]) {
@@ -1139,13 +1160,73 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
         None => return false,
     };
     let pickup_len = body[5] as usize;
-    if pickup_len > AUTOPICKUP_MAX || body.len() != 6 + pickup_len {
+    let base_len = 6 + pickup_len;
+    if pickup_len > AUTOPICKUP_MAX || body.len() < base_len + 1 {
         return false;
     }
-    let autopickup = match AutoPickup::from_parts(body[4], &body[6..]) {
+    let history_len = body[base_len] as usize;
+    if history_len > RUN_HISTORY_MAX
+        || body.len() != base_len + 1 + history_len * RUN_RECORD_LEN
+    {
+        return false;
+    }
+    let autopickup = match AutoPickup::from_parts(body[4], &body[6..base_len]) {
         Some(pickup) => pickup,
         None => return false,
     };
+    let mut history = RunHistory::default();
+    for index in 0..history_len {
+        let offset = base_len + 1 + index * RUN_RECORD_LEN;
+        let class = match CharacterClass::from_u8(body[offset]) {
+            Some(class) => class,
+            None => return false,
+        };
+        let path_code = body[offset + 1];
+        let path = if path_code == 0 {
+            None
+        } else {
+            let path = match ClassPath::from_u8(path_code) {
+                Some(path) if path.class() == class => path,
+                _ => return false,
+            };
+            Some(path)
+        };
+        let level = body[offset + 2] as u32;
+        let depth = body[offset + 3] as u32;
+        if level == 0 || depth == 0 {
+            return false;
+        }
+        let turns = u32::from_le_bytes([
+            body[offset + 4],
+            body[offset + 5],
+            body[offset + 6],
+            body[offset + 7],
+        ]) as u64;
+        let gold = u32::from_le_bytes([
+            body[offset + 8],
+            body[offset + 9],
+            body[offset + 10],
+            body[offset + 11],
+        ]);
+        let cause = body[offset + 12];
+        if cause > 8 {
+            return false;
+        }
+        let mut seed_bytes = [0u8; 8];
+        seed_bytes.copy_from_slice(&body[offset + 13..offset + 21]);
+        let seed = u64::from_le_bytes(seed_bytes);
+        history.records[index] = RunRecord {
+            class,
+            path,
+            level,
+            depth,
+            turns,
+            gold,
+            cause,
+            seed,
+        };
+    }
+    history.count = history_len;
     options.font = font;
     options.graphical_tiles = body[1] != 0;
     options.color = body[2] != 0;
@@ -1155,6 +1236,8 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     options.inventory_open = false;
     options.help_open = false;
     options.debug_open = false;
+    options.history_open = false;
+    options.run_history = history;
     true
 }
 
@@ -1363,6 +1446,45 @@ mod tests {
         let mut untouched = DisplayOptions::default();
         assert!(!decode_options(&bad, &mut untouched));
         assert_eq!(untouched.keymap, Keymap::No);
+    }
+
+    #[test]
+    fn options_round_trip_preserves_capped_run_history() {
+        let mut options = DisplayOptions::default();
+        for index in 0..25u64 {
+            options.run_history.push(RunRecord {
+                class: if index % 2 == 0 {
+                    CharacterClass::Warrior
+                } else {
+                    CharacterClass::Wizard
+                },
+                path: if index == 24 {
+                    Some(ClassPath::Berserker)
+                } else {
+                    None
+                },
+                level: (index as u32 % 10) + 1,
+                depth: (index as u32 % 12) + 1,
+                turns: index * 100,
+                gold: index as u32 * 7,
+                cause: (index as u8) % 9,
+                seed: 0x1000 + index,
+            });
+        }
+        assert_eq!(options.run_history.count, RUN_HISTORY_MAX);
+        assert_eq!(options.run_history.records()[0].seed, 0x1000 + 24);
+        assert_eq!(options.run_history.records()[19].seed, 0x1000 + 5);
+        assert_eq!(
+            options.run_history.records()[0].path,
+            Some(ClassPath::Berserker)
+        );
+        let bytes = encode_options(&options);
+        assert!(bytes.len() <= 496, "options blob {} bytes", bytes.len());
+        let mut loaded = DisplayOptions::default();
+        assert!(decode_options(&bytes, &mut loaded));
+        assert_eq!(loaded.run_history, options.run_history);
+        assert!(!loaded.history_open);
+        assert!(!decode_options(&bytes[..bytes.len() - 1], &mut loaded));
     }
 
     #[test]

@@ -722,6 +722,7 @@ impl DungeonState {
             }
         }
         self.pray_cooldown = self.roll_pray_cooldown();
+        self.record_recap(alloc::format!("Prayed to {}.", self.god.label()));
         let _ = self.prayer_bless_wielded_weapon();
         self.offer_boon_draft();
         true

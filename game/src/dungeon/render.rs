@@ -622,8 +622,57 @@ impl DungeonState {
             };
             line(ctx, row, 97, &pickup);
             row += 1;
+            let history_line = alloc::format!(
+                "R Hall of Legends ({} run{})",
+                self.options.run_history.count,
+                if self.options.run_history.count == 1 { "" } else { "s" }
+            );
+            line(ctx, row, 97, &history_line);
+            row += 1;
             line(ctx, row, 90, "O Close options");
         }
+    }
+
+    pub(super) fn render_history<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        ctx.print(" HALL OF LEGENDS\n\n");
+        ctx.reset_style();
+        let records = self.options.run_history.records();
+        if records.is_empty() {
+            ctx.print(" No runs recorded yet.\n");
+        } else {
+            for (index, record) in records.iter().enumerate() {
+                let path = record
+                    .path
+                    .map(|path| path.label())
+                    .unwrap_or("no path");
+                ctx.set_sgr(93);
+                write!(
+                    ctx,
+                    " {}. {} - {} level {} depth {} turns {} gold {}\n",
+                    index + 1,
+                    record.class.label(),
+                    path,
+                    record.level,
+                    record.depth,
+                    compact_count(record.turns),
+                    compact_count(record.gold as u64)
+                );
+                ctx.reset_style();
+                write!(
+                    ctx,
+                    "    Cause: {}  Seed: 0x{:016x}\n",
+                    death_cause_label(record.cause),
+                    record.seed
+                );
+            }
+        }
+        ctx.put_char(b'\n');
+        ctx.set_sgr(90);
+        ctx.print(" Press R, Enter, Space, or Esc to close.\n");
+        ctx.reset_style();
     }
 
     pub(super) fn render_boon_draft<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
@@ -812,14 +861,19 @@ impl DungeonState {
         ctx.reset_style();
         if let Some(recap) = &self.death_recap {
             let cause: alloc::string::String = recap.killer.chars().take(70).collect();
-            writeln!(ctx, " Cause: {}", cause);
+            writeln!(ctx, " Killed by {} on depth {}", cause, recap.depth);
             write!(
                 ctx,
-                " {} Piety {}   Conducts intact {}/5   Score {}\n\n",
+                " {} Piety {}   Conducts intact {}/5   Score {}\n",
                 recap.alignment.label(),
                 recap.piety,
                 recap.conducts_intact,
                 compact_count(recap.score as u64)
+            );
+            write!(
+                ctx,
+                " Seed 0x{:016x}   Deepest depth {}\n\n",
+                self.seed, self.deepest_depth
             );
         } else {
             write!(
@@ -855,6 +909,17 @@ impl DungeonState {
             compact_count(self.wisdom.max(0) as u64),
             compact_count(self.charisma.max(0) as u64)
         );
+        if !self.recap_log.is_empty() {
+            ctx.print(" Final moments:\n");
+            let start = self.recap_log.len().saturating_sub(8);
+            for entry in &self.recap_log[start..] {
+                let text = alloc::string::String::from_utf8_lossy(entry);
+                for line in wrap_message_text(&text, 70) {
+                    write!(ctx, "  {}\n", line);
+                }
+            }
+            ctx.put_char(b'\n');
+        }
         let mut any_thread = false;
         for thread in &self.threads {
             if let Some((title, lead)) = thread.lead_text() {
@@ -885,7 +950,7 @@ impl DungeonState {
             }
             ctx.put_char(b'\n');
         }
-        ctx.print(" Press SPACE to leave the game.\n");
+        ctx.print(" Press any key to continue.\n");
     }
 
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
@@ -1207,6 +1272,10 @@ impl DungeonState {
     pub(super) fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
         if self.options.debug_open {
             self.render_debug(ctx);
+            return;
+        }
+        if self.options.history_open {
+            self.render_history(ctx);
             return;
         }
         if self.spell_help_open {

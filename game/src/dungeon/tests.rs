@@ -10038,11 +10038,55 @@ fn skills_train_with_level_points_and_improve_combat() {
 }
 
 #[test]
+fn death_cause_codes_and_hall_of_legends_overlay_render() {
+    assert_eq!(death_cause_code("You starve to death."), DEATH_CAUSE_STARVATION);
+    assert_eq!(death_cause_code("The poison kills you."), DEATH_CAUSE_POISON);
+    assert_eq!(death_cause_code("A spike trap stabs you."), DEATH_CAUSE_TRAP);
+    assert_eq!(
+        death_cause_code("A dragon breathes fire at you!"),
+        DEATH_CAUSE_MONSTER_SPELL
+    );
+    assert_eq!(
+        death_cause_code("The ogre attacks you."),
+        DEATH_CAUSE_MONSTER_MELEE
+    );
+    assert_eq!(death_cause_code("Something strange happens."), DEATH_CAUSE_OTHER);
+
+    let mut state = DungeonState::new_with_seed(36);
+    state.select_class(CharacterClass::Rogue);
+    state.depth = 4;
+    state.deepest_depth = 6;
+    state.level = 5;
+    state.money = 77;
+    state.options.run_history.push(RunRecord {
+        class: CharacterClass::Rogue,
+        path: Some(ClassPath::Assassin),
+        level: 5,
+        depth: 4,
+        turns: 321,
+        gold: 77,
+        cause: DEATH_CAUSE_TRAP,
+        seed: state.seed,
+    });
+    let text = screen(|ctx| state.render_history(ctx));
+    assert!(text.contains("HALL OF LEGENDS"), "{text}");
+    assert!(text.contains("Rogue - Assassin"), "{text}");
+    assert!(text.contains("Cause: trap"), "{text}");
+    assert!(text.contains("321"), "{text}");
+    let options = screen(|ctx| state.render_side_panel(ctx)); // not open; keep helper compiled
+    let _ = options;
+    state.options.menu_open = true;
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    assert!(text.contains("R Hall of Legends (1 run)"), "{text}");
+}
+
+#[test]
 fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     #[derive(Default)]
     struct StorageConsole {
         bones: Option<Vec<u8>>,
         scores: Option<Vec<u8>>,
+        options: Option<Vec<u8>>,
     }
     impl Console for StorageConsole {
         fn write_byte(&mut self, _byte: u8) {}
@@ -10063,6 +10107,13 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
         fn load_scores(&mut self) -> Option<Vec<u8>> {
             self.scores.clone()
         }
+        fn save_options(&mut self, bytes: &[u8]) -> bool {
+            self.options = Some(bytes.to_vec());
+            true
+        }
+        fn load_options(&mut self) -> Option<Vec<u8>> {
+            self.options.clone()
+        }
     }
 
     let mut console = StorageConsole::default();
@@ -10071,12 +10122,16 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     state.monsters.clear();
     state.items.clear();
     state.depth = 2;
+    state.deepest_depth = 3;
     state.level = 3;
     state.money = 25;
     state.xp = 50;
     state.alignment = Alignment::Lawful;
     state.piety = 60;
     state.conducts_broken = CONDUCT_VEGETARIAN;
+    for index in 0..15 {
+        state.record_recap(alloc::format!("moment {}", index));
+    }
     state.hit_points = 0;
     state.set_message("A dragon breathes fire at you for 9 damage!");
     state.record_death_and_store(&mut console);
@@ -10087,6 +10142,23 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     assert_eq!(recap.conducts_intact, 4);
     assert_eq!(state.scoreboard.len(), 1);
     assert_eq!(state.scoreboard[0].score, recap.score);
+    assert_eq!(state.recap_log.len(), 12);
+    assert_eq!(state.options.run_history.count, 1);
+    let record = state.options.run_history.records()[0];
+    assert_eq!(record.class, CharacterClass::Warrior);
+    assert_eq!(record.path, None);
+    assert_eq!(record.level, 3);
+    assert_eq!(record.depth, 2);
+    assert_eq!(record.gold, 25);
+    assert_eq!(record.cause, DEATH_CAUSE_MONSTER_SPELL);
+    assert_eq!(record.seed, state.seed);
+    let mut decoded_options = DisplayOptions::default();
+    assert!(crate::save::decode_options(
+        console.options.as_ref().unwrap(),
+        &mut decoded_options
+    ));
+    assert_eq!(decoded_options.run_history.count, 1);
+    assert_eq!(decoded_options.run_history.records()[0], record);
 
     let bones = crate::save::decode_bones(console.bones.as_ref().unwrap()).unwrap();
     assert_eq!(bones.depth, 2);
@@ -10098,8 +10170,10 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     );
 
     let mut higher = DungeonState::new_with_seed(34);
+    higher.options = state.options;
     higher.select_class(CharacterClass::Wizard);
     higher.depth = 5;
+    higher.deepest_depth = 5;
     higher.level = 8;
     higher.money = 400;
     higher.xp = 2000;
@@ -10109,12 +10183,22 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     assert_eq!(higher.scoreboard.len(), 2);
     assert!(higher.scoreboard[0].score >= higher.scoreboard[1].score);
     assert_eq!(higher.scoreboard[0].class, CharacterClass::Wizard);
+    assert_eq!(higher.options.run_history.count, 2);
+    assert_eq!(higher.options.run_history.records()[0].class, CharacterClass::Wizard);
+    assert_eq!(higher.options.run_history.records()[1].depth, 2);
+    // Re-recording is blocked by the death recap guard.
+    higher.record_death_and_store(&mut console);
+    assert_eq!(higher.options.run_history.count, 2);
 
     let text = screen(|ctx| higher.render_dead(ctx));
-    assert!(text.contains("Cause:"), "{text}");
+    assert!(text.contains("Killed by"), "{text}");
+    assert!(text.contains("on depth 5"), "{text}");
     assert!(text.contains("Score"), "{text}");
     assert!(text.contains("High scores:"), "{text}");
     assert!(text.contains("WIZ"), "{text}");
+    assert!(text.contains("Seed 0x"), "{text}");
+    assert!(text.contains("Deepest depth 5"), "{text}");
+    assert!(text.contains("Press any key to continue."), "{text}");
 
     let mut fresh = DungeonState::new_with_seed(35);
     fresh.select_class(CharacterClass::Warrior);
@@ -10141,6 +10225,7 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     let mut reload_console = StorageConsole {
         bones: console.bones.clone(),
         scores: console.scores.clone(),
+        options: console.options.clone(),
     };
     let mut load_state = DungeonState::new_with_seed(37);
     load_state.select_class(CharacterClass::Warrior);
