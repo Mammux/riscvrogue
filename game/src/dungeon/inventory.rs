@@ -1038,7 +1038,7 @@ impl DungeonState {
                 }
                 ItemKind::Potion => {
                     let heal = 8 + (self.wisdom.max(0) / 2);
-                    self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                    self.heal_player(heal);
                     self.set_message("You feel better.");
                 }
                 _ => {}
@@ -1466,13 +1466,12 @@ impl DungeonState {
                 ));
             }
             _ => {
-                let before = self.hit_points;
                 let heal = 8 + (self.wisdom.max(0) / 2);
-                self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                let restored = self.heal_player(heal);
                 self.set_message("You feel better.");
                 self.record_debug(alloc::format!(
                     "Player drank a healing potion, restoring {} hit points ({}/{}).",
-                    self.hit_points - before,
+                    restored,
                     self.hit_points,
                     self.max_hp()
                 ));

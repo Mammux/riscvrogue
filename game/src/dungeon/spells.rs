@@ -531,9 +531,7 @@ impl DungeonState {
 
     /// Heal the player and return the hit points gained.
     fn restore_hit_points(&mut self, amount: i32) -> i32 {
-        let before = self.hit_points;
-        self.hit_points = (self.hit_points + amount).min(self.max_hp());
-        self.hit_points - before
+        self.heal_player(amount)
     }
 
     /// Pay for a spell that only changes the player, and report it.

@@ -9242,6 +9242,121 @@ fn status_effects_and_resistances_work() {
 }
 
 #[test]
+fn prayer_offers_a_deterministic_valid_boon_draft() {
+    let mut first = DungeonState::new_with_seed(28);
+    first.god = God::Dawnmother;
+    first.monsters.clear();
+    first.pray_cooldown = 0;
+    first.rng = GameRng::new(777);
+    assert!(first.pray());
+    let draft = first.boon_choice.clone().expect("boon draft");
+    assert!(!draft.offered.is_empty() && draft.offered.len() <= 3);
+    for (index, id) in draft.offered.iter().enumerate() {
+        let def = boon_def(*id).expect("valid boon");
+        assert_eq!(def.god, God::Dawnmother);
+        assert!(!draft.offered[..index].contains(id));
+        assert!(def.max_rank > 0);
+    }
+    // The epic boon requires both of its prerequisites.
+    assert!(!draft.offered.contains(&5));
+
+    let mut second = DungeonState::new_with_seed(28);
+    second.god = God::Dawnmother;
+    second.monsters.clear();
+    second.pray_cooldown = 0;
+    second.rng = GameRng::new(777);
+    assert!(second.pray());
+    assert_eq!(second.boon_choice, Some(draft));
+
+    // Declining spends the prayer and cooldown but leaves ranks unchanged.
+    let cooldown = first.pray_cooldown;
+    first.skip_boon_draft();
+    assert!(first.boon_choice.is_none());
+    assert_eq!(first.pray_cooldown, cooldown);
+    assert!(first.boon_ranks.iter().all(|rank| *rank == 0));
+    assert!(!first.pray());
+}
+
+#[test]
+fn boon_choices_apply_effects_and_no_gifts_ends_drafting() {
+    let mut state = DungeonState::new_with_seed(29);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.god = God::Dawnmother;
+    state.pray_cooldown = 0;
+    state.rng = GameRng::new(1234);
+    assert!(state.pray());
+    let draft = state.boon_choice.clone().expect("draft");
+    // Force a known option to test selection and immediate effect.
+    state.boon_choice = Some(BoonDraft { offered: vec![0, 2, 4] });
+    let hp_before = state.max_hp();
+    let ac_before = state.armor_class();
+    assert!(state.choose_boon_slot(0)); // Sunlit Vigor
+    assert_eq!(state.boon_rank(0), 1);
+    assert_eq!(state.max_hp(), hp_before + state.level as i32);
+    state.boon_choice = Some(BoonDraft { offered: vec![0, 2, 4] });
+    assert!(state.choose_boon_slot(1)); // Morning Ward
+    assert_eq!(state.armor_class(), ac_before + 1);
+    assert!(state.boon_rank(2) == 1);
+    // Rank cap is enforced.
+    state.boon_choice = Some(BoonDraft { offered: vec![0] });
+    assert!(state.choose_boon_slot(0));
+    state.boon_choice = Some(BoonDraft { offered: vec![0] });
+    assert!(!state.choose_boon_slot(0));
+    // Synergy becomes available once prerequisites are held.
+    state.boon_choice = Some(BoonDraft { offered: vec![5] });
+    assert!(state.choose_boon_slot(0));
+    assert_eq!(state.boon_rank(5), 1);
+    assert!(state.boon_save_depth == 0);
+    state.hit_points = 1;
+    state.apply_damage(50);
+    assert_eq!(state.hit_points, 1);
+    assert_eq!(state.boon_save_depth, state.depth);
+
+    // With every boon maxed there is no draft and a clear message.
+    let mut exhausted = DungeonState::new_with_seed(30);
+    exhausted.god = God::Dawnmother;
+    exhausted.monsters.clear();
+    for def in BOONS.iter().filter(|def| def.god == God::Dawnmother) {
+        exhausted.boon_ranks[def.id as usize] = def.max_rank;
+    }
+    exhausted.pray_cooldown = 0;
+    assert!(exhausted.pray());
+    assert!(exhausted.boon_choice.is_none());
+    let msg = core::str::from_utf8(exhausted.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("no more gifts"), "{msg}");
+    assert!(!draft.offered.is_empty());
+}
+
+#[test]
+fn boons_modify_cooldown_healing_and_duskfather_ranged_damage() {
+    let make = || {
+        let mut state = DungeonState::new_with_seed(31);
+        state.select_class(CharacterClass::Wizard);
+        state.monsters.clear();
+        state.god = God::Duskfather;
+        state.wisdom = 10;
+        state
+    };
+    let mut plain = make();
+    plain.rng = GameRng::new(99);
+    let normal_cooldown = plain.roll_pray_cooldown();
+    let mut patient = make();
+    patient.boon_ranks[9] = 2; // Night's Patience rank 2
+    patient.rng = GameRng::new(99);
+    let reduced_cooldown = patient.roll_pray_cooldown();
+    assert!(reduced_cooldown < normal_cooldown);
+    assert_eq!(reduced_cooldown, normal_cooldown * 80 / 100);
+
+    let mut healer = make();
+    healer.hit_points = 1;
+    healer.boon_ranks[1] = 2; // Warm Ember rank 2
+    let healed = healer.heal_player(10);
+    assert_eq!(healed, 12);
+    assert_eq!(healer.hit_points, 13);
+}
+
+#[test]
 fn patron_blessed_and_cursed_gear_affects_standing() {
     let mut state = DungeonState::new_with_seed(29);
     state.select_class(CharacterClass::Warrior);

@@ -11,6 +11,7 @@ use crate::mythic_items::{MythItemDef, MYTH_ITEMS};
 use crate::plotlines;
 use crate::rng::GameRng;
 
+mod boons;
 mod classes;
 mod combat;
 mod inventory;
@@ -30,6 +31,7 @@ mod vision;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::boons::*;
 pub(crate) use self::classes::*;
 pub(crate) use self::combat::*;
 pub(crate) use self::items::*;
@@ -211,6 +213,11 @@ pub(crate) struct ScoreEntry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BoonDraft {
+    pub(crate) offered: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LevelSnapshot {
     pub(crate) seed: u64,
     pub(crate) turn: u64,
@@ -278,6 +285,9 @@ pub struct DungeonState {
     pub(crate) god_standing: i32,
     pub(crate) alignment: Alignment,
     pub(crate) piety: i32,
+    pub(crate) boon_ranks: [u8; BOON_COUNT],
+    pub(crate) boon_save_depth: u32,
+    pub(crate) boon_choice: Option<BoonDraft>,
     pub(crate) conducts_broken: u8,
     pub(crate) skills: [u8; 4],
     pub(crate) skill_points: u16,
@@ -410,6 +420,9 @@ impl DungeonState {
             god_standing: GOD_STANDING_START,
             alignment: Alignment::Neutral,
             piety: 25,
+            boon_ranks: [0; BOON_COUNT],
+            boon_save_depth: 0,
+            boon_choice: None,
             conducts_broken: 0,
             skills: [0; 4],
             skill_points: 0,
@@ -2004,7 +2017,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 15] = [
+        const COMMANDS: [&[u8]; 16] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2020,6 +2033,7 @@ impl DungeonState {
             b"#companions",
             b"#skills",
             b"#train",
+            b"#boons",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2090,6 +2104,12 @@ impl DungeonState {
                     b"#train" => {
                         self.item_prompt = Some(ItemPrompt::Train);
                         self.replace_message("Train which skill? m melee, r ranged, a armor, s arcana");
+                    }
+                    b"#boons" => {
+                        self.begin_action();
+                        for line in self.boon_lines() {
+                            self.set_message(&line);
+                        }
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -2793,6 +2813,26 @@ impl GameState for DungeonState {
                         self.render_current(ctx);
                     }
                     _ => {}
+                }
+            }
+            return TickResult::Continue;
+        }
+
+        if self.boon_choice.is_some() {
+            self.render_boon_draft(ctx);
+            if let Some(key) = ctx.poll_key() {
+                if matches!(key, GameKey::Char(0x1b)) {
+                    self.skip_boon_draft();
+                } else if let Some(ch) = Self::command_char(key) {
+                    let slot = match ch.to_ascii_lowercase() {
+                        b'a' => Some(0),
+                        b'b' => Some(1),
+                        b'c' => Some(2),
+                        _ => None,
+                    };
+                    if let Some(slot) = slot {
+                        let _ = self.choose_boon_slot(slot);
+                    }
                 }
             }
             return TickResult::Continue;

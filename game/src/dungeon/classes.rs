@@ -200,8 +200,20 @@ impl DungeonState {
         let con = self.constitution.max(0) - if self.diseased { 2 } else { 0 };
         (4 + con.max(0) * 2
             + (self.level.saturating_sub(1) as i32) * 4
-            + (self.depth as i32 - 1) * 4)
+            + (self.depth as i32 - 1) * 4
+            + self.boon_bonus(BoonEffect::MaxHpPerLevel) * self.level as i32)
             .max(1)
+    }
+
+    pub(super) fn heal_player(&mut self, amount: i32) -> i32 {
+        if amount <= 0 {
+            return 0;
+        }
+        let percent = 100 + self.boon_bonus(BoonEffect::HealingPercent).max(0);
+        let adjusted = (amount * percent / 100).max(1);
+        let before = self.hit_points;
+        self.hit_points = (self.hit_points + adjusted).min(self.max_hp());
+        self.hit_points - before
     }
 
     pub(crate) fn max_mana(&self) -> i32 {
@@ -261,7 +273,10 @@ impl DungeonState {
             return 0;
         }
         let con = self.constitution.max(1);
-        (50 / con).clamp(1, 20) as u8
+        let base = (50 / con).clamp(1, 20) as i32;
+        let bonus = self.boon_bonus(BoonEffect::RegenPercent).max(0);
+        let adjusted = base * 100 / (100 + bonus);
+        adjusted.clamp(1, 20) as u8
     }
 
     pub(super) fn xp_for_next_level(level: u32) -> i32 {

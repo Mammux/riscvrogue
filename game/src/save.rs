@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 40;
+const VERSION: u16 = 41;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -186,6 +186,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.conducts_broken);
     payload.extend_from_slice(&state.skills);
     push_u16(&mut payload, state.skill_points);
+    payload.extend_from_slice(&state.boon_ranks);
+    push_u32(&mut payload, state.boon_save_depth);
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
@@ -756,6 +758,16 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         *skill = rank;
     }
     let skill_points = r.u16()?;
+    let mut boon_ranks = [0u8; BOON_COUNT];
+    for (index, rank) in boon_ranks.iter_mut().enumerate() {
+        let value = r.u8()?;
+        let max_rank = BOONS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return None;
+        }
+        *rank = value;
+    }
+    let boon_save_depth = r.u32()?;
     let level = r.u32()?;
     if level == 0 {
         return None;
@@ -1007,6 +1019,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         god_standing,
         alignment,
         piety,
+        boon_ranks,
+        boon_save_depth,
+        boon_choice: None,
         conducts_broken,
         skills,
         skill_points,
@@ -1601,6 +1616,9 @@ fn round_trip_preserves_new_systems_state() {
     state.conducts_broken = 0b01010;
     state.skills = [1, 2, 3, 4];
     state.skill_points = 5;
+    state.boon_ranks[0] = 2;
+    state.boon_ranks[5] = 1;
+    state.boon_save_depth = 3;
     state.confused_turns = 2;
     state.blinded_turns = 3;
     state.stunned_turns = 1;
@@ -1635,6 +1653,9 @@ fn round_trip_preserves_new_systems_state() {
     assert_eq!(loaded.conducts_broken, 0b01010);
     assert_eq!(loaded.skills, [1, 2, 3, 4]);
     assert_eq!(loaded.skill_points, 5);
+    assert_eq!(loaded.boon_ranks[0], 2);
+    assert_eq!(loaded.boon_ranks[5], 1);
+    assert_eq!(loaded.boon_save_depth, 3);
     assert_eq!(loaded.confused_turns, 2);
     assert_eq!(loaded.blinded_turns, 3);
     assert_eq!(loaded.stunned_turns, 1);

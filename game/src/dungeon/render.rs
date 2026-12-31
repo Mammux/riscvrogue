@@ -340,6 +340,7 @@ impl DungeonState {
                 "Shop: #shop  Conducts: #conduct",
                 "Recruit: #recruit  Companions: #companions",
                 "Skills: #skills  Train: #train",
+                "Boons: #boons  Prayer drafts boons",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -623,6 +624,55 @@ impl DungeonState {
             row += 1;
             line(ctx, row, 90, "O Close options");
         }
+    }
+
+    pub(super) fn render_boon_draft<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        let Some(draft) = &self.boon_choice else {
+            return;
+        };
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        write!(ctx, " Choose a boon from {}\n\n", self.god.label());
+        ctx.reset_style();
+        for (index, &id) in draft.offered.iter().enumerate() {
+            let Some(def) = boon_def(id) else {
+                continue;
+            };
+            let letter = (b'a' + index as u8) as char;
+            ctx.set_sgr(93);
+            write!(
+                ctx,
+                " {} - {} [{}] rank {}/{}\n",
+                letter,
+                def.name,
+                def.rarity.label(),
+                self.boon_rank(id),
+                def.max_rank
+            );
+            ctx.reset_style();
+            for line in wrap_message_text(def.description, 68) {
+                write!(ctx, "     {}\n", line);
+            }
+            if !def.prereqs.is_empty() {
+                let mut prereq_text = alloc::string::String::new();
+                for prereq in def.prereqs {
+                    if let Some(pre) = boon_def(*prereq) {
+                        if !prereq_text.is_empty() {
+                            prereq_text.push_str(", ");
+                        }
+                        prereq_text.push_str(pre.name);
+                    }
+                }
+                ctx.set_sgr(90);
+                write!(ctx, "     Requires: {}\n", prereq_text);
+                ctx.reset_style();
+            }
+            ctx.put_char(b'\n');
+        }
+        ctx.set_sgr(90);
+        ctx.print(" Press a, b, or c to choose. Esc declines.\n");
+        ctx.reset_style();
     }
 
     pub(super) fn render_reload_prompt<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {

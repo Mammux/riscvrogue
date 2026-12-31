@@ -379,6 +379,9 @@ impl DungeonState {
             .map(|gear| gear.to_hit_bonus() + gear.blessing_to_hit())
             .unwrap_or(0);
         let mut bless = if self.bless_turns > 0 { 2 } else { 0 };
+        if self.bless_turns > 0 {
+            bless += self.boon_bonus(BoonEffect::BlessedToHit);
+        }
         if self.class_path == Some(ClassPath::Berserker) && self.path_buff_turns > 0 {
             bless += 2;
         }
@@ -466,6 +469,7 @@ impl DungeonState {
             ac += 1;
         }
         ac += self.skill_rank(Skill::Armor);
+        ac += self.boon_bonus(BoonEffect::AcBonus);
         ac.max(1)
     }
 
@@ -522,6 +526,9 @@ impl DungeonState {
 
     pub(super) fn apply_damage(&mut self, amount: i32) {
         let remaining = (self.hit_points - amount).max(0);
+        if remaining == 0 && self.hit_points > 0 && self.apply_boon_lethal_save() {
+            return;
+        }
         if remaining == 0 && self.hit_points > 0 && self.consume_empty_seat_boon() {
             self.hit_points = 1;
             self.set_message("Your seat is still empty. Death will wait.");
@@ -772,9 +779,7 @@ impl DungeonState {
                 let heal = gear.blessing_kill_heal();
                 let max_hp = self.max_hp();
                 if heal > 0 && self.hit_points > 0 && self.hit_points < max_hp {
-                    let before = self.hit_points;
-                    self.hit_points = (self.hit_points + heal).min(max_hp);
-                    let healed = self.hit_points - before;
+                    let healed = self.heal_player(heal);
                     if healed > 0 {
                         self.record_debug(alloc::format!(
                             "Brigid's blessing healed {} hit point(s) on the kill ({}/{}).",
@@ -877,12 +882,18 @@ impl DungeonState {
         let ranger_bonus = if self.class == CharacterClass::Ranger { 2 } else { 0 }
             + if self.class_path == Some(ClassPath::Hunter) { 2 } else { 0 };
         let ranged_skill = self.skill_rank(Skill::Ranged);
+        let blessed_boon = if self.bless_turns > 0 {
+            self.boon_bonus(BoonEffect::BlessedToHit)
+        } else {
+            0
+        };
         let total_roll = raw_roll
             + weapon.to_hit_bonus()
             + weapon.blessing_to_hit()
             + range_penalty
             + ranger_bonus
-            + ranged_skill;
+            + ranged_skill
+            + blessed_boon;
         let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
         if !hit {
             let mut text = alloc::format!(
@@ -925,6 +936,10 @@ impl DungeonState {
         }
         if self.class_path == Some(ClassPath::Hunter) {
             base_damage += 2;
+        }
+        base_damage += self.boon_bonus(BoonEffect::RangedDamage);
+        if self.has_boon_effect(BoonEffect::TwilightPact) && target_asleep {
+            base_damage += base_damage / 2;
         }
         let ranged_damage = profile.damage_after_range(base_damage, distance);
         let damage_type = weapon.damage_type();
@@ -1019,13 +1034,12 @@ impl DungeonState {
             let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
             self.gain_xp(gained);
             if self.class_path == Some(ClassPath::Berserker) && self.hit_points > 0 {
-                let before = self.hit_points;
                 let heal = 2 + (self.level / 5) as i32;
-                self.hit_points = (self.hit_points + heal).min(self.max_hp());
-                if self.hit_points > before {
+                let healed = self.heal_player(heal);
+                if healed > 0 {
                     self.record_debug(alloc::format!(
                         "Berserker Bloodlust healed {} hit point(s) ({}/{}).",
-                        self.hit_points - before,
+                        healed,
                         self.hit_points,
                         self.max_hp()
                     ));

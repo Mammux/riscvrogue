@@ -250,6 +250,7 @@ features implemented by the game:
   preserved in memory and in saves: dropped items, monsters, explored map
   squares, chests, and traps remain as you left them when you backtrack.
 - `#shop`: trade with an adjacent shopkeeper.
+- `#boons`: list the permanent patron boons you have taken.
 - `#conduct`: list your intact and broken conducts plus alignment and piety.
 - `#recruit`: attempt to befriend an adjacent monster.
 - `#companions`: list your living companions and their hit points.
@@ -807,7 +808,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 40.
+on the current floor are stored in the save. The save format version is 41.
 
 ## Monsters
 
@@ -1216,6 +1217,24 @@ remaining cooldown is tracked in the save file and shown in the debug overlay
 their standing with their patron god, beginning at 0. Calling on your god too
 early reduces standing by 5 (and can drive it negative); standing is persisted
 in saves and shown in the debug overlay.
+
+### Boon drafts
+
+Every successful `#pray` answers normally, then opens a full-screen draft of up
+to three permanent boons from your patron god's pool. Each god has six boons:
+common boons up to rank 2, a rare boon, and an epic synergy boon that becomes
+available only after its two prerequisite boons have been taken. Higher piety
+slightly increases the chance of rare and epic entries. Press `a`, `b`, or `c`
+to take one; `Esc` declines. The prayer and its cooldown are spent either way.
+The draft is deterministic for a fixed game RNG and does not consume a second
+turn. If every boon is already maxed, your god simply has no more gifts to
+give.
+
+Boons are per-god and permanent for the run. Their effects include bonus
+maximum HP, healing received, AC, faster natural regeneration, longer prayer
+blessings and shields, shorter prayer cooldowns, ranged damage, stealth,
+blessed to-hit, and epic defensive or ranged synergies. `#boons` lists the
+boons you currently own.
 
 ### Weapon blessings
 
