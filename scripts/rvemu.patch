@@ -1,0 +1,439 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index d78c5af..02b5d26 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -22,21 +22,6 @@ include = [
+ [lib]
+ crate-type = ["cdylib", "rlib"]
+ 
+-[target.'cfg(target_arch = "wasm32")'.dependencies]
+-js-sys = "0.3.50"
+-wasm-bindgen = "0.2.73"
+-wasm-bindgen-futures = "0.4.23"
+-
+-[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
+-version = "0.3.50"
+-features = [
+-  'Document',
+-  'Element',
+-  'HtmlElement',
+-  'Node',
+-  'Window',
+-]
+-
+ [workspace]
+ members = [
+   "lib/rvemu-cli",
+diff --git a/lib/rvemu-cli/src/main.rs b/lib/rvemu-cli/src/main.rs
+index 83186c6..e1df213 100644
+--- a/lib/rvemu-cli/src/main.rs
++++ b/lib/rvemu-cli/src/main.rs
+@@ -96,6 +96,12 @@ fn main() -> io::Result<()> {
+ 
+     emu.start();
+ 
++    if let Some(img_file) = matches.value_of("file") {
++        if let Err(e) = std::fs::write(img_file, emu.cpu.bus.virtio.disk_data()) {
++            eprintln!("failed to write back disk image {}: {}", img_file, e);
++        }
++    }
++
+     dump_registers(&emu.cpu);
+     dump_count(&emu.cpu);
+ 
+diff --git a/src/cpu.rs b/src/cpu.rs
+index 759dc40..b56ee32 100644
+--- a/src/cpu.rs
++++ b/src/cpu.rs
+@@ -321,28 +321,11 @@ impl Cpu {
+         // local interrupt: CLINT (Core Local Interrupter) dispatches local interrupts to a hart
+         //                  which directly connected to CLINT.
+ 
+-        // 3.1.6.1 Privilege and Global Interrupt-Enable Stack in mstatus register
+-        // "When a hart is executing in privilege mode x, interrupts are globally enabled when
+-        // xIE=1 and globally disabled when xIE=0."
+-        match self.mode {
+-            Mode::Machine => {
+-                // Check if the MIE bit is enabled.
+-                if self.state.read_mstatus(MSTATUS_MIE) == 0 {
+-                    return None;
+-                }
+-            }
+-            Mode::Supervisor => {
+-                // Check if the SIE bit is enabled.
+-                if self.state.read_sstatus(XSTATUS_SIE) == 0 {
+-                    return None;
+-                }
+-            }
+-            _ => {}
+-        }
+-
+         // TODO: Take interrupts based on priorities.
+ 
+-        // Check external interrupt for uart and virtio.
++        // Check external interrupt for uart and virtio. This must run even while
++        // global interrupts are disabled so that WFI wakes up and so that
++        // synchronous disk polling can complete.
+         let irq;
+         if self.bus.uart.is_interrupting() {
+             irq = UART_IRQ;
+@@ -361,6 +344,24 @@ impl Cpu {
+             self.state.write(MIP, self.state.read(MIP) | SEIP_BIT);
+         }
+ 
++        // 3.1.6.1 Privilege and Global Interrupt-Enable Stack in mstatus register
++        // "When a hart is executing in privilege mode x, interrupts are globally enabled when
++        // xIE=1 and globally disabled when xIE=0."
++        let enabled = match self.mode {
++            Mode::Machine => self.state.read_mstatus(MSTATUS_MIE) != 0,
++            Mode::Supervisor => self.state.read_sstatus(XSTATUS_SIE) != 0,
++            _ => true,
++        };
++        if !enabled {
++            // WFI wakes on a pending enabled interrupt even when global
++            // interrupts are disabled (but the trap is only taken once they
++            // are re-enabled).
++            if self.idle && (self.state.read(MIE) & self.state.read(MIP)) != 0 {
++                self.idle = false;
++            }
++            return None;
++        }
++
+         // 3.1.9 Machine Interrupt Registers (mip and mie)
+         // "An interrupt i will be taken if bit i is set in both mip and mie, and if interrupts are
+         // globally enabled. By default, M-mode interrupts are globally enabled if the hart’s
+diff --git a/src/devices/uart_cli.rs b/src/devices/uart_cli.rs
+index 97dee47..2c63296 100644
+--- a/src/devices/uart_cli.rs
++++ b/src/devices/uart_cli.rs
+@@ -135,8 +135,14 @@ impl Uart {
+         let mut uart = uart.lock().expect("failed to get an UART object");
+         match index {
+             UART_THR => {
+-                print!("{}", value as char);
+-                io::stdout().flush().expect("failed to flush stdout");
++                // Emit the raw byte. UTF-8 glyphs are multi-byte, so printing
++                // each byte as a Unicode scalar corrupts them.
++                let stdout = io::stdout();
++                let mut stdout = stdout.lock();
++                stdout
++                    .write_all(&[value])
++                    .expect("failed to write to stdout");
++                stdout.flush().expect("failed to flush stdout");
+             }
+             _ => {
+                 uart[(index - UART_BASE) as usize] = value;
+diff --git a/src/devices/uart_wasm.rs b/src/devices/uart_wasm.rs
+index 14efec6..9b5fc49 100644
+--- a/src/devices/uart_wasm.rs
++++ b/src/devices/uart_wasm.rs
+@@ -1,19 +1,14 @@
+ //! The uart module contains the implementation of a universal asynchronous receiver-transmitter
+-//! (UART) for WebAssembly. The device is 16550a UART, which is used in the QEMU virt machine. See more information
+-//! in http://byterunner.com/16550.html.
+-
+-use wasm_bindgen::prelude::*;
+-use wasm_bindgen::JsValue;
+-use web_sys::Window;
++//! (UART) for WebAssembly. The device is 16550a UART, which is used in the QEMU virt machine. See
++//! more information in http://byterunner.com/16550.html.
+ 
+ use crate::bus::{UART_BASE, UART_SIZE};
+ use crate::cpu::BYTE;
+ use crate::exception::Exception;
+ 
+-#[wasm_bindgen]
+ extern "C" {
+-    #[wasm_bindgen(js_namespace = console)]
+-    fn log(s: &str);
++    fn rvemu_uart_write(byte: u32);
++    fn rvemu_uart_read() -> i32;
+ }
+ 
+ /// The interrupt request of UART.
+@@ -28,48 +23,20 @@ const _UART_IER: u64 = UART_BASE + 1;
+ /// FIFO control register.
+ const _UART_FCR: u64 = UART_BASE + 2;
+ /// Interrupt status register.
+-/// ISR BIT-0:
+-///     0 = an interrupt is pending and the ISR contents may be used as a pointer to the appropriate
+-/// interrupt service routine.
+-///     1 = no interrupt is pending.
+ const UART_ISR: u64 = UART_BASE + 2;
+ /// Line control register.
+ const _UART_LCR: u64 = UART_BASE + 3;
+ /// Line status register.
+-/// LSR BIT 0:
+-///     0 = no data in receive holding register or FIFO.
+-///     1 = data has been receive and saved in the receive holding register or FIFO.
+-/// LSR BIT 6:
+-///     0 = transmitter holding and shift registers are full.
+-///     1 = transmit holding register is empty. In FIFO mode this bit is set to one whenever the the transmitter FIFO and transmit shift register are empty.
+ const UART_LSR: u64 = UART_BASE + 5;
+ 
+-fn get_input(window: &Window) -> u8 {
+-    let document = window.document().expect("failed to get a document object");
+-    let buffer = document
+-        .get_element_by_id("inputBuffer")
+-        .expect("failed to get an element by `inputBuffer` id");
+-
+-    // TODO: take all children
+-    match buffer.first_child() {
+-        Some(span) => {
+-            buffer
+-                .remove_child(&span)
+-                .expect("faled to remove a first child");
+-            let text = span.text_content().expect("failed to get a text content");
+-            let byte: u8 = text.parse().expect("failed to parse a text to byte");
+-            byte
+-        }
+-        None => 0,
+-    }
+-}
++/// How many CPU cycles between checks for browser input.
++const INPUT_POLL_CYCLES: u64 = 4096;
+ 
+ /// The UART, the size of which is 0x100 (2**8).
+ pub struct Uart {
+     uart: [u8; UART_SIZE as usize],
+     clock: u64,
+     not_null: bool,
+-    window: web_sys::Window,
+ }
+ 
+ impl Uart {
+@@ -83,24 +50,28 @@ impl Uart {
+             uart,
+             clock: 0,
+             not_null: false,
+-            window: web_sys::window().expect("failed to get a global window object"),
+         }
+     }
+ 
+-    /// Return true if the byte buffer in UART is full.
++    /// Return true if a byte is available from the browser input queue.
+     pub fn is_interrupting(&mut self) -> bool {
++        // Do not overwrite a byte that the guest has not yet read from RHR.
++        let lsr = (UART_LSR - UART_BASE) as usize;
++        if (self.uart[lsr] & 1) != 0 {
++            return false;
++        }
++
+         self.clock += 1;
+-        // Avoid too many interrupting, bus read a byte again if a byte is found in the previous step.
+-        if self.clock > 500000 || self.not_null {
++        if self.clock > INPUT_POLL_CYCLES || self.not_null {
+             self.clock = 0;
+-            let b = get_input(&self.window);
+-            if b == 0 {
++            let byte = unsafe { rvemu_uart_read() };
++            if byte < 0 {
+                 self.not_null = false;
+                 return false;
+             }
+-            self.uart[0] = b;
+-            self.uart[(UART_LSR - UART_BASE) as usize] |= 1;
+-            // Found a byte in this step, so it might find a byte again in the next step.
++            self.uart[0] = byte as u8;
++            self.uart[lsr] |= 1;
++            // There may be more bytes queued; check again once this one is read.
+             self.not_null = true;
+             return true;
+         }
+@@ -129,11 +100,7 @@ impl Uart {
+         }
+ 
+         match index {
+-            UART_THR => {
+-                self.window
+-                    .post_message(&JsValue::from(value), "*")
+-                    .expect("failed to post message");
+-            }
++            UART_THR => unsafe { rvemu_uart_write(value as u32) },
+             _ => {
+                 self.uart[(index - UART_BASE) as usize] = value;
+             }
+diff --git a/src/devices/virtio_blk.rs b/src/devices/virtio_blk.rs
+index 86260a4..0ddf679 100644
+--- a/src/devices/virtio_blk.rs
++++ b/src/devices/virtio_blk.rs
+@@ -15,7 +15,7 @@ pub const VIRTIO_IRQ: u64 = 1;
+ /// The size of `VRingDesc` struct.
+ const VRING_DESC_SIZE: u64 = 16;
+ /// The number of virtio descriptors. It must be a power of two.
+-const QUEUE_SIZE: u64 = 8;
++const QUEUE_SIZE: u64 = 16;
+ /// The size of a sector.
+ const SECTOR_SIZE: u64 = 512;
+ 
+@@ -127,6 +127,10 @@ const INTERRUPT_ACK_END: u64 = VIRTIO_BASE + 0x67;
+ const STATUS: u64 = VIRTIO_BASE + 0x70;
+ const STATUS_END: u64 = VIRTIO_BASE + 0x73;
+ 
++/// Config generation (modern spec offset; legacy devices can return 0).
++const CONFIG_GENERATION: u64 = VIRTIO_BASE + 0xfc;
++const CONFIG_GENERATION_END: u64 = VIRTIO_BASE + 0xff;
++
+ /// Configuration space.
+ const CONFIG: u64 = VIRTIO_BASE + 0x100;
+ const CONFIG_END: u64 = VIRTIO_BASE + 0x107;
+@@ -247,7 +251,7 @@ impl VirtqDesc {
+ /// ```
+ #[derive(Debug)]
+ struct VirtqAvail {
+-    flags: u16,
++    _flags: u16,
+     idx: u16,
+     ring_start_addr: u64,
+ }
+@@ -255,7 +259,7 @@ struct VirtqAvail {
+ impl VirtqAvail {
+     fn new(cpu: &mut Cpu, addr: u64) -> Result<Self, Exception> {
+         Ok(Self {
+-            flags: cpu.bus.read(addr, HALFWORD)? as u16,
++            _flags: cpu.bus.read(addr, HALFWORD)? as u16,
+             idx: cpu.bus.read(addr.wrapping_add(2), HALFWORD)? as u16,
+             ring_start_addr: addr.wrapping_add(4),
+         })
+@@ -365,6 +369,11 @@ impl Virtio {
+         self.disk.extend(binary.iter().cloned());
+     }
+ 
++    /// Returns the current disk contents.
++    pub fn disk_data(&self) -> &[u8] {
++        &self.disk
++    }
++
+     /// Loads `size`-bit data from a register located at `addr` in the virtio block device.
+     pub fn read(&self, addr: u64, size: u8) -> Result<u64, Exception> {
+         // `reg` is the value of a target register in the virtio block device and `offset` is the
+@@ -388,12 +397,23 @@ impl Virtio {
+                 (self.interrupt_status, addr - INTERRUPT_STATUS)
+             }
+             STATUS..=STATUS_END => (self.status, addr - STATUS),
++            CONFIG_GENERATION..=CONFIG_GENERATION_END => (0, addr - CONFIG_GENERATION),
+             CONFIG..=CONFIG_END => {
+-                if size != BYTE {
+-                    return Err(Exception::StoreAMOAccessFault);
++                let index = (addr - CONFIG) as usize;
++                let count = match size {
++                    BYTE => 1,
++                    HALFWORD => 2,
++                    WORD => 4,
++                    _ => return Err(Exception::LoadAccessFault),
++                };
++                if index + count > self.config.len() {
++                    return Err(Exception::LoadAccessFault);
+                 }
+-                let index = addr - CONFIG;
+-                (self.config[index as usize] as u32, 0)
++                let mut value = 0u32;
++                for i in 0..count {
++                    value |= (self.config[index + i] as u32) << (i * 8);
++                }
++                (value, 0)
+             }
+             _ => return Err(Exception::LoadAccessFault),
+         };
+@@ -495,11 +515,11 @@ impl Virtio {
+                     self.reset();
+                 }
+                 // DRIVER_OK bit (4) was set, so initialize `VirtqueueAddr`.
+-                if self.status & 0x4 == 1 {
++                if self.status & 0x4 != 0 {
+                     self.init_virtqueue();
+                 }
+                 // FAILED (128) bit. Indicates that something went wrong in the guest.
+-                if (self.status & 128) == 1 {
++                if (self.status & 128) != 0 {
+                     panic!("virtio: device status FAILED");
+                 }
+             }
+@@ -530,8 +550,9 @@ impl Virtio {
+ 
+         let avail = VirtqAvail::new(cpu, virtq.avail_addr)?;
+ 
++        let slot = avail.idx.wrapping_sub(1) % QUEUE_SIZE as u16;
+         let head_index = cpu.bus.read(
+-            avail.ring_start_addr + avail.idx as u64 % QUEUE_SIZE,
++            avail.ring_start_addr + slot as u64 * 2,
+             HALFWORD,
+         )?;
+ 
+diff --git a/src/dram.rs b/src/dram.rs
+index f5673a2..59fadf1 100644
+--- a/src/dram.rs
++++ b/src/dram.rs
+@@ -4,8 +4,11 @@ use crate::bus::DRAM_BASE;
+ use crate::cpu::{BYTE, DOUBLEWORD, HALFWORD, WORD};
+ use crate::exception::Exception;
+ 
+-/// Default memory size (1GiB).
++/// Default memory size (1GiB; 128MiB in the browser to keep WASM memory modest).
++#[cfg(not(target_arch = "wasm32"))]
+ pub const DRAM_SIZE: u64 = 1024 * 1024 * 1024;
++#[cfg(target_arch = "wasm32")]
++pub const DRAM_SIZE: u64 = 128 * 1024 * 1024;
+ 
+ /// The memory used by the emulator.
+ #[derive(Debug)]
+diff --git a/src/rom.rs b/src/rom.rs
+index 3542f53..1e17eac 100644
+--- a/src/rom.rs
++++ b/src/rom.rs
+@@ -4,14 +4,20 @@ use crate::bus::MROM_BASE;
+ use crate::cpu::{BYTE, DOUBLEWORD, HALFWORD, WORD};
+ use crate::exception::Exception;
+ 
++#[cfg(not(target_arch = "wasm32"))]
+ use std::fs::File;
++#[cfg(not(target_arch = "wasm32"))]
+ use std::io::prelude::*;
++#[cfg(not(target_arch = "wasm32"))]
+ use std::process::Command;
+ 
++#[cfg(not(target_arch = "wasm32"))]
+ const DTS_FILE_NAME: &str = "rvemu.dts";
++#[cfg(not(target_arch = "wasm32"))]
+ const DTB_FILE_NAME: &str = "rvemu.dtb";
+ 
+ /// Create a new dts file. If the file already existed, the old content is destroyed. Otherwise, a new file is created.
++#[cfg(not(target_arch = "wasm32"))]
+ fn create_dts() -> std::io::Result<()> {
+     // TODO: Make this content more flexible depending on the number of cpus.
+     // Reference code is https://github.com/riscv/riscv-isa-sim/blob/66b44bfbedda562a32e4a2cd0716afbf731b69cd/riscv/dts.cc#L38-L54
+@@ -110,6 +116,7 @@ fn create_dts() -> std::io::Result<()> {
+ }
+ 
+ /// Compile a dts file to a dtb file.
++#[cfg(not(target_arch = "wasm32"))]
+ fn compile_dts() -> std::io::Result<()> {
+     // dtc -I dts -O dtb -o <FILE_NAME>.dtb <FILE_NAME>.dts
+     Command::new("dtc")
+@@ -120,13 +127,21 @@ fn compile_dts() -> std::io::Result<()> {
+ 
+ /// Read a dtb file. First, create a dts file. Second, compile it to a dtb file. Finally, read the dtb file and return the binary content.
+ fn dtb() -> std::io::Result<Vec<u8>> {
+-    create_dts()?;
+-    compile_dts()?;
++    #[cfg(target_arch = "wasm32")]
++    {
++        // There is no filesystem or dtc in the browser; use the checked-in DTB.
++        Ok(include_bytes!("../rvemu.dtb").to_vec())
++    }
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        create_dts()?;
++        compile_dts()?;
+ 
+-    let mut dtb = Vec::new();
+-    File::open(DTB_FILE_NAME)?.read_to_end(&mut dtb)?;
++        let mut dtb = Vec::new();
++        File::open(DTB_FILE_NAME)?.read_to_end(&mut dtb)?;
+ 
+-    Ok(dtb)
++        Ok(dtb)
++    }
+ }
+ 
+ /// The read-only memory (ROM).

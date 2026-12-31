@@ -11,7 +11,11 @@ use crate::paging::{self, KERNEL_OFFSET};
 // QEMU `virt` has eight MMIO slots, each with an interrupt of its own.
 const MMIO_BASE: usize = 0x1000_1000;
 const MMIO_STEP: usize = 0x1000;
+// rvemu only maps the first VirtIO MMIO slot.
+#[cfg(not(feature = "rvemu"))]
 const MMIO_COUNT: usize = 8;
+#[cfg(feature = "rvemu")]
+const MMIO_COUNT: usize = 1;
 const FIRST_IRQ: u32 = 1;
 
 const REG_DEVICE_ID: usize = 0x08;
