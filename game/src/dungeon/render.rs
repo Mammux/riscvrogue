@@ -404,7 +404,7 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    let whetstone = is_whetstone_myth(stack.myth_id);
+                    let tool = is_myth_tool(stack.myth_id);
                     item_line(
                         ctx,
                         row,
@@ -412,8 +412,8 @@ impl DungeonState {
                         muting_eat
                             || muting_equip
                             || muting_identify
-                            || (muting_quaff && whetstone)
-                            || (muting_apply && !whetstone),
+                            || (muting_quaff && tool)
+                            || (muting_apply && !tool),
                     );
                     row += 1;
                 }
@@ -509,12 +509,13 @@ impl DungeonState {
                         ItemPrompt::Equip => "Equip which item? [a-z]",
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
                         ItemPrompt::Drop => "Drop which item? [a-z or $]",
-                        ItemPrompt::Apply => "Apply which item? [a-z]",
+                        ItemPrompt::Apply => "Use/apply which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
                         ItemPrompt::CastSpell => "Cast which spell? [letter, ? help]",
                         ItemPrompt::SpellTarget(_) => "Which direction?",
+                        ItemPrompt::ShamirTarget(_) => "Cut which direction?",
                         ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",

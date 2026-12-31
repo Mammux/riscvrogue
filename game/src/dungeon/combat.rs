@@ -1090,31 +1090,6 @@ impl DungeonState {
                     ));
                 }
             }
-            let myth_chance = (2 + self.depth / 2).min(10);
-            if self.depth >= 2 && self.rng.next_u32() % 100 < myth_chance {
-                let mut mask = self.mythic_mask.clone();
-                if let Some(myth) = take_random_myth(self.depth, &mut self.rng, &mut mask) {
-                    self.mythic_mask = mask;
-                    let name = myth.name();
-                    self.items.push(Item {
-                        x: mx,
-                        y: my,
-                        kind: myth.kind,
-                        amount: 0,
-                        bonus: myth.bonus, bonus_known: monster_drop_is_identified(myth.kind),
-                        unique: 0,
-                        myth_id: myth.myth_id,
-                        blessing: None,
-                    });
-                    let msg = alloc::format!("It drops {}!", name);
-                    self.set_message(&msg);
-                    self.record_debug(alloc::format!(
-                        "{} dropped the legendary object {}.",
-                        capitalize(monster_name),
-                        name
-                    ));
-                }
-            }
             if kind.is_goblinoid() && self.rng.next_u32() % 100 < 45 {
                 let food = random_meal_kind(&mut self.rng);
                 let label = alloc::format!("{} {}", food.article(), food.name());

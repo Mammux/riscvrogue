@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 37;
+const VERSION: u16 = 38;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -103,6 +103,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.px as u8);
     payload.push(state.py as u8);
     push_i32(&mut payload, state.hit_points);
+    payload.push(state.bonus_max_hp);
     push_i32(&mut payload, state.mana);
     push_i32(&mut payload, state.strength);
     push_i32(&mut payload, state.dexterity);
@@ -380,6 +381,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let turn = r.u64()?;
     let (px, py) = r.position()?;
     let hit_points = r.i32()?;
+    let bonus_max_hp = r.u8()?;
     let mana = r.i32()?;
     let strength = r.i32()?;
     let dexterity = r.i32()?;
@@ -608,6 +610,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         px,
         py,
         hit_points,
+        bonus_max_hp,
         mana,
         strength,
         dexterity,
@@ -767,6 +770,7 @@ mod tests {
     fn round_trip_preserves_world() {
         let mut state = DungeonState::new_with_seed(0x1234);
         state.hit_points = 13;
+        state.bonus_max_hp = 3;
         state.px = 5;
         state.py = 6;
         state.potion_stacks.push(PotionStack {
@@ -883,6 +887,7 @@ mod tests {
         assert_eq!(loaded.turn, state.turn);
         assert_eq!((loaded.px, loaded.py), (5, 6));
         assert_eq!(loaded.hit_points, 13);
+        assert_eq!(loaded.bonus_max_hp, 3);
         assert_eq!(loaded.rng.state(), state.rng.state());
         assert_eq!(loaded.tiles, state.tiles);
         assert_eq!(loaded.lit, state.lit);

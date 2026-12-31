@@ -1183,10 +1183,31 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
 
 pub(super) const WHETSTONE_MYTH_NAME: &str = "Whetstone of Tudwal Tudglyd";
 
-pub(super) fn is_whetstone_myth(id: u16) -> bool {
-    myth_def(id)
-        .map(|def| def.name == WHETSTONE_MYTH_NAME)
-        .unwrap_or(false)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MythTool {
+    Whetstone,
+    CauldronOfHymir,
+    Cornucopia,
+    MagicLamp,
+    Shamir,
+    PotOfGold,
+}
+
+pub(super) fn myth_tool(id: u16) -> Option<MythTool> {
+    let def = myth_def(id)?;
+    match def.name {
+        WHETSTONE_MYTH_NAME => Some(MythTool::Whetstone),
+        "Cauldron of Hymir" => Some(MythTool::CauldronOfHymir),
+        "Cornucopia" => Some(MythTool::Cornucopia),
+        "Magic Lamp" => Some(MythTool::MagicLamp),
+        "Solomon's shamir" => Some(MythTool::Shamir),
+        "Pot of Gold" => Some(MythTool::PotOfGold),
+        _ => None,
+    }
+}
+
+pub(super) fn is_myth_tool(id: u16) -> bool {
+    myth_tool(id).is_some()
 }
 
 pub(super) fn myth_def(id: u16) -> Option<&'static MythItemDef> {

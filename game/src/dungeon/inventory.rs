@@ -602,11 +602,12 @@ impl DungeonState {
         {
             let effect = Self::consumable_effect_text(stack.kind);
             if let Some(def) = myth_def(stack.myth_id) {
-                if is_whetstone_myth(stack.myth_id) {
+                if let Some(tool) = myth_tool(stack.myth_id) {
                     return Some(alloc::format!(
-                        "{} It is the {}. Apply it with a.",
+                        "{} It is the {}. {}",
                         def.description,
-                        def.name
+                        def.name,
+                        Self::myth_tool_use_text(tool)
                     ));
                 }
                 return Some(alloc::format!("{} The {} {}.", def.description, def.name, effect));
@@ -1235,6 +1236,57 @@ impl DungeonState {
         self.record_debug(alloc::format!("Destroy armor destroyed the worn {}.", item_name));
     }
 
+    pub(super) fn myth_tool_use_text(tool: MythTool) -> &'static str {
+        match tool {
+            MythTool::Whetstone => {
+                "Apply it with a to raise your wielded weapon's enchantment by 2, up to +5, without breaking it."
+            }
+            MythTool::CauldronOfHymir => {
+                "Use it with a to drink a heroic draught that heals, fills you, blesses you, and permanently raises maximum HP by 1-3."
+            }
+            MythTool::Cornucopia => "Use it with a to spill a feast of three foods.",
+            MythTool::MagicLamp => "Rub it with a to summon a friendly ifrit for this floor.",
+            MythTool::Shamir => {
+                "Use it with a, then choose a direction, to cut through up to three wall or rock tiles."
+            }
+            MythTool::PotOfGold => "Use it with a to pour its gold into your purse.",
+        }
+    }
+
+    fn consume_potion_at(&mut self, index: usize) {
+        if let Some(stack) = self.potion_stacks.get_mut(index) {
+            stack.count = stack.count.saturating_sub(1);
+            if stack.count == 0 {
+                self.potion_stacks.remove(index);
+            }
+        }
+    }
+
+    fn adjacent_free_floor_for_summon(&self) -> Option<(usize, usize)> {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let x = self.px as i32 + dx;
+                let y = self.py as i32 + dy;
+                if x < 0 || y < 0 || x >= W as i32 || y >= H as i32 {
+                    continue;
+                }
+                let (x, y) = (x as usize, y as usize);
+                let index = y * W + x;
+                if !is_walkable_tile(self.tiles[index]) {
+                    continue;
+                }
+                if self.monsters.iter().any(|m| m.is_alive() && m.x == x && m.y == y) {
+                    continue;
+                }
+                return Some((x, y));
+            }
+        }
+        None
+    }
+
     fn whetstone_weapon_slot(&self) -> Option<usize> {
         let right = GearSlot::RightHand.index();
         let left = GearSlot::LeftHand.index();
@@ -1263,45 +1315,176 @@ impl DungeonState {
             return false;
         };
         let myth_id = self.potion_stacks[index].myth_id;
-        if !is_whetstone_myth(myth_id) {
+        let Some(tool) = myth_tool(myth_id) else {
             self.set_message("That item cannot be applied.");
             return false;
+        };
+        match tool {
+            MythTool::Whetstone => {
+                let Some(slot) = self.whetstone_weapon_slot() else {
+                    self.set_message("You must wield a weapon to apply the whetstone.");
+                    return false;
+                };
+                let Some(gear) = self.equipment.get(slot).copied().flatten() else {
+                    self.set_message("You must wield a weapon to apply the whetstone.");
+                    return false;
+                };
+                if gear.bonus >= 5 {
+                    self.set_message("That weapon is already enchanted to +5.");
+                    return false;
+                }
+                let old_name = gear.name_with_article();
+                let new_bonus = (gear.bonus.saturating_add(2)).min(5);
+                let mut updated = gear;
+                updated.bonus = new_bonus;
+                updated.bonus_known = true;
+                self.equipment[slot] = Some(updated);
+                self.consume_potion_at(index);
+                let def = myth_def(myth_id).unwrap();
+                let msg = alloc::format!(
+                    "You apply the {} to {}. Its enchantment becomes +{}; the whetstone crumbles away.",
+                    def.name,
+                    old_name,
+                    new_bonus
+                );
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Player applied {} to {} (new bonus +{}), consuming it.",
+                    def.name,
+                    old_name,
+                    new_bonus
+                ));
+                true
+            }
+            MythTool::CauldronOfHymir => {
+                let bonus = (self.rng.next_u32() % 3 + 1) as u8;
+                self.bonus_max_hp = self.bonus_max_hp.saturating_add(bonus);
+                let heal = 12 + self.level as i32;
+                let before = self.hit_points;
+                self.hit_points = (self.hit_points + heal + bonus as i32).min(self.max_hp());
+                self.satiety = MAX_SATIETY;
+                self.bless_turns = self.bless_turns.max(10);
+                self.consume_potion_at(index);
+                let restored = self.hit_points - before;
+                let msg = alloc::format!(
+                    "You drink from Hymir's cauldron. You recover {restored} HP, your maximum HP rises by {bonus}, and you feel blessed."
+                );
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Player used Cauldron of Hymir: +{} max HP (now {}), restored {} HP, blessed for 10 turns.",
+                    bonus,
+                    self.max_hp(),
+                    restored
+                ));
+                true
+            }
+            MythTool::Cornucopia => {
+                for _ in 0..3 {
+                    let kind = random_food_kind(&mut self.rng);
+                    self.items.push(Item {
+                        blessing: None,
+                        x: self.px,
+                        y: self.py,
+                        kind,
+                        amount: 0,
+                        bonus: 0,
+                        bonus_known: false,
+                        unique: 0,
+                        myth_id: 0,
+                    });
+                }
+                self.consume_potion_at(index);
+                self.set_message(
+                    "The cornucopia spills out a feast of three foods and crumbles to dust.",
+                );
+                self.record_debug(alloc::string::String::from(
+                    "Player used the Cornucopia, spilling three foods.",
+                ));
+                true
+            }
+            MythTool::MagicLamp => {
+                let Some((x, y)) = self.adjacent_free_floor_for_summon() else {
+                    self.set_message("There is no room for the ifrit to appear.");
+                    return false;
+                };
+                let mut companion = Monster::new(MonsterKind::Ifrit, x, y, self.depth);
+                companion.friendly = true;
+                let (hp, max_hp) = (companion.hp, companion.max_hp);
+                self.monsters.push(companion);
+                self.consume_potion_at(index);
+                self.set_message(
+                    "Smoke pours from the Magic Lamp and a friendly ifrit rises before you!",
+                );
+                self.record_debug(alloc::format!(
+                    "Player rubbed the Magic Lamp, summoning a friendly ifrit at ({}, {}) with {}/{} HP.",
+                    x,
+                    y,
+                    hp,
+                    max_hp
+                ));
+                true
+            }
+            MythTool::Shamir => {
+                self.options.inventory_open = false;
+                self.item_prompt = Some(ItemPrompt::ShamirTarget(letter));
+                self.replace_message("Cut which direction? [direction, Esc cancels]");
+                false
+            }
+            MythTool::PotOfGold => {
+                let amount = 150 + 50 * self.depth;
+                self.money = self.money.saturating_add(amount);
+                self.consume_potion_at(index);
+                let msg = alloc::format!("You pour {amount} gold from the pot into your purse.");
+                self.set_message(&msg);
+                self.record_debug(alloc::format!(
+                    "Player used the Pot of Gold, adding {} gold ({} total).",
+                    amount,
+                    self.money
+                ));
+                true
+            }
         }
-        let Some(slot) = self.whetstone_weapon_slot() else {
-            self.set_message("You must wield a weapon to apply the whetstone.");
+    }
+
+    pub(super) fn apply_shamir_direction(&mut self, letter: u8, ch: u8) -> bool {
+        let Some(index) = self.potion_stack_for_letter(letter) else {
+            self.replace_message("Cancelled.");
             return false;
         };
-        let Some(gear) = self.equipment.get(slot).copied().flatten() else {
-            self.set_message("You must wield a weapon to apply the whetstone.");
+        if myth_tool(self.potion_stacks[index].myth_id) != Some(MythTool::Shamir) {
+            self.replace_message("Cancelled.");
+            return false;
+        }
+        let Some((dx, dy)) = Self::command_direction(ch) else {
+            self.replace_message("Cancelled.");
             return false;
         };
-        if gear.bonus >= 5 {
-            self.set_message("That weapon is already enchanted to +5.");
+        let mut x = self.px as i32 + dx;
+        let mut y = self.py as i32 + dy;
+        let mut carved = 0usize;
+        for _ in 0..3 {
+            if x <= 0 || y <= 0 || x >= W as i32 - 1 || y >= H as i32 - 1 {
+                break;
+            }
+            let tile_index = y as usize * W + x as usize;
+            if !matches!(self.tiles[tile_index], TILE_ROCK | TILE_WALL) {
+                break;
+            }
+            self.tiles[tile_index] = TILE_CORRIDOR;
+            self.explored[tile_index] = true;
+            carved += 1;
+            x += dx;
+            y += dy;
+        }
+        if carved == 0 {
+            self.set_message("Solomon's shamir finds no wall or rock to cut there.");
             return false;
         }
-        let old_name = gear.name_with_article();
-        let new_bonus = (gear.bonus.saturating_add(2)).min(5);
-        let mut updated = gear;
-        updated.bonus = new_bonus;
-        updated.bonus_known = true;
-        self.equipment[slot] = Some(updated);
-        self.potion_stacks[index].count -= 1;
-        if self.potion_stacks[index].count == 0 {
-            self.potion_stacks.remove(index);
-        }
-        let def = myth_def(myth_id).unwrap();
-        let msg = alloc::format!(
-            "You apply the {} to {}. Its enchantment becomes +{}; the whetstone crumbles away.",
-            def.name,
-            old_name,
-            new_bonus
-        );
-        self.set_message(&msg);
+        self.consume_potion_at(index);
+        self.set_message("Solomon's shamir cuts through the stone and crumbles to dust.");
         self.record_debug(alloc::format!(
-            "Player applied {} to {} (new bonus +{}), consuming it.",
-            def.name,
-            old_name,
-            new_bonus
+            "Player used Solomon's shamir to cut {} stone tile(s).",
+            carved
         ));
         true
     }
@@ -1381,8 +1564,15 @@ impl DungeonState {
             return false;
         };
         let kind = self.potion_stacks[index].kind;
-        if is_whetstone_myth(self.potion_stacks[index].myth_id) {
-            self.set_message("That is a whetstone; apply it with a.");
+        let myth_id = self.potion_stacks[index].myth_id;
+        if let Some(tool) = myth_tool(myth_id) {
+            if tool == MythTool::Whetstone {
+                self.set_message("That is a whetstone; apply it with a.");
+            } else {
+                let name = myth_def(myth_id).map(|def| def.name).unwrap_or("legendary tool");
+                let msg = alloc::format!("That is the {name}; use it with a.");
+                self.set_message(&msg);
+            }
             return false;
         }
         self.potion_stacks[index].count -= 1;

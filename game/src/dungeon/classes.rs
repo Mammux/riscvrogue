@@ -200,7 +200,8 @@ impl DungeonState {
         let con = self.constitution.max(0) - if self.diseased { 2 } else { 0 };
         (4 + con.max(0) * 2
             + (self.level.saturating_sub(1) as i32) * 4
-            + (self.depth as i32 - 1) * 4)
+            + (self.depth as i32 - 1) * 4
+            + self.bonus_max_hp as i32)
             .max(1)
     }
 

@@ -173,9 +173,19 @@ features implemented by the game:
   inventory overlay grays out items that cannot be equipped. Wearing or
   removing armor takes two turns; other gear takes one.
 - `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
-- `a`, then an item letter: apply a usable item. Currently this applies the
-  single-use **Whetstone of Tudwal Tudglyd** to your wielded weapon, raising
-  its enchantment by 2 (up to +5) with no risk of breaking the weapon.
+- `a`, then an item letter: use or apply a usable mythological tool. The
+  single-use **Whetstone of Tudwal Tudglyd** raises your wielded weapon's
+  enchantment by 2 (up to +5) without breaking it. Other tools:
+  - **Cauldron of Hymir** restores `12 + level` HP, fills satiety, grants
+    Bless for 10 turns, and permanently increases maximum HP by 1–3.
+  - **Cornucopia** spills out a feast of three random foods at your feet.
+  - **Magic Lamp** summons a friendly ifrit on an adjacent free square for the
+    rest of the floor.
+  - **Solomon's shamir** asks for a direction and cuts through up to three
+    contiguous wall or rock tiles, stopping at open floor.
+  - **Pot of Gold** pours `150 + 50 × depth` gold into your purse.
+  Using a tool consumes it unless it refuses because no valid target or space
+  is available. Tools cannot be quaffed.
 - `e`, then a food letter: eat one food item from that stack. While choosing,
   the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
@@ -612,19 +622,28 @@ item archetype with category-appropriate mechanics:
   and gemstones map to matching equipment slots and may add attribute bonuses,
   light radius, or speed.
 - Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
-  to healing, poison-curing, or disease-curing potions. The Whetstone of
-  Tudwal Tudglyd is a single-use tool applied with `a` to raise a wielded
-  weapon's enchantment by 2 (to a maximum of +5) without any risk of breaking
-  it. Mythical item names and lore are preserved when picked up, dropped, and
-  examined.
+  to healing, poison-curing, or disease-curing potions. Mythical item names
+  and lore are preserved when picked up, dropped, and examined.
+- The Whetstone of Tudwal Tudglyd, Cauldron of Hymir, Cornucopia, Magic Lamp,
+  Solomon's shamir, and Pot of Gold are single-use tools used with `a` (see
+  Controls).
 - Objects such as ships, bridges, books, instruments, and world trees are
   represented by appropriate relic gear that grants related stats or effects.
 
-Mythological objects begin appearing as rare floor loot at depth 2 and as
-monster drops. Each object is tracked in the save and spawns at most once per
-playthrough. Names that duplicate a handcrafted unique artifact (such as
-Excalibur, Gungnir, Mjolnir, and Nandaka) remain in the catalogue, while the
-handcrafted artifact takes precedence for spawning.
+### Treasure rooms
+
+From depth 2 onward, about 30% of levels contain a hidden treasure vault: a
+tiny 2×2 room behind a tunnel whose entrance is always a hidden door in a
+normal room's wall. The vault is a dead-end branch off the main dungeon, never
+required to reach the stairs. Search (`s`) or a Ring of Seeking reveals the
+hidden entrance.
+
+All mythological objects now spawn only inside treasure rooms, one per room,
+instead of as ordinary floor loot or monster drops. Each object is tracked in
+the save and spawns at most once per playthrough. Names that duplicate a
+handcrafted unique artifact (such as Excalibur, Gungnir, Mjolnir, and Nandaka)
+remain in the catalogue, while the handcrafted artifact takes precedence for
+spawning.
 
 ## Custom monster rooms and levels
 
@@ -726,7 +745,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 37.
+on the current floor are stored in the save. The save format version is 38.
 
 ## Monsters
 

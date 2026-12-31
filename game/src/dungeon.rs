@@ -83,6 +83,8 @@ pub(crate) enum ItemPrompt {
     CastSpell,
     /// Choosing a direction for the spell with this key.
     SpellTarget(u8),
+    /// Choosing a direction for Solomon's shamir in inventory slot `letter`.
+    ShamirTarget(u8),
     Eat,
     Examine,
     Pickup,
@@ -99,6 +101,8 @@ pub struct DungeonState {
     pub(crate) px: usize,
     pub(crate) py: usize,
     pub(crate) hit_points: i32,
+    /// Permanent maximum-HP bonus from mythic tools such as Hymir's cauldron.
+    pub(crate) bonus_max_hp: u8,
     pub(crate) mana: i32,
     pub(crate) strength: i32,
     pub(crate) dexterity: i32,
@@ -216,6 +220,7 @@ impl DungeonState {
             px: px as usize,
             py: py as usize,
             hit_points: 24,
+            bonus_max_hp: 0,
             mana: 0,
             strength: 10,
             dexterity: 10,
@@ -540,6 +545,11 @@ impl DungeonState {
                     return;
                 };
                 if self.cast(spell, dx, dy) {
+                    self.end_turn();
+                }
+            }
+            ItemPrompt::ShamirTarget(letter) => {
+                if self.apply_shamir_direction(letter, ch) {
                     self.end_turn();
                 }
             }
@@ -1747,7 +1757,7 @@ impl GameState for DungeonState {
                     GameKey::Char(b'a') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Apply);
-                        self.replace_message("Apply which item? [a-z]");
+                        self.replace_message("Use/apply which item? [a-z]");
                     }
                     GameKey::Char(b'q') => {
                         self.options.inventory_open = true;

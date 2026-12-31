@@ -101,6 +101,8 @@ pub(super) struct Room {
     pub(super) y2: i32,
     pub(super) theme: RoomTheme,
     pub(super) lit: bool,
+    /// A hidden off-path 2x2 treasure vault reached through a secret tunnel.
+    pub(super) treasure: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -120,6 +122,7 @@ impl Room {
             y2: y + h,
             theme: RoomTheme::Ordinary,
             lit: false,
+            treasure: false,
         }
     }
 
@@ -265,7 +268,7 @@ pub(super) fn generate_level_layout(
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
     let _ = rng.next_u32();
     let level_kind = level_kind_for(seed, depth);
-    let rooms = match level_kind {
+    let mut rooms = match level_kind {
         LevelKind::Normal => generate_nethackish_rooms(&mut tiles, depth, &mut rng),
         LevelKind::GoblinCamp => generate_goblin_camp(&mut tiles, &mut rng),
         LevelKind::SpiderHollow => generate_spider_hollow(&mut tiles, &mut rng),
@@ -275,8 +278,187 @@ pub(super) fn generate_level_layout(
     if rooms.len() > 1 {
         tiles[sy * W + sx] = TILE_STAIRS;
     }
+    if depth >= 2 && rng.next_u32() % 100 < 30 {
+        if let Some(treasure) = generate_treasure_room(&mut tiles, &rooms, &mut rng) {
+            rooms.push(treasure);
+        }
+    }
     let lit = build_lit_map(&tiles, &rooms);
     (tiles, rooms, (sx, sy), level_kind, lit)
+}
+
+/// Carve a tiny off-path treasure room reached by a hidden-door tunnel. Returns
+/// `None` when no clear rock footprint and straight tunnel fit on this level.
+fn generate_treasure_room<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    rng: &mut R,
+) -> Option<Room> {
+    if rooms.is_empty() {
+        return None;
+    }
+    for _ in 0..300 {
+        let source = &rooms[(rng.next_u32() as usize) % rooms.len()];
+        let side = rng.next_u32() % 4;
+        let (wall_x, wall_y, dx, dy) = match side {
+            0 => (
+                source.x2,
+                rand_range_i32(rng, source.y1 + 1, source.y2),
+                1,
+                0,
+            ),
+            1 => (
+                source.x1,
+                rand_range_i32(rng, source.y1 + 1, source.y2),
+                -1,
+                0,
+            ),
+            2 => (
+                rand_range_i32(rng, source.x1 + 1, source.x2),
+                source.y2,
+                0,
+                1,
+            ),
+            _ => (
+                rand_range_i32(rng, source.x1 + 1, source.x2),
+                source.y1,
+                0,
+                -1,
+            ),
+        };
+        if wall_x <= 0
+            || wall_y <= 0
+            || wall_x >= W as i32 - 1
+            || wall_y >= H as i32 - 1
+        {
+            continue;
+        }
+        let wall_index = wall_y as usize * W + wall_x as usize;
+        if tiles[wall_index] != TILE_WALL {
+            continue;
+        }
+        let inner_x = wall_x - dx;
+        let inner_y = wall_y - dy;
+        if inner_x <= 0
+            || inner_y <= 0
+            || inner_x >= W as i32 - 1
+            || inner_y >= H as i32 - 1
+            || !is_room_floor(tiles[inner_y as usize * W + inner_x as usize])
+        {
+            continue;
+        }
+        let tunnel_len = rand_range_i32(rng, 4, 13);
+        let mut tunnel_ok = true;
+        for step in 1..=tunnel_len {
+            let x = wall_x + dx * step;
+            let y = wall_y + dy * step;
+            if x <= 0 || y <= 0 || x >= W as i32 - 1 || y >= H as i32 - 1 {
+                tunnel_ok = false;
+                break;
+            }
+            if tiles[y as usize * W + x as usize] != TILE_ROCK {
+                tunnel_ok = false;
+                break;
+            }
+        }
+        if tunnel_ok {
+            let is_open = |tile: u8| {
+                is_walkable_tile(tile)
+                    || matches!(tile, TILE_DOOR | TILE_DOOR_OPEN | TILE_HIDDEN_DOOR)
+            };
+            'tunnel_isolation: for step in 1..=tunnel_len {
+                let x = wall_x + dx * step;
+                let y = wall_y + dy * step;
+                for ny in (y - 1)..=(y + 1) {
+                    for nx in (x - 1)..=(x + 1) {
+                        if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
+                            continue;
+                        }
+                        if is_open(tiles[ny as usize * W + nx as usize]) {
+                            tunnel_ok = false;
+                            break 'tunnel_isolation;
+                        }
+                    }
+                }
+            }
+        }
+        if !tunnel_ok {
+            continue;
+        }
+        let end_x = wall_x + dx * tunnel_len;
+        let end_y = wall_y + dy * tunnel_len;
+        let candidates = if dx != 0 {
+            [(end_x + if dx > 0 { 1 } else { -4 }, end_y - 1),
+             (end_x + if dx > 0 { 1 } else { -4 }, end_y - 2)]
+        } else {
+            [(end_x - 1, end_y + if dy > 0 { 1 } else { -4 }),
+             (end_x - 2, end_y + if dy > 0 { 1 } else { -4 })]
+        };
+        for (fx0, fy0) in candidates {
+            if fx0 <= 0
+                || fy0 <= 0
+                || fx0 + 3 >= W as i32 - 1
+                || fy0 + 3 >= H as i32 - 1
+            {
+                continue;
+            }
+            let mut footprint_ok = true;
+            for y in fy0..=fy0 + 3 {
+                for x in fx0..=fx0 + 3 {
+                    if tiles[y as usize * W + x as usize] != TILE_ROCK {
+                        footprint_ok = false;
+                    }
+                }
+            }
+            let is_open = |tile: u8| {
+                is_walkable_tile(tile)
+                    || matches!(tile, TILE_DOOR | TILE_DOOR_OPEN | TILE_HIDDEN_DOOR)
+            };
+            if footprint_ok {
+                'footprint_isolation: for y in (fy0 - 1)..=(fy0 + 4) {
+                    for x in (fx0 - 1)..=(fx0 + 4) {
+                        if x >= fx0 && x <= fx0 + 3 && y >= fy0 && y <= fy0 + 3 {
+                            continue;
+                        }
+                        if x < 0 || y < 0 || x >= W as i32 || y >= H as i32 {
+                            continue;
+                        }
+                        if is_open(tiles[y as usize * W + x as usize]) {
+                            footprint_ok = false;
+                            break 'footprint_isolation;
+                        }
+                    }
+                }
+            }
+            if !footprint_ok {
+                continue;
+            }
+            for y in fy0..=fy0 + 3 {
+                for x in fx0..=fx0 + 3 {
+                    let interior = x > fx0 && x < fx0 + 3 && y > fy0 && y < fy0 + 3;
+                    tiles[y as usize * W + x as usize] = if interior {
+                        TILE_ROOM
+                    } else {
+                        TILE_WALL
+                    };
+                }
+            }
+            for step in 1..=tunnel_len {
+                let x = wall_x + dx * step;
+                let y = wall_y + dy * step;
+                tiles[y as usize * W + x as usize] = TILE_CORRIDOR;
+            }
+            tiles[wall_index] = TILE_HIDDEN_DOOR;
+            let near_x = wall_x + dx * (tunnel_len + 1);
+            let near_y = wall_y + dy * (tunnel_len + 1);
+            tiles[near_y as usize * W + near_x as usize] = TILE_CORRIDOR;
+            let mut room = Room::new(fx0, fy0, 3, 3);
+            room.treasure = true;
+            room.lit = true;
+            return Some(room);
+        }
+    }
+    None
 }
 
 fn build_lit_map(tiles: &[u8], rooms: &[Room]) -> Vec<bool> {
@@ -298,13 +480,14 @@ fn build_lit_map(tiles: &[u8], rooms: &[Room]) -> Vec<bool> {
 }
 
 fn stairs_location(rooms: &[Room], tiles: &[u8]) -> (usize, usize) {
-    let preferred = rooms.last().map(Room::center).unwrap_or((2, 2));
+    let last_room = rooms.iter().rev().find(|room| !room.treasure);
+    let preferred = last_room.map(Room::center).unwrap_or((2, 2));
     let px = preferred.0.clamp(1, W as i32 - 2) as usize;
     let py = preferred.1.clamp(1, H as i32 - 2) as usize;
-    if rooms.is_empty() || is_room_floor(tiles[py * W + px]) {
+    if last_room.is_none() || is_room_floor(tiles[py * W + px]) {
         return (px, py);
     }
-    if let Some(room) = rooms.last() {
+    if let Some(room) = last_room {
         for y in (room.y1 + 1)..room.y2 {
             for x in (room.x1 + 1)..room.x2 {
                 if is_room_floor(tiles[(y as usize) * W + x as usize]) {

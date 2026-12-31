@@ -5780,8 +5780,9 @@ fn goblin_camp_is_a_large_cavern_full_of_goblinoids() {
     }
     let (seed, (tiles, rooms, stairs, kind, _lit)) = found.expect("a goblin camp level should generate");
     assert_eq!(kind, LevelKind::GoblinCamp);
-    assert_eq!(rooms.len(), 2);
-    let camp = &rooms[1];
+    let normal_rooms: Vec<Room> = rooms.iter().copied().filter(|room| !room.treasure).collect();
+    assert_eq!(normal_rooms.len(), 2);
+    let camp = &normal_rooms[1];
     assert!(camp.x2 - camp.x1 >= 30, "camp should be wide");
     assert!(camp.y2 - camp.y1 >= 20, "camp should be tall");
     let mut cave_floor = 0usize;
@@ -5841,8 +5842,9 @@ fn spider_hollow_is_a_webbed_cavern_full_of_giant_spiders() {
     let (seed, (tiles, rooms, stairs, kind, _lit)) =
         found.expect("a spider hollow level should generate");
     assert_eq!(kind, LevelKind::SpiderHollow);
-    assert_eq!(rooms.len(), 2);
-    let hollow = &rooms[1];
+    let normal_rooms: Vec<Room> = rooms.iter().copied().filter(|room| !room.treasure).collect();
+    assert_eq!(normal_rooms.len(), 2);
+    let hollow = &normal_rooms[1];
     let mut webs = 0usize;
     let mut bones = 0usize;
     for y in (hollow.y1 + 1)..hollow.y2 {
@@ -9121,4 +9123,437 @@ fn identify_prompt_whitens_unidentified_and_grays_identified_items() {
     assert!(text.contains("h - Armor: leather armor"), "{text}");
     assert!(!text.contains("\x1b[90mh - Armor: leather armor"), "{text}");
     assert!(text.contains("\x1b[90mi - LH: steel shield +1"), "{text}");
+}
+
+fn myth_id_named(name: &str) -> u16 {
+    MYTH_ITEMS
+        .iter()
+        .position(|def| def.name == name)
+        .unwrap() as u16
+        + 1
+}
+
+#[test]
+fn cauldron_of_hymir_heals_blesses_and_raises_max_hp() {
+    let whetstone = myth_id_named("Cauldron of Hymir");
+    let mut state = DungeonState::new_with_seed(401);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.level = 3;
+    state.depth = 1;
+    state.constitution = 10;
+    state.bonus_max_hp = 0;
+    let base_max = state.max_hp();
+    state.hit_points = 1;
+    state.satiety = 0;
+    state.bless_turns = 0;
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'a',
+        myth_id: whetstone,
+    });
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"a");
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::Apply)));
+    tick_keys(&mut state, b"a");
+    assert!(state.potion_stacks.is_empty());
+    let bonus = state.bonus_max_hp;
+    assert!((1..=3).contains(&bonus), "bonus {bonus}");
+    assert_eq!(state.max_hp(), base_max + bonus as i32);
+    assert!(state.satiety >= MAX_SATIETY - 1);
+    assert!(state.bless_turns >= 9);
+    assert_eq!(state.turn, turn_before + 1);
+    assert!(state.hit_points > 1);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("maximum HP rises by"), "{msg}");
+
+    let mut other = DungeonState::new_with_seed(402);
+    other.select_class(CharacterClass::Warrior);
+    other.monsters.clear();
+    other.inventory.clear();
+    other.potion_stacks.clear();
+    other.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'a',
+        myth_id: whetstone,
+    });
+    assert!(!other.quaff_potion(b'a'));
+    assert_eq!(other.potion_stacks.len(), 1);
+    let msg = core::str::from_utf8(other.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("use it with a"), "{msg}");
+    let text = other.examine_item(b'a').unwrap();
+    assert!(text.contains("maximum HP"), "{text}");
+    assert!(text.contains("Use it with a"), "{text}");
+}
+
+#[test]
+fn cornucopia_spills_three_foods_at_the_players_feet() {
+    let cornucopia = myth_id_named("Cornucopia");
+    let mut state = DungeonState::new_with_seed(403);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'a',
+        myth_id: cornucopia,
+    });
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"a");
+    tick_keys(&mut state, b"a");
+    assert!(state.potion_stacks.is_empty());
+    assert_eq!(state.turn, turn_before + 1);
+    assert_eq!(state.items.len(), 3);
+    for item in &state.items {
+        assert!(item.kind.is_food(), "{} is not food", item.kind.name());
+        assert_eq!((item.x, item.y), (state.px, state.py));
+        assert_eq!(item.myth_id, 0);
+    }
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("spills out a feast"), "{msg}");
+}
+
+#[test]
+fn magic_lamp_summons_a_friendly_ifrit_for_the_floor() {
+    let lamp = myth_id_named("Magic Lamp");
+    let make_state = || {
+        let mut state = DungeonState::new_with_seed(404);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'a',
+            myth_id: lamp,
+        });
+        state.tiles = vec![TILE_WALL; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.tiles[state.py * W + state.px] = TILE_ROOM;
+        state
+    };
+
+    let mut blocked = make_state();
+    assert!(!blocked.apply_carried_item(b'a'));
+    assert_eq!(blocked.potion_stacks.len(), 1);
+    let msg = core::str::from_utf8(blocked.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("no room"), "{msg}");
+
+    let mut state = make_state();
+    state.tiles[(state.py - 1) * W + state.px] = TILE_ROOM;
+    assert!(state.apply_carried_item(b'a'));
+    assert!(state.potion_stacks.is_empty());
+    assert_eq!(state.monsters.len(), 1);
+    let ifrit = &state.monsters[0];
+    assert_eq!(ifrit.kind, MonsterKind::Ifrit);
+    assert!(ifrit.friendly);
+    assert_eq!((ifrit.x, ifrit.y), (state.px, state.py - 1));
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("friendly ifrit"), "{msg}");
+}
+
+#[test]
+fn solomons_shamir_carves_a_short_tunnel_in_the_chosen_direction() {
+    let shamir = myth_id_named("Solomon's shamir");
+    let make_state = || {
+        let mut state = DungeonState::new_with_seed(405);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.tiles = vec![TILE_ROCK; W * H];
+        state.explored = vec![false; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.tiles[state.py * W + state.px] = TILE_ROOM;
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'a',
+            myth_id: shamir,
+        });
+        state
+    };
+
+    let mut state = make_state();
+    state.tiles[10 * W + 11] = TILE_WALL;
+    state.tiles[10 * W + 12] = TILE_ROCK;
+    state.tiles[10 * W + 13] = TILE_WALL;
+    state.tiles[10 * W + 14] = TILE_ROCK;
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"a");
+    tick_keys(&mut state, b"a");
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::ShamirTarget(b'a'))));
+    tick_keys(&mut state, b"l");
+    assert!(state.potion_stacks.is_empty());
+    assert_eq!(state.turn, turn_before + 1);
+    for x in 11..=13 {
+        assert_eq!(state.tiles[10 * W + x], TILE_CORRIDOR, "x {x}");
+        assert!(state.explored[10 * W + x]);
+    }
+    assert_eq!(state.tiles[10 * W + 14], TILE_ROCK);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("cuts through the stone"), "{msg}");
+
+    // It refuses to spend itself when there is no stone in the chosen direction.
+    let mut stone_free = make_state();
+    stone_free.tiles[10 * W + 9] = TILE_ROOM;
+    assert!(!stone_free.apply_carried_item(b'a'));
+    assert!(matches!(stone_free.item_prompt, Some(ItemPrompt::ShamirTarget(b'a'))));
+    assert!(!stone_free.apply_shamir_direction(b'a', b'h'));
+    assert_eq!(stone_free.potion_stacks.len(), 1);
+    let msg = core::str::from_utf8(stone_free.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("no wall or rock"), "{msg}");
+}
+
+#[test]
+fn pot_of_gold_adds_depth_scaled_money() {
+    let pot = myth_id_named("Pot of Gold");
+    let mut state = DungeonState::new_with_seed(406);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.depth = 4;
+    state.money = 10;
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'a',
+        myth_id: pot,
+    });
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"a");
+    tick_keys(&mut state, b"a");
+    assert!(state.potion_stacks.is_empty());
+    assert_eq!(state.money, 10 + 150 + 50 * 4);
+    assert_eq!(state.turn, turn_before + 1);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("350 gold"), "{msg}");
+}
+
+#[test]
+fn mythological_tools_cannot_be_quaffed_and_explain_their_use() {
+    for name in [
+        "Whetstone of Tudwal Tudglyd",
+        "Cauldron of Hymir",
+        "Cornucopia",
+        "Magic Lamp",
+        "Solomon's shamir",
+        "Pot of Gold",
+    ] {
+        let id = myth_id_named(name);
+        assert!(is_myth_tool(id), "{name} should be a tool");
+        let mut state = DungeonState::new_with_seed(407);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'a',
+            myth_id: id,
+        });
+        assert!(!state.quaff_potion(b'a'), "{name} should not be quaffable");
+        assert_eq!(state.potion_stacks.len(), 1);
+        let text = state.examine_item(b'a').unwrap();
+        assert!(text.contains(name), "{text}");
+        assert!(text.contains("with a"), "{text}");
+    }
+}
+
+#[test]
+fn treasure_rooms_are_tiny_hidden_dead_ends_off_the_path_to_the_stairs() {
+    for seed in 0..80u64 {
+        let (_, rooms, _, _, _) = generate_level(seed, 1);
+        assert!(
+            !rooms.iter().any(|room| room.treasure),
+            "depth 1 should not contain a treasure room"
+        );
+    }
+    let mut found = 0usize;
+    for seed in 0..100u64 {
+        for depth in 2..=4u32 {
+            let (tiles, rooms, stairs, _, _) = generate_level(seed, depth);
+            let Some(treasure) = rooms.iter().find(|room| room.treasure) else {
+                continue;
+            };
+            found += 1;
+            assert_eq!(treasure.x2 - treasure.x1, 3);
+            assert_eq!(treasure.y2 - treasure.y1, 3);
+            let mut floor_count = 0;
+            for y in (treasure.y1 + 1)..treasure.y2 {
+                for x in (treasure.x1 + 1)..treasure.x2 {
+                    assert_eq!(tiles[y as usize * W + x as usize], TILE_ROOM);
+                    floor_count += 1;
+                }
+            }
+            assert_eq!(floor_count, 4, "treasure room should have a 2x2 floor");
+
+            // The treasure room and its tunnel form an isolated component whose
+            // only way out is a single hidden door.
+            let start = (treasure.y1 + 1) as usize * W + (treasure.x1 + 1) as usize;
+            let mut seen = vec![false; W * H];
+            let mut hidden_doors = vec![false; W * H];
+            let mut stack = vec![start];
+            seen[start] = true;
+            let mut unexpected_exit = false;
+            while let Some(index) = stack.pop() {
+                let x = index % W;
+                let y = index / W;
+                for dy in -1i32..=1 {
+                    for dx in -1i32..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x as i32 + dx;
+                        let ny = y as i32 + dy;
+                        if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
+                            continue;
+                        }
+                        let ni = ny as usize * W + nx as usize;
+                        if seen[ni] {
+                            continue;
+                        }
+                        let tile = tiles[ni];
+                        if matches!(tile, TILE_ROOM | TILE_CORRIDOR) {
+                            seen[ni] = true;
+                            stack.push(ni);
+                        } else if tile == TILE_HIDDEN_DOOR {
+                            hidden_doors[ni] = true;
+                        } else if is_walkable_tile(tile) {
+                            unexpected_exit = true;
+                        }
+                    }
+                }
+            }
+            assert!(
+                hidden_doors.iter().filter(|door| **door).count() == 1,
+                "secret tunnel should have exactly one hidden entrance"
+            );
+            assert!(!unexpected_exit, "treasure room should have no open second exit");
+
+            // The stairs remain reachable without finding the hidden door or
+            // entering the treasure room.
+            let start_room = rooms.iter().find(|room| !room.treasure).unwrap();
+            let (sx, sy) = start_room.center();
+            let main_start = sy as usize * W + sx as usize;
+            let mut main_seen = vec![false; W * H];
+            let mut main_stack = vec![main_start];
+            main_seen[main_start] = true;
+            let mut reached_stairs = false;
+            while let Some(index) = main_stack.pop() {
+                if index == stairs.1 * W + stairs.0 {
+                    reached_stairs = true;
+                    break;
+                }
+                let x = index % W;
+                let y = index / W;
+                for dy in -1i32..=1 {
+                    for dx in -1i32..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x as i32 + dx;
+                        let ny = y as i32 + dy;
+                        if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
+                            continue;
+                        }
+                        let ni = ny as usize * W + nx as usize;
+                        if main_seen[ni] || seen[ni] || hidden_doors[ni] {
+                            continue;
+                        }
+                        if is_walkable_tile(tiles[ni])
+                            || matches!(
+                                tiles[ni],
+                                TILE_DOOR | TILE_DOOR_OPEN | TILE_HIDDEN_DOOR
+                            )
+                        {
+                            main_seen[ni] = true;
+                            main_stack.push(ni);
+                        }
+                    }
+                }
+            }
+            assert!(reached_stairs, "treasure room must not be needed to reach the stairs");
+        }
+    }
+    assert!(found > 10, "expected treasure rooms to appear on some levels");
+}
+
+#[test]
+fn mythological_objects_spawn_only_inside_treasure_rooms() {
+    let mut found_myth = 0usize;
+    let mut found_treasure_level = 0usize;
+    let mut found_plain_level = 0usize;
+    for seed in 0..80u64 {
+        for depth in 2..=5u32 {
+            let (tiles, rooms, _, _, _) = generate_level(seed, depth);
+            let mut rng = GameRng::new(seed ^ 0x9a7e ^ (depth as u64) << 16);
+            let mut unique_mask = 0u32;
+            let mut mythic_mask = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
+            let items = spawn_items(
+                &tiles,
+                &rooms,
+                depth,
+                &mut rng,
+                &mut unique_mask,
+                &mut mythic_mask,
+            );
+            let myth_items: Vec<&Item> = items.iter().filter(|item| item.myth_id > 0).collect();
+            let treasures: Vec<&Room> = rooms.iter().filter(|room| room.treasure).collect();
+            if treasures.is_empty() {
+                found_plain_level += 1;
+                assert!(myth_items.is_empty(), "mythological item spawned without a treasure room");
+                continue;
+            }
+            found_treasure_level += 1;
+            assert_eq!(
+                myth_items.len(),
+                treasures.len(),
+                "each treasure room should hold one mythological object"
+            );
+            for item in myth_items {
+                let room = treasures[0];
+                assert!(
+                    (item.x as i32) > room.x1
+                        && (item.x as i32) < room.x2
+                        && (item.y as i32) > room.y1
+                        && (item.y as i32) < room.y2,
+                    "mythological item spawned outside the treasure room"
+                );
+                found_myth += 1;
+            }
+        }
+    }
+    assert!(found_myth > 10, "expected mythological objects in treasure rooms");
+    assert!(found_treasure_level > 0);
+    assert!(found_plain_level > 0);
 }

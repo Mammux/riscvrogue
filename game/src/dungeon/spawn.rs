@@ -145,6 +145,17 @@ pub(super) fn choose_monster_kind<R: RngCore>(depth: u32, rng: &mut R) -> Monste
     }
 }
 
+/// Ordinary dungeon rooms, excluding the start room and any treasure vault.
+fn normal_room_indices(rooms: &[Room]) -> Vec<usize> {
+    rooms
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(_, room)| !room.treasure)
+        .map(|(index, _)| index)
+        .collect()
+}
+
 fn room_open_cell(tiles: &[u8], x: i32, y: i32) -> bool {
     x >= 0
         && y >= 0
@@ -365,7 +376,7 @@ fn spawn_spider_hollow<R: RngCore>(
     rng: &mut R,
     monsters: &mut Vec<Monster>,
 ) {
-    let Some(hollow) = rooms.last() else { return; };
+    let Some(hollow) = rooms.iter().rev().find(|room| !room.treasure) else { return; };
     let count = (4 + depth).min(12) as usize;
     for _ in 0..count {
         if !place_monster_in_room(
@@ -389,7 +400,7 @@ fn spawn_goblin_camp<R: RngCore>(
     named_mask: &mut u16,
     monsters: &mut Vec<Monster>,
 ) {
-    let Some(camp) = rooms.last() else { return; };
+    let Some(camp) = rooms.iter().rev().find(|room| !room.treasure) else { return; };
     let choices: &[MonsterKind] = if depth >= 4 {
         &[
             MonsterKind::Goblin,
@@ -457,7 +468,7 @@ pub(super) fn spawn_monsters<R: RngCore>(
     let spawn = rooms.first().map(Room::center).unwrap_or((2, 2));
     let mut named_spawned = false;
     for (room_index, room) in rooms.iter().enumerate() {
-        if room_index == 0 {
+        if room_index == 0 || room.treasure {
             continue;
         }
         if room.theme != RoomTheme::Ordinary {
@@ -502,7 +513,8 @@ pub(super) fn spawn_monsters<R: RngCore>(
             );
         }
     }
-    if rooms.len() > 1 && depth >= 2 && !named_spawned {
+    let spawn_rooms = normal_room_indices(rooms);
+    if !spawn_rooms.is_empty() && depth >= 2 && !named_spawned {
         let named_chance = (25 + depth * 4).min(60);
         if rng.next_u32() % 100 < named_chance {
             let mut candidates = [0u8; NAMED_MONSTERS.len()];
@@ -518,10 +530,10 @@ pub(super) fn spawn_monsters<R: RngCore>(
                 let id = candidates[(rng.next_u32() as usize) % count];
                 *named_mask |= 1u16 << (id - 1);
                 if let Some(def) = named_def(id) {
-                    let room_count = rooms.len() - 1;
+                    let room_count = spawn_rooms.len();
                     let start = (rng.next_u32() as usize) % room_count;
                     'place: for offset in 0..room_count {
-                        let room = &rooms[1 + (start + offset) % room_count];
+                        let room = &rooms[spawn_rooms[(start + offset) % room_count]];
                         let mut monster = Monster::new(def.kind, 0, 0, depth);
                         monster.hp += def.hp_bonus;
                         monster.max_hp += def.hp_bonus;
@@ -542,7 +554,7 @@ pub(super) fn spawn_monsters<R: RngCore>(
             }
         }
     }
-    if rooms.len() > 1 && depth >= 3 {
+    if !spawn_rooms.is_empty() && depth >= 3 {
         let legend_chance = (10 + depth * 3).min(35);
         if rng.next_u32() % 100 < legend_chance {
             let mut candidates: Vec<u16> = Vec::new();
@@ -557,10 +569,10 @@ pub(super) fn spawn_monsters<R: RngCore>(
             if !candidates.is_empty() {
                 let id = candidates[(rng.next_u32() as usize) % candidates.len()];
                 if let Some(monster) = Monster::new_legend(id, 0, 0, depth) {
-                    let room_count = rooms.len() - 1;
+                    let room_count = spawn_rooms.len();
                     let start = (rng.next_u32() as usize) % room_count;
                     'legend_place: for offset in 0..room_count {
-                        let room = &rooms[1 + (start + offset) % room_count];
+                        let room = &rooms[spawn_rooms[(start + offset) % room_count]];
                         if place_monster_in_room(
                             tiles,
                             room,
@@ -715,12 +727,13 @@ pub(super) fn spawn_hidden_items<R: RngCore>(
     occupied: &[(usize, usize)],
 ) -> Vec<Item> {
     let mut hidden = Vec::new();
-    if rooms.len() <= 1 {
+    let candidates = normal_room_indices(rooms);
+    if candidates.is_empty() {
         return hidden;
     }
     let count = 1 + (rng.next_u32() % 2) as usize;
     for _ in 0..count {
-        let room = &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)];
+        let room = &rooms[candidates[(rng.next_u32() as usize) % candidates.len()]];
         let item = random_loot_item(depth, rng);
         if let Some(placed) = place_blocked_item(tiles, room, occupied, rng, item) {
             hidden.push(placed);
@@ -737,13 +750,14 @@ pub(super) fn spawn_chests<R: RngCore>(
     occupied: &[(usize, usize)],
 ) -> Vec<Chest> {
     let mut chests = Vec::new();
-    if rooms.len() <= 1 {
+    let candidates = normal_room_indices(rooms);
+    if candidates.is_empty() {
         return chests;
     }
-    let room_count = rooms.len() - 1;
+    let room_count = candidates.len();
     let start = (rng.next_u32() as usize) % room_count;
     for offset in 0..room_count {
-        let room = &rooms[1 + (start + offset) % room_count];
+        let room = &rooms[candidates[(start + offset) % room_count]];
         let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
             continue;
         };
@@ -958,14 +972,6 @@ pub(super) fn take_random_myth<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [
     Gear::myth_gear(id)
 }
 
-fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) -> Option<Gear> {
-    if depth >= 2 && rng.next_u32() % 100 < (10 + depth * 2).min(30) {
-        take_random_myth(depth, rng, mask)
-    } else {
-        None
-    }
-}
-
 pub(super) fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 5] {
     let count = SCROLL_LABELS.len();
     let mut labels = [0u8; 5];
@@ -981,7 +987,7 @@ pub(super) fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 5] {
     labels
 }
 
-fn random_food_kind<R: RngCore>(rng: &mut R) -> ItemKind {
+pub(super) fn random_food_kind<R: RngCore>(rng: &mut R) -> ItemKind {
     match rng.next_u32() % 5 {
         0 => ItemKind::FoodRation,
         1 => ItemKind::FoodBread,
@@ -1044,7 +1050,7 @@ pub(super) fn spawn_items<R: RngCore>(
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for (index, room) in rooms.iter().enumerate() {
-        if index == 0 {
+        if index == 0 || room.treasure {
             continue;
         }
         if rng.next_u32() % 100 < 35 {
@@ -1075,9 +1081,10 @@ pub(super) fn spawn_items<R: RngCore>(
             );
         }
     }
-    if rooms.len() > 1 {
+    let loot_rooms = normal_room_indices(rooms);
+    if !loot_rooms.is_empty() {
         // Guarantee at least one piece of gear on every level.
-        let room = &rooms[1];
+        let room = &rooms[loot_rooms[0]];
         let gear = random_magic_gear(depth, rng);
         place_item(
             tiles,
@@ -1091,25 +1098,21 @@ pub(super) fn spawn_items<R: RngCore>(
             0,
             gear.blessing,
         );
-    }
-    if rooms.len() > 1 {
         if let Some(kind) = scroll_kind_for_roll(rng.next_u32() % 100) {
-            let room_count = rooms.len() - 1;
+            let room_count = loot_rooms.len();
             let start = (rng.next_u32() as usize) % room_count;
             for offset in 0..room_count {
-                let room = &rooms[1 + (start + offset) % room_count];
+                let room = &rooms[loot_rooms[(start + offset) % room_count]];
                 if place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0, None) {
                     break;
                 }
             }
         }
-    }
-    if rooms.len() > 1 {
         if let Some(unique) = roll_unique_for_level(depth, rng, unique_mask) {
-            let room_count = rooms.len() - 1;
+            let room_count = loot_rooms.len();
             let start = (rng.next_u32() as usize) % room_count;
             for offset in 0..room_count {
-                let room = &rooms[1 + (start + offset) % room_count];
+                let room = &rooms[loot_rooms[(start + offset) % room_count]];
                 if place_item(
                     tiles,
                     &mut items,
@@ -1127,27 +1130,20 @@ pub(super) fn spawn_items<R: RngCore>(
             }
         }
     }
-    if rooms.len() > 1 {
-        if let Some(myth) = roll_myth_for_level(depth, rng, mythic_mask) {
-            let room_count = rooms.len() - 1;
-            let start = (rng.next_u32() as usize) % room_count;
-            for offset in 0..room_count {
-                let room = &rooms[1 + (start + offset) % room_count];
-                if place_item(
-                    tiles,
-                    &mut items,
-                    room,
-                    rng,
-                    myth.kind,
-                    myth.bonus,
-                    0,
-                    0,
-                    myth.myth_id,
-                    myth.blessing,
-                ) {
-                    break;
-                }
-            }
+    for room in rooms.iter().filter(|room| room.treasure) {
+        if let Some(myth) = take_random_myth(depth, rng, mythic_mask) {
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                myth.kind,
+                myth.bonus,
+                0,
+                0,
+                myth.myth_id,
+                myth.blessing,
+            );
         }
     }
     items

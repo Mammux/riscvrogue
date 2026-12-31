@@ -234,7 +234,8 @@ impl DungeonState {
                 .enumerate()
                 .skip(1)
                 .filter(|(index, room)| {
-                    (!exclude_used || !used_rooms.contains(index))
+                    !room.treasure
+                        && (!exclude_used || !used_rooms.contains(index))
                         && (allow_themed || room.theme == RoomTheme::Ordinary)
                         && (!require_big
                             || (room.x2 - room.x1 >= 4 && room.y2 - room.y1 >= 4))
@@ -246,10 +247,20 @@ impl DungeonState {
             }
         }
         if candidates.is_empty() {
-            candidates = (1..rooms.len()).collect();
+            candidates = rooms
+                .iter()
+                .enumerate()
+                .filter(|(index, room)| *index > 0 && !room.treasure)
+                .map(|(index, _)| index)
+                .collect();
         }
         if candidates.is_empty() {
-            candidates = (0..rooms.len()).collect();
+            candidates = rooms
+                .iter()
+                .enumerate()
+                .filter(|(_, room)| !room.treasure)
+                .map(|(index, _)| index)
+                .collect();
         }
         if candidates.is_empty() {
             return None;
