@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 33;
+const VERSION: u16 = 34;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -98,6 +98,9 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
+    payload.push(state.confused_turns);
+    payload.push(state.blinded_turns);
+    payload.push(state.stunned_turns);
     payload.push(state.shield_turns);
     payload.push(state.divine_ward_turns);
     payload.push(state.bless_turns);
@@ -418,6 +421,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
+    let confused_turns = r.u8()?;
+    let blinded_turns = r.u8()?;
+    let stunned_turns = r.u8()?;
     let shield_turns = r.u8()?;
     let divine_ward_turns = r.u8()?;
     let bless_turns = r.u8()?;
@@ -669,6 +675,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         satiety,
         poisoned_turns,
         diseased,
+        confused_turns,
+        blinded_turns,
+        stunned_turns,
         shield_turns,
         divine_ward_turns,
         bless_turns,
@@ -793,6 +802,9 @@ mod tests {
         });
         state.poisoned_turns = 4;
         state.diseased = true;
+        state.confused_turns = 2;
+        state.blinded_turns = 3;
+        state.stunned_turns = 1;
         state.money = 42;
         state.wisdom = 15;
         state.charisma = 13;
@@ -901,6 +913,9 @@ mod tests {
         assert_eq!(loaded.potion_stacks[1].letter, b'p');
         assert_eq!(loaded.poisoned_turns, 4);
         assert!(loaded.diseased);
+        assert_eq!(loaded.confused_turns, 2);
+        assert_eq!(loaded.blinded_turns, 3);
+        assert_eq!(loaded.stunned_turns, 1);
         assert_eq!(encode(&loaded), bytes);
     }
 

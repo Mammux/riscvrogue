@@ -699,6 +699,20 @@ gold glyphs and their own names in combat messages:
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
 
+## Status effects and resistances
+
+Beyond poison and disease, the player can be **confused**, **blinded**, and
+**stunned**. Confusion randomizes movement, blindness reduces vision to the
+immediate adjacent tiles, and stun makes the player lose their next action.
+All three appear in the status line and wear off over turns.
+
+Some gear grants resistances that halve matching incoming damage: flaming
+longswords grant fire resistance, frost longswords grant cold resistance,
+robes grant magic resistance, warding earrings/rings grant magic resistance,
+and runic plate armor grants fire, cold, and magic resistance. Magic
+resistance also protects against confusion, blindness, stun, and disease from
+magical monster attacks.
+
 ## Natural regeneration
 
 Natural regeneration is based on Constitution: a creature regains 1 HP every

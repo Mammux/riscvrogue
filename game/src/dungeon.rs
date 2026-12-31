@@ -1507,6 +1507,18 @@ impl ItemKind {
         }
     }
 
+    /// Bitmask of damage/status resistances granted by this item.
+    pub(crate) fn resistance_mask(self) -> u8 {
+        match self {
+            ItemKind::FlamingLongsword => RESIST_FIRE,
+            ItemKind::FrostLongsword => RESIST_COLD,
+            ItemKind::RunicArmor => RESIST_FIRE | RESIST_COLD | RESIST_MAGIC,
+            ItemKind::Robes => RESIST_MAGIC,
+            ItemKind::EarringOfWarding | ItemKind::RingOfWarding => RESIST_MAGIC,
+            _ => 0,
+        }
+    }
+
     /// Percentage increase to hunger from wearing this jewelry.
     pub(crate) fn hunger_increase_percent(self) -> u32 {
         match self {
@@ -2130,6 +2142,10 @@ impl Gear {
         self.kind.hunger_increase_percent()
     }
 
+    pub(crate) fn resistance_mask(&self) -> u8 {
+        self.kind.resistance_mask()
+    }
+
     pub(crate) fn name_with_article(&self) -> alloc::string::String {
         if self.unique > 0 || self.myth_id > 0 {
             self.name()
@@ -2562,6 +2578,11 @@ fn trap_from_tile(tile: u8) -> Option<(TrapKind, bool)> {
     }
 }
 const RING_OF_SEEKING_SEARCH_CHANCE: u32 = 10;
+const RESIST_FIRE: u8 = 1;
+const RESIST_COLD: u8 = 2;
+const RESIST_POISON: u8 = 4;
+const RESIST_DISEASE: u8 = 8;
+const RESIST_MAGIC: u8 = 16;
 const TILE_STAIRS: u8 = b'>';
 const TILE_STATUE: u8 = b'&';
 const TILE_BONES: u8 = b'%';
@@ -2786,6 +2807,9 @@ pub struct DungeonState {
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
+    pub(crate) confused_turns: u8,
+    pub(crate) blinded_turns: u8,
+    pub(crate) stunned_turns: u8,
     pub(crate) shield_turns: u8,
     pub(crate) divine_ward_turns: u8,
     pub(crate) bless_turns: u8,
@@ -2902,6 +2926,9 @@ impl DungeonState {
             satiety: MAX_SATIETY,
             poisoned_turns: 0,
             diseased: false,
+            confused_turns: 0,
+            blinded_turns: 0,
+            stunned_turns: 0,
             shield_turns: 0,
             divine_ward_turns: 0,
             bless_turns: 0,
@@ -8901,9 +8928,18 @@ impl DungeonState {
         {
             after_soak -= 1;
         }
+        let mask = self.resistance_mask();
+        let resisted = match damage_type {
+            DamageType::Fire => mask & RESIST_FIRE != 0,
+            DamageType::Cold => mask & RESIST_COLD != 0,
+            DamageType::Poison => mask & RESIST_POISON != 0,
+            DamageType::Unholy | DamageType::Necrotic => mask & RESIST_MAGIC != 0,
+            _ => false,
+        };
         let halved = (self.class == CharacterClass::Paladin && damage_type == DamageType::Holy)
             || (self.class_path == Some(ClassPath::Necromancer)
-                && matches!(damage_type, DamageType::Necrotic | DamageType::Poison));
+                && matches!(damage_type, DamageType::Necrotic | DamageType::Poison))
+            || resisted;
         let final_damage = if halved { after_soak / 2 } else { after_soak };
         (final_damage, soak, halved)
     }
@@ -9138,17 +9174,38 @@ impl DungeonState {
         }
     }
 
+    pub(crate) fn resistance_mask(&self) -> u8 {
+        self.equipment
+            .iter()
+            .flatten()
+            .fold(0u8, |mask, gear| mask | gear.resistance_mask())
+    }
+
     fn condition_status(&self) -> Option<alloc::string::String> {
         let overweight = self.is_overweight();
         let hunger = self.hunger_status_text();
-        if self.poisoned_turns == 0 && !self.diseased && !overweight && hunger.is_none() {
+        if self.poisoned_turns == 0
+            && !self.diseased
+            && self.confused_turns == 0
+            && self.blinded_turns == 0
+            && self.stunned_turns == 0
+            && !overweight
+            && hunger.is_none()
+        {
             return None;
         }
         let mut text = alloc::string::String::from(" Status:");
         let mut any = false;
+        let add_status = |text: &mut alloc::string::String, any: &mut bool, label: &str| {
+            if *any {
+                text.push(',');
+            }
+            text.push(' ');
+            text.push_str(label);
+            *any = true;
+        };
         if overweight {
-            text.push_str(" Overweight");
-            any = true;
+            add_status(&mut text, &mut any, "Overweight");
         }
         if self.poisoned_turns > 0 {
             if any {
@@ -9165,11 +9222,16 @@ impl DungeonState {
             any = true;
         }
         if self.diseased {
-            if any {
-                text.push(',');
-            }
-            text.push_str(" Diseased");
-            any = true;
+            add_status(&mut text, &mut any, "Diseased");
+        }
+        if self.confused_turns > 0 {
+            add_status(&mut text, &mut any, "Confused");
+        }
+        if self.blinded_turns > 0 {
+            add_status(&mut text, &mut any, "Blinded");
+        }
+        if self.stunned_turns > 0 {
+            add_status(&mut text, &mut any, "Stunned");
         }
         if let Some(hunger) = hunger {
             if any {
@@ -9782,6 +9844,23 @@ impl DungeonState {
                 }
                 if self.has_line_of_sight(px, py, x as i32, y as i32) {
                     visible[index] = true;
+                }
+            }
+        }
+
+        if self.blinded_turns > 0 {
+            for value in visible.iter_mut() {
+                *value = false;
+            }
+            for yy in (py - 1)..=(py + 1) {
+                for xx in (px - 1)..=(px + 1) {
+                    if xx < 0 || yy < 0 || xx >= W as i32 || yy >= H as i32 {
+                        continue;
+                    }
+                    let index = (yy as usize) * W + xx as usize;
+                    if !is_opaque(self.tiles[index]) || (xx == px && yy == py) {
+                        visible[index] = true;
+                    }
                 }
             }
         }
@@ -10844,7 +10923,23 @@ impl DungeonState {
         true
     }
 
-    fn player_move(&mut self, dx: i32, dy: i32) {
+    fn player_move(&mut self, mut dx: i32, mut dy: i32) {
+        if self.confused_turns > 0 && (dx != 0 || dy != 0) {
+            const DIRECTIONS: [(i32, i32); 8] = [
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
+            ];
+            let direction = DIRECTIONS[(self.rng.next_u32() as usize) % DIRECTIONS.len()];
+            dx = direction.0;
+            dy = direction.1;
+            self.set_message("You stumble in your confusion.");
+        }
         let nx = self.px as i32 + dx;
         let ny = self.py as i32 + dy;
         if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
@@ -11623,13 +11718,35 @@ impl DungeonState {
                         "Player is poisoned for 6 turns.",
                     ));
                 }
-                if kind == MonsterKind::Bat && !self.diseased && self.rng.next_u32() % 100 < 40 {
+                let mask = self.resistance_mask();
+                if kind == MonsterKind::Bat
+                    && !self.diseased
+                    && mask & RESIST_DISEASE == 0
+                    && self.rng.next_u32() % 100 < 40
+                {
                     self.diseased = true;
                     self.hit_points = self.hit_points.min(self.max_hp());
                     msg.push_str(" You feel diseased.");
                     self.record_debug(alloc::string::String::from(
                         "Player contracted a disease (-2 CON while diseased).",
                     ));
+                }
+                if mask & RESIST_MAGIC == 0 {
+                    match kind {
+                        MonsterKind::Banshee => {
+                            self.confused_turns = self.confused_turns.max(3);
+                            msg.push_str(" The wail leaves you confused.");
+                        }
+                        MonsterKind::Sphinx => {
+                            self.blinded_turns = self.blinded_turns.max(4);
+                            msg.push_str(" The riddle sears your eyes.");
+                        }
+                        MonsterKind::Oni => {
+                            self.stunned_turns = self.stunned_turns.max(1);
+                            msg.push_str(" The blow leaves you stunned.");
+                        }
+                        _ => {}
+                    }
                 }
                 self.set_message(&msg);
                 let venom_note = if venom > 0 {
@@ -12200,6 +12317,24 @@ impl DungeonState {
         if self.path_cooldown > 0 {
             self.path_cooldown -= 1;
         }
+        if self.confused_turns > 0 {
+            self.confused_turns -= 1;
+            if self.confused_turns == 0 {
+                self.record_debug(alloc::string::String::from("Confusion ended."));
+            }
+        }
+        if self.blinded_turns > 0 {
+            self.blinded_turns -= 1;
+            if self.blinded_turns == 0 {
+                self.record_debug(alloc::string::String::from("Blindness ended."));
+            }
+        }
+        if self.stunned_turns > 0 {
+            self.stunned_turns -= 1;
+            if self.stunned_turns == 0 {
+                self.record_debug(alloc::string::String::from("Stun ended."));
+            }
+        }
     }
 
     fn find_monster_at(&self, x: usize, y: usize) -> Option<usize> {
@@ -12314,6 +12449,16 @@ impl GameState for DungeonState {
             if key.is_some() {
                 self.acknowledge_messages();
             }
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+
+        if self.stunned_turns > 0 && key.is_some() {
+            self.begin_action();
+            self.set_message("You are stunned and cannot act.");
+            self.end_turn();
+            self.finish_action();
+            self.apply_options(ctx);
             self.render_current(ctx);
             return TickResult::Continue;
         }
@@ -19251,7 +19396,8 @@ mod tests {
         assert_eq!(state.armor_soak_vs(DamageType::Fire), 1);
         assert_eq!(state.armor_soak_vs(DamageType::Necrotic), 1);
 
-        // Fire imp hits a runic-armor wearer: 1 point soaked from its 3 damage.
+        // Fire imp hits a runic-armor wearer: 1 point soaked, then fire
+        // resistance halves the remaining 2 damage to 1.
         state.tiles = vec![TILE_ROOM; W * H];
         state.px = 10;
         state.py = 10;
@@ -19269,7 +19415,7 @@ mod tests {
         });
         state.rng = rng_with_first_d20(20);
         state.end_turn();
-        assert_eq!(state.hit_points, 98);
+        assert_eq!(state.hit_points, 99);
     }
 
     #[test]
@@ -19836,6 +19982,62 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn status_effects_and_resistances_work() {
+        let mut state = DungeonState::new_with_seed(25);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.turn = 0;
+
+        let normal_visible = state.compute_visibility().iter().filter(|v| **v).count();
+        state.blinded_turns = 2;
+        let blinded_visible = state.compute_visibility().iter().filter(|v| **v).count();
+        assert!(blinded_visible < normal_visible);
+        assert!(blinded_visible <= 9);
+
+        state.confused_turns = 2;
+        state.stunned_turns = 1;
+        state.end_turn();
+        assert_eq!(state.confused_turns, 1);
+        assert_eq!(state.blinded_turns, 1);
+        assert_eq!(state.stunned_turns, 0);
+        state.end_turn();
+        assert_eq!(state.confused_turns, 0);
+        assert_eq!(state.blinded_turns, 0);
+
+        state.confused_turns = 1;
+        let mut chosen = None;
+        for seed in 0..100u64 {
+            let mut rng = GameRng::new(seed);
+            let direction = (rng.next_u32() as usize) % 8;
+            if direction != 1 {
+                chosen = Some(seed);
+                break;
+            }
+        }
+        state.rng = GameRng::new(chosen.unwrap());
+        state.px = 10;
+        state.py = 10;
+        state.player_move(1, 0);
+        assert_ne!((state.px, state.py), (11, 10));
+
+        state.equipment = [None; SLOT_COUNT];
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::RunicArmor));
+        assert_ne!(state.resistance_mask() & RESIST_FIRE, 0);
+        assert_ne!(state.resistance_mask() & RESIST_COLD, 0);
+        assert_ne!(state.resistance_mask() & RESIST_MAGIC, 0);
+        let (fire_damage, _, _) = state.mitigate_incoming(10, DamageType::Fire);
+        assert!(fire_damage <= 5, "fire resistance should halve damage, got {fire_damage}");
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::Robes));
+        assert_ne!(state.resistance_mask() & RESIST_MAGIC, 0);
+        assert_eq!(state.resistance_mask() & RESIST_FIRE, 0);
     }
 
     #[test]
