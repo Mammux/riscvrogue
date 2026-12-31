@@ -773,6 +773,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         pickup_list: false,
         monster_list: false,
         pickup_edit: None,
+        money_drop_input: None,
         debug_log: Vec::new(),
         message_serial: 0,
         action_serial: 0,

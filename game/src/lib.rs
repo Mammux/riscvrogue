@@ -79,7 +79,18 @@ impl GameState for DemoState {
                 }
                 TickResult::Continue
             }
-            GameKey::Run { .. } | GameKey::Options | GameKey::Char(_) => TickResult::Continue,
+            GameKey::Char(ch) => {
+                if let Some((dx, dy)) = input::char_direction(ch) {
+                    let nx = self.px as i32 + dx;
+                    let ny = self.py as i32 + dy;
+                    if self.map.is_walkable(nx, ny) {
+                        self.px = nx as usize;
+                        self.py = ny as usize;
+                    }
+                }
+                TickResult::Continue
+            }
+            GameKey::Run { .. } | GameKey::Options => TickResult::Continue,
             GameKey::Unknown => TickResult::Continue,
         }
     }

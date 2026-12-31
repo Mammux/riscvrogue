@@ -2891,6 +2891,7 @@ pub struct DungeonState {
     pub(crate) encountered_legends: Vec<u16>,
     pub(crate) monster_page: usize,
     pub(crate) pickup_edit: Option<Vec<u8>>,
+    pub(crate) money_drop_input: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
     pub(crate) message_serial: u64,
     pub(crate) action_serial: u64,
@@ -3008,6 +3009,7 @@ impl DungeonState {
             encountered_legends: Vec::new(),
             monster_page: 0,
             pickup_edit: None,
+            money_drop_input: None,
             debug_log: Vec::new(),
             message_serial: 0,
             action_serial: 0,
@@ -3668,24 +3670,28 @@ impl DungeonState {
         self.replace_message(&description);
     }
 
+    fn move_look_cursor(&mut self, dx: i32, dy: i32) {
+        let Some((cx, cy)) = self.look_cursor else {
+            return;
+        };
+        let nx = (cx as i32 + dx).clamp(0, W as i32 - 1) as usize;
+        let ny = (cy as i32 + dy).clamp(0, H as i32 - 1) as usize;
+        self.look_cursor = Some((nx, ny));
+        let description = self.describe_look_at(nx, ny);
+        self.replace_message(&description);
+    }
+
     fn handle_look_cursor(&mut self, key: GameKey) {
         match key {
             GameKey::Move { dx, dy } | GameKey::Run { dx, dy } => {
-                let Some((cx, cy)) = self.look_cursor else {
-                    return;
-                };
-                let nx = (cx as i32 + dx).clamp(0, W as i32 - 1) as usize;
-                let ny = (cy as i32 + dy).clamp(0, H as i32 - 1) as usize;
-                self.look_cursor = Some((nx, ny));
-                let description = self.describe_look_at(nx, ny);
-                self.replace_message(&description);
+                self.move_look_cursor(dx, dy);
             }
-            GameKey::Char(0x1b)
-            | GameKey::Char(b'/')
-            | GameKey::Char(b'\n')
-            | GameKey::Char(b'\r')
-            | GameKey::Char(b' ') => {
-                self.look_cursor = None;
+            GameKey::Char(ch) => {
+                if let Some((dx, dy)) = Self::command_direction(ch) {
+                    self.move_look_cursor(dx, dy);
+                } else if matches!(ch, 0x1b | b'/' | b'\n' | b'\r' | b' ') {
+                    self.look_cursor = None;
+                }
             }
             GameKey::Quit => {
                 self.look_cursor = None;
@@ -3844,6 +3850,95 @@ impl DungeonState {
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player dropped {}.", gear.name()));
         true
+    }
+
+    fn money_drop_prompt(buf: &[u8]) -> alloc::string::String {
+        if buf.is_empty() {
+            alloc::string::String::from(
+                "Drop how many coins? [0-9, Enter confirms, Esc cancels]",
+            )
+        } else {
+            let amount = core::str::from_utf8(buf).unwrap_or("");
+            alloc::format!(
+                "Drop how many coins? {}_ [Enter confirms, Esc cancels]",
+                amount
+            )
+        }
+    }
+
+    fn drop_money(&mut self, amount: u32) -> bool {
+        if amount == 0 || amount > self.money {
+            return false;
+        }
+        self.money -= amount;
+        let mut remaining = amount;
+        while remaining > 0 {
+            let chunk = remaining.min(u16::MAX as u32) as u16;
+            self.items.push(Item {
+                blessing: None,
+                x: self.px,
+                y: self.py,
+                kind: ItemKind::Gold,
+                amount: chunk,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id: 0,
+            });
+            remaining -= chunk as u32;
+        }
+        self.set_message(&alloc::format!("You drop {} gold.", amount));
+        self.record_debug(alloc::format!("Player dropped {} gold.", amount));
+        true
+    }
+
+    fn handle_money_drop_input(&mut self, key: GameKey) {
+        let Some(mut buf) = self.money_drop_input.take() else {
+            return;
+        };
+        match key {
+            GameKey::Char(b'\n') | GameKey::Char(b'\r') => {
+                let mut amount = 0u32;
+                for &byte in &buf {
+                    amount = amount
+                        .saturating_mul(10)
+                        .saturating_add((byte - b'0') as u32);
+                }
+                if amount == 0 {
+                    self.replace_message("Enter at least 1 gold to drop.");
+                    self.money_drop_input = Some(buf);
+                    return;
+                }
+                if amount > self.money {
+                    self.replace_message(&alloc::format!(
+                        "You only have {} gold.",
+                        self.money
+                    ));
+                    self.money_drop_input = Some(buf);
+                    return;
+                }
+                if self.drop_money(amount) {
+                    self.end_turn();
+                }
+            }
+            GameKey::Char(0x08) | GameKey::Char(0x7f) => {
+                buf.pop();
+                let prompt = Self::money_drop_prompt(&buf);
+                self.replace_message(&prompt);
+                self.money_drop_input = Some(buf);
+            }
+            GameKey::Char(ch) if ch.is_ascii_digit() => {
+                if buf.len() < 10 {
+                    buf.push(ch);
+                }
+                let prompt = Self::money_drop_prompt(&buf);
+                self.replace_message(&prompt);
+                self.money_drop_input = Some(buf);
+            }
+            _ => {
+                self.money_drop_input = Some(buf);
+            }
+        }
     }
 
     fn drop_one_potion(&mut self, letter: u8) -> bool {
@@ -4158,6 +4253,16 @@ impl DungeonState {
                 None => self.set_message("No gear with that letter."),
             },
             ItemPrompt::Drop => {
+                if ch == b'$' {
+                    if self.money == 0 {
+                        self.replace_message("You have no gold to drop.");
+                    } else {
+                        self.money_drop_input = Some(Vec::new());
+                        let prompt = Self::money_drop_prompt(&[]);
+                        self.replace_message(&prompt);
+                    }
+                    return;
+                }
                 let dropped = if self.potion_stack_for_letter(letter).is_some() {
                     self.drop_one_potion(letter)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
@@ -5121,17 +5226,7 @@ impl DungeonState {
     }
 
     fn command_direction(ch: u8) -> Option<(i32, i32)> {
-        match ch {
-            b'h' => Some((-1, 0)),
-            b'l' => Some((1, 0)),
-            b'k' => Some((0, -1)),
-            b'j' => Some((0, 1)),
-            b'y' => Some((-1, -1)),
-            b'u' => Some((1, -1)),
-            b'b' => Some((-1, 1)),
-            b'n' => Some((1, 1)),
-            _ => None,
-        }
+        crate::input::char_direction(ch)
     }
 
     fn cast_identify_spell(&mut self) -> bool {
@@ -10163,7 +10258,7 @@ impl DungeonState {
                 "Unequip: T then letter",
                 "Eat: e then letter",
                 "Fire: f then direction",
-                "Drop: d then letter",
+                "Drop: d then item/$",
                 "Quaff: q   Read: r   Wait: .",
                 "Cast: c (Wiz/Pal/Clr)",
                 "Stairs: > or #down Enter",
@@ -10241,9 +10336,6 @@ impl DungeonState {
             line(ctx, row, 96, "INVENTORY");
             row += 1;
             ctx.goto(row, COL);
-            crate::cprint!(ctx.console_mut(), "Gold: {}", self.money);
-            row += 1;
-            ctx.goto(row, COL);
             crate::cprint!(
                 ctx.console_mut(),
                 "Weight: {}/{}",
@@ -10252,6 +10344,13 @@ impl DungeonState {
             );
             row += 1;
             line(ctx, row, 93, "Carried:");
+            row += 1;
+            let money_muted = muting_eat
+                || muting_quaff
+                || muting_equip
+                || (muting_drop && self.money == 0);
+            let money_text = alloc::format!("$ - {} gold", self.money);
+            item_line(ctx, row, &money_text, money_muted);
             row += 1;
             if self.inventory.is_empty()
                 && self.potion_stacks.is_empty()
@@ -10341,7 +10440,7 @@ impl DungeonState {
                     match prompt {
                         ItemPrompt::Equip => "Equip which item? [a-z]",
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
-                        ItemPrompt::Drop => "Drop which item? [a-z]",
+                        ItemPrompt::Drop => "Drop which item? [a-z or $]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
@@ -10363,6 +10462,12 @@ impl DungeonState {
                         ItemPrompt::Cellar => "Cellar: [d]rink or [t]ake bottle?",
                     },
                 );
+                row += 1;
+            }
+            if let Some(buf) = &self.money_drop_input {
+                let amount = core::str::from_utf8(buf).unwrap_or("");
+                let text = alloc::format!("Drop how many coins? {}_", amount);
+                line(ctx, row, 93, &text);
                 row += 1;
             }
         }
@@ -11842,6 +11947,7 @@ impl DungeonState {
         self.item_prompt = None;
         self.pickup_list = false;
         self.monster_list = false;
+        self.money_drop_input = None;
     }
 
     fn replace_message(&mut self, text: &str) {
@@ -11880,7 +11986,8 @@ impl DungeonState {
     }
 
     pub(crate) fn max_carry_weight(&self) -> i32 {
-        (self.strength.max(0) * 2).max(1)
+        let base = (self.strength.max(0) * 2 * 110) / 100;
+        base.max(1) + self.level.saturating_sub(1) as i32
     }
 
     pub(crate) fn carried_weight(&self) -> i32 {
@@ -13562,7 +13669,8 @@ impl GameState for DungeonState {
         // the key would leave the result invisible until the next wake-up.
         if let Some(key) = key {
             if matches!(key, GameKey::Char(0x1b)) {
-                let cancelling_prompt = self.item_prompt.is_some();
+                let cancelling_prompt =
+                    self.item_prompt.is_some() || self.money_drop_input.is_some();
                 let cancelling_fire = self.fire_mode;
                 self.options.menu_open = false;
                 self.options.inventory_open = false;
@@ -13573,6 +13681,7 @@ impl GameState for DungeonState {
                 self.pickup_list = false;
                 self.monster_list = false;
                 self.pickup_edit = None;
+                self.money_drop_input = None;
                 self.command_buf.clear();
                 self.confirm_quit = false;
                 self.look_cursor = None;
@@ -13586,10 +13695,13 @@ impl GameState for DungeonState {
                 self.handle_look_cursor(key);
             } else if self.fire_mode {
                 self.fire_mode = false;
-                match key {
-                    GameKey::Move { dx, dy } | GameKey::Run { dx, dy }
-                        if dx != 0 || dy != 0 =>
-                    {
+                let direction = match key {
+                    GameKey::Move { dx, dy } | GameKey::Run { dx, dy } => Some((dx, dy)),
+                    GameKey::Char(ch) => Self::command_direction(ch),
+                    _ => None,
+                };
+                match direction {
+                    Some((dx, dy)) if dx != 0 || dy != 0 => {
                         self.begin_action();
                         if self.player_fire(dx, dy) {
                             self.end_turn();
@@ -13611,6 +13723,8 @@ impl GameState for DungeonState {
                 }
             } else if self.options.debug_open {
                 // The full-screen debug view is modal; D or Esc closes it.
+            } else if self.money_drop_input.is_some() {
+                self.handle_money_drop_input(key);
             } else if self.pickup_edit.is_some() {
                 self.handle_pickup_edit(key, ctx);
             } else if self.confirm_quit {
@@ -13676,6 +13790,10 @@ impl GameState for DungeonState {
                     GameKey::Run { dx, dy } => {
                         self.autorun(dx, dy);
                     }
+                    GameKey::Char(ch) if Self::command_direction(ch).is_some() => {
+                        let (dx, dy) = Self::command_direction(ch).unwrap();
+                        self.player_move(dx, dy);
+                    }
                     GameKey::Char(b',') => {
                         if self.start_pickup() {
                             self.end_turn();
@@ -13740,7 +13858,7 @@ impl GameState for DungeonState {
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
-                        self.replace_message("Drop which carried item? [a-z]");
+                        self.replace_message("Drop which carried item? [a-z or $]");
                     }
                     GameKey::Char(b'.') => {
                         self.set_message("You wait.");
@@ -16985,6 +17103,70 @@ mod tests {
         assert!(state.pick_item_at_player());
         assert_eq!(state.money, 20);
         assert!(state.inventory.is_empty());
+    }
+
+    #[test]
+    fn dropping_money_prompts_for_amount_and_places_gold() {
+        let mut state = DungeonState::new_with_seed(15);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.money = 250;
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"d");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::Drop)));
+        tick_keys(&mut state, b"$");
+        assert!(state.money_drop_input.is_some());
+        let (lines, _) = state.wrapped_message_page();
+        assert!(lines
+            .iter()
+            .any(|line| line.text.contains("Drop how many coins")));
+        tick_keys(&mut state, b"2");
+        tick_keys(&mut state, b"5");
+        let (lines, _) = state.wrapped_message_page();
+        assert!(lines.iter().any(|line| line.text.contains("25_")));
+        tick_keys(&mut state, b"\n");
+        assert_eq!(state.money, 225);
+        assert_eq!(state.turn, turn_before + 1);
+        assert!(state.money_drop_input.is_none());
+        assert!(state.items.iter().any(|item| {
+            item.kind == ItemKind::Gold
+                && item.amount == 25
+                && item.x == state.px
+                && item.y == state.py
+        }));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("You drop 25 gold"), "{msg}");
+
+        state.items.clear();
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"d");
+        tick_keys(&mut state, b"$");
+        tick_keys(&mut state, b"9");
+        tick_keys(&mut state, b"9");
+        tick_keys(&mut state, b"9");
+        tick_keys(&mut state, b"\n");
+        assert_eq!(state.money, 225);
+        assert_eq!(state.turn, turn_before);
+        assert!(state.money_drop_input.is_some());
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("only have 225 gold"), "{msg}");
+        tick_keys(&mut state, b"\x08");
+        tick_keys(&mut state, b"\x08");
+        tick_keys(&mut state, b"\x08");
+        tick_keys(&mut state, b"9");
+        tick_keys(&mut state, b"\n");
+        assert_eq!(state.money, 216);
+        assert_eq!(state.turn, turn_before + 1);
+
+        let mut big = DungeonState::new_with_seed(16);
+        big.money = 70_000;
+        big.items.clear();
+        assert!(big.drop_money(70_000));
+        assert_eq!(big.money, 0);
+        assert_eq!(big.items.len(), 2);
+        assert_eq!(big.items.iter().map(|item| item.amount as u32).sum::<u32>(), 70_000);
+        assert!(big.items.iter().all(|item| item.kind == ItemKind::Gold));
     }
 
     #[test]
@@ -23153,9 +23335,12 @@ mod tests {
         assert!(ItemKind::PlateArmor.weight() > ItemKind::Potion.weight());
         let mut state = DungeonState::new_with_seed(213);
         state.strength = 10;
-        assert_eq!(state.max_carry_weight(), 20);
+        assert_eq!(state.max_carry_weight(), 22);
         state.strength = 15;
-        assert_eq!(state.max_carry_weight(), 30);
+        assert_eq!(state.max_carry_weight(), 33);
+        state.level = 6;
+        assert_eq!(state.max_carry_weight(), 38);
+        state.level = 1;
 
         state.inventory.clear();
         state.equipment = [None; SLOT_COUNT];
@@ -23195,7 +23380,7 @@ mod tests {
         assert_eq!(state.effective_speed(), 10);
         assert_eq!(state.condition_status(), None);
 
-        // Carry 21 weight units against a capacity of 20.
+        // Carry 23 weight units against a capacity of 22.
         let mut armor = Gear::new(ItemKind::PlateArmor);
         armor.letter = b'a';
         state.equipment[GearSlot::Armor.index()] = Some(armor);
@@ -23208,14 +23393,14 @@ mod tests {
         let mut lantern = Gear::new(ItemKind::Lantern);
         lantern.letter = b'd';
         state.equipment[GearSlot::Head.index()] = Some(lantern);
-        // plate 9 + tower shield 5 + sword 3 + lantern 2 = 19; add two potions.
+        // plate 9 + tower shield 5 + sword 3 + lantern 2 = 19; add four potions.
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::Potion,
-            count: 2,
+            count: 4,
             letter: b'e',
             myth_id: 0,
         });
-        assert_eq!(state.carried_weight(), 21);
+        assert_eq!(state.carried_weight(), 23);
         assert!(state.is_overweight());
         assert_eq!(state.encumbrance_speed_penalty(), 1);
         assert_eq!(state.effective_speed(), 9);
@@ -24345,6 +24530,7 @@ mod tests {
         let mut shield = Gear::new(ItemKind::SteelShield);
         shield.letter = b'f';
         state.equipment[GearSlot::LeftHand.index()] = Some(shield);
+        state.money = 42;
         state.options.inventory_open = true;
 
         let render = |state: &DungeonState| {
@@ -24376,6 +24562,7 @@ mod tests {
 
         state.item_prompt = Some(ItemPrompt::Equip);
         let text = render(&state);
+        assert!(text.contains("\x1b[90m$ - 42 gold"), "{text}");
         assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
         assert!(text.contains("\x1b[90mc - "), "{text}");
         assert!(text.contains("\x1b[90md - food ration"), "{text}");
@@ -24385,6 +24572,8 @@ mod tests {
 
         state.item_prompt = Some(ItemPrompt::Drop);
         let text = render(&state);
+        assert!(text.contains("$ - 42 gold"), "{text}");
+        assert!(!text.contains("\x1b[90m$ - 42 gold"), "{text}");
         assert!(text.contains("b - healing potion"), "{text}");
         assert!(!text.contains("\x1b[90mb - healing potion"), "{text}");
         assert!(text.contains("c - "), "{text}");

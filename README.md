@@ -154,7 +154,8 @@ features implemented by the game:
 - `i`: toggle the inventory/equipment overlay on the right side. Gear and
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
-  item (or the last potion in the stack) is dropped.
+  item (or the last potion in the stack) is dropped. Money is listed with the
+  special inventory letter `$` (for example `$ - 120 gold`).
 - `w` or `W`, then an item letter: equip carried gear. While choosing, the
   inventory overlay grays out items that cannot be equipped. Wearing or
   removing armor takes two turns; other gear takes one.
@@ -179,8 +180,9 @@ features implemented by the game:
   items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. While choosing, the inventory overlay grays out
-  equipped items. Potions, scrolls, and food stack by type, each with its own
-  sticky inventory letter.
+  equipped items. Choose `$` to drop money: enter the number of coins to drop
+  and press Enter (backspace edits the amount, Esc cancels). Potions, scrolls,
+  and food stack by type, each with its own sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items and hidden doors.
   Searching consumes one turn.
 - `.`: wait one turn.
@@ -282,7 +284,8 @@ items and creatures have a 2-square radius. These lights still respect walls.
 Most items have weight; jewelry is weightless. Carried inventory,
 equipped/worn gear, potions (each potion in a stack counts), and gold (100
 coins per unit, rounding partial hundreds up) all contribute to the player's
-total carried weight. Maximum weight without penalty is `STR × 2`.
+total carried weight. Maximum weight without penalty is
+`floor(STR × 2 × 1.1) + (level - 1)`.
 
 Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
 overweight, with an additional 0.1 for each full additional multiple of the
@@ -297,7 +300,7 @@ yellow at 50% or below and red at 25% or below:
 
 | Attribute | Game effect |
 | --- | --- |
-| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`STR × 2`); magic items and gloves can add to STR. |
+| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`floor(STR × 2 × 1.1) + (level - 1)`); magic items and gloves can add to STR. |
 | Dexterity (DEX) | Adds the D&D ability modifier (`floor((DEX-10)/2)`): 8–9 gives −1, 10–11 gives 0, 12–13 gives +1, and so on. The positive bonus is capped by armor weight. |
 | Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
 | Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
