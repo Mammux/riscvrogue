@@ -141,6 +141,9 @@ impl DungeonState {
             self.set_message(reason);
             return false;
         }
+        if item.myth_id > 0 {
+            self.record_mythic_deed(item.myth_id);
+        }
         // The action log leaves out some articles that the message has.
         let label = self.pickup_item_label(&item);
         let (shown, logged) = if item.kind == ItemKind::Gold {
@@ -687,6 +690,11 @@ impl DungeonState {
             .copied()?;
 
         let kind = gear.kind;
+        let lore_note = if gear.myth_id > 0 {
+            alloc::format!(" {}", self.mythic_lore_line(gear.myth_id))
+        } else {
+            alloc::string::String::new()
+        };
         let mut text = alloc::string::String::new();
         let mut parts = alloc::string::String::new();
 
@@ -838,14 +846,16 @@ impl DungeonState {
                 text.push_str(" It burns brightly and lights the surrounding squares.");
             }
             text.push_str(&blessing_note);
+            text.push_str(&lore_note);
             return Some(alloc::string::String::from(text.trim_end()));
         }
 
         let total_ac = kind.gear_ac() + gear.ac_bonus();
-        let myth_intro = gear
+        let mut myth_intro = gear
             .myth_def()
             .map(|def| alloc::format!("{} ", def.description))
             .unwrap_or_default();
+        myth_intro.push_str(&lore_note);
         if kind.is_jewelry() {
             let unknown_suffix = if gear.needs_identification() {
                 " Its enhancement bonus and blessing have not been identified."

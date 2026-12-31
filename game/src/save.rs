@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, Corpse, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, TALENTS, TALENT_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, Corpse, Deed, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, DEED_CAP, NAMED_MONSTERS, Monster, MonsterKind, TALENTS, TALENT_COUNT, WORLD_FACTION_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 47;
+const VERSION: u16 = 48;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -224,6 +224,16 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(id);
     }
     payload.extend_from_slice(&state.talent_cooldowns);
+    for reputation in state.reputation {
+        push_u16(&mut payload, reputation as u16);
+    }
+    payload.push(state.deeds.len().min(DEED_CAP) as u8);
+    for deed in state.deeds.iter().take(DEED_CAP) {
+        payload.push(deed.kind);
+        push_u16(&mut payload, deed.id);
+        push_u16(&mut payload, deed.depth);
+        push_u32(&mut payload, deed.turn);
+    }
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
     payload.push(state.py as u8);
@@ -908,6 +918,27 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     for cooldown in talent_cooldowns.iter_mut() {
         *cooldown = r.u8()?;
     }
+    let mut reputation = [0i16; WORLD_FACTION_COUNT];
+    for rep in reputation.iter_mut() {
+        *rep = (r.u16()? as i16).clamp(-100, 100);
+    }
+    let deed_len = r.u8()? as usize;
+    if deed_len > DEED_CAP {
+        return None;
+    }
+    let mut deeds = Vec::with_capacity(deed_len);
+    for _ in 0..deed_len {
+        let kind = r.u8()?;
+        if !(1..=6).contains(&kind) {
+            return None;
+        }
+        deeds.push(Deed {
+            kind,
+            id: r.u16()?,
+            depth: r.u16()?,
+            turn: r.u32()?,
+        });
+    }
     let slots = ((2 + level / 10).min(8) as usize).min(prepared_raw.len());
     let mut prepared_actives: Vec<u8> = Vec::new();
     for id in prepared_raw {
@@ -1244,6 +1275,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         talent_ranks,
         prepared_actives,
         talent_cooldowns,
+        reputation,
+        deeds,
+        world_history_open: false,
+        world_history_page: 0,
         pray_cooldown,
         level,
         choosing_class: false,

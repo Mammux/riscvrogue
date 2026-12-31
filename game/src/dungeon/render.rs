@@ -422,6 +422,7 @@ impl DungeonState {
                 "Boons: #boons  Brew: #brew",
                 "Jars: p put   g get",
                 "Butcher: B   Cook: #cook",
+                "History: #history (Esc closes)",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -495,7 +496,7 @@ impl DungeonState {
                 row += 1;
                 for (index, item) in shop.stock.iter().enumerate().take(10) {
                     let letter = (b'a' + index as u8) as char;
-                    let price = Self::item_value(item);
+                    let price = self.shop_price(item);
                     let label = self.pickup_item_label(item);
                     let text = alloc::format!("{} - {} ({}g)", letter, label, price);
                     let short: alloc::string::String = text.chars().take(38).collect();
@@ -1375,6 +1376,10 @@ impl DungeonState {
         }
         if self.talent_screen {
             self.render_talents(ctx);
+            return;
+        }
+        if self.world_history_open {
+            self.render_world_history(ctx);
             return;
         }
         if self.options.history_open {

@@ -863,7 +863,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 47.
+on the current floor are stored in the save. The save format version is 48.
 
 ## Monsters
 
@@ -952,6 +952,22 @@ bones record, you find a pile of old bones, some gold, and a hostile skeleton
 that has risen from the fallen adventurer. The death screen displays the top
 five scores from the scoreboard once a run has ended. Bones and score records
 are checksummed; storage failures do not block gameplay.
+
+## World history, factions, and reputation
+
+Each seed generates a deterministic 10-event world chronicle tying legendary
+creatures, mythic items, and four world factions (Order, Shadow, Wild, Deep)
+together. `#history` opens a paged full-screen overlay showing the chronicle,
+your recent deeds (kills, depth milestones, mythic finds), and faction
+standing; it costs no turn. Close it with Esc/q; `<`/`>` change pages.
+
+Killing a faction member lowers that faction's reputation (normal kills -2,
+named/legendary kills -8, clamped -100..100) and crossing 25-point thresholds
+prints a notice. Praying shifts reputation +1 toward a related faction.
+Reputation scales shop prices for aligned goods by up to -15% at +100 / +15%
+at -100, varies shopkeeper greetings, and lightly adjusts hostile spawn counts
+on newly generated levels (a no-op when all standing is neutral). Legendary
+monster lore and mythic item examination include generated chronicle lines.
 
 ## Depth XP, stealth, and awareness
 

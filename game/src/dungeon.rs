@@ -16,6 +16,7 @@ mod boons;
 mod classes;
 mod combat;
 mod corpses;
+mod history;
 mod inventory;
 mod items;
 mod jars;
@@ -40,6 +41,7 @@ pub(crate) use self::boons::*;
 pub(crate) use self::classes::*;
 pub(crate) use self::combat::*;
 pub(crate) use self::corpses::*;
+pub(crate) use self::history::*;
 pub(crate) use self::items::*;
 pub(crate) use self::jars::*;
 use self::levels::*;
@@ -468,6 +470,10 @@ pub struct DungeonState {
     pub(crate) house_door_slam_shown: bool,
     pub(crate) talent_screen: bool,
     pub(crate) talent_cursor: usize,
+    pub(crate) reputation: [i16; WORLD_FACTION_COUNT],
+    pub(crate) deeds: Vec<Deed>,
+    pub(crate) world_history_open: bool,
+    pub(crate) world_history_page: usize,
 }
 
 impl DungeonState {
@@ -623,6 +629,10 @@ impl DungeonState {
             house_door_slam_shown: false,
             talent_screen: false,
             talent_cursor: 0,
+            reputation: [0; WORLD_FACTION_COUNT],
+            deeds: Vec::new(),
+            world_history_open: false,
+            world_history_page: 0,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1035,7 +1045,8 @@ impl DungeonState {
         self.options.help_open = false;
         self.options.menu_open = false;
         self.item_prompt = Some(ItemPrompt::ShopMenu);
-        self.replace_message("Buy an item [a-z], s to sell, Esc to leave.");
+        let greeting = self.shop_greeting();
+        self.replace_message(greeting);
     }
 
     fn acquire_item_for_purchase(&mut self, item: Item) -> bool {
@@ -1627,7 +1638,7 @@ impl DungeonState {
                     self.item_prompt = Some(ItemPrompt::ShopMenu);
                     return;
                 };
-                let price = Self::item_value(&item);
+                let price = self.shop_price(&item);
                 let label = self.pickup_item_label(&item);
                 if self.money < price {
                     self.set_message("You cannot afford that.");
@@ -1948,6 +1959,7 @@ impl DungeonState {
             let previous = self.deepest_depth;
             let gained = Self::depth_xp(self.depth).saturating_sub(Self::depth_xp(previous));
             self.deepest_depth = self.depth;
+            self.record_depth_standing(self.depth);
             if gained > 0 {
                 self.gain_xp(gained);
                 self.record_recap(alloc::format!(
@@ -1986,6 +1998,7 @@ impl DungeonState {
             &mut named_mask,
         );
         self.named_mask = named_mask;
+        self.apply_reputation_spawn_weighting();
         let mut unique_mask = self.unique_mask;
         let mut mythic_mask = self.mythic_mask.clone();
         self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
@@ -2293,7 +2306,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 22] = [
+        const COMMANDS: [&[u8]; 23] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2316,6 +2329,7 @@ impl DungeonState {
             b"#talents",
             b"#butcher",
             b"#cook",
+            b"#history",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2428,6 +2442,9 @@ impl DungeonState {
                         self.begin_action();
                         let _ = self.start_cook();
                     }
+                    b"#history" => {
+                        self.open_world_history();
+                    }
                     b"#examine" => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Examine);
@@ -2533,6 +2550,7 @@ impl DungeonState {
         self.travel_choices = None;
         self.talent_screen = false;
         self.butcher_choices = None;
+        self.world_history_open = false;
     }
 
     fn close_spell_help(&mut self) {
@@ -3240,6 +3258,7 @@ impl GameState for DungeonState {
                     self.fire_mode = false;
                     self.shop_at = None;
                     self.talent_screen = false;
+                    self.world_history_open = false;
                     if cancelling_prompt {
                         self.replace_message("Cancelled.");
                     } else if cancelling_fire {
@@ -3258,6 +3277,8 @@ impl GameState for DungeonState {
                 }
             } else if self.talent_screen {
                 self.handle_talent_key(key);
+            } else if self.world_history_open {
+                self.handle_world_history_key(key);
             } else if self.note_edit.is_some() {
                 self.handle_note_edit(key);
             } else if self.travel_choices.is_some() {

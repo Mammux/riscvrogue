@@ -204,6 +204,10 @@ impl DungeonState {
                 prose.push_str(&sentence);
             }
         }
+        if let EncounteredMonster::Legend(id) = entry {
+            prose.push(' ');
+            prose.push_str(&self.legend_history_line(id));
+        }
         vec![prose]
     }
 

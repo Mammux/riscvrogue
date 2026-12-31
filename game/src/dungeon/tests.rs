@@ -5291,10 +5291,13 @@ fn legendary_roster_is_imported_and_encounterable() {
     let anansi = state
         .monster_info(EncounteredMonster::Legend(anansi_id))
         .join(" ");
-    assert_eq!(
-        anansi,
-        "Anansi is a legendary spider. It regenerates damage, and its attacks carry venom."
+    assert!(
+        anansi.starts_with(
+            "Anansi is a legendary spider. It regenerates damage, and its attacks carry venom."
+        ),
+        "{anansi}"
     );
+    assert!(anansi.contains("Chronicle:"), "{anansi}");
 }
 
 #[test]
@@ -11363,4 +11366,143 @@ fn awareness_survives_save_round_trip() {
     let loaded = crate::save::decode(&bytes).expect("awareness survives save");
     assert_eq!(loaded.monsters[0].awareness, AWARENESS_SUSPICIOUS);
     assert_eq!(loaded.monsters[0].last_noise, None);
+}
+
+#[test]
+fn world_chronicle_is_deterministic_and_seeded() {
+    let first = world_chronicle(1234);
+    let second = world_chronicle(1234);
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 10);
+    assert_ne!(world_chronicle(1234), world_chronicle(5678));
+    let known_legend = LEGENDS[0].name;
+    let known_item = MYTH_ITEMS[0].name;
+    let mentions_world = first.iter().any(|line| {
+        LEGENDS.iter().any(|def| line.contains(def.name))
+            || MYTH_ITEMS.iter().any(|def| line.contains(def.name))
+    });
+    assert!(mentions_world);
+    let _ = (known_legend, known_item);
+}
+
+#[test]
+fn reputation_shifts_from_kills_prayer_and_clamps_with_threshold_message() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.level = 10;
+    state.handle_monster_death(5, 5, MonsterKind::Orc, "orc");
+    assert_eq!(state.reputation(WorldFaction::Order), -2);
+    assert!(state.deeds.iter().any(|deed| deed.kind == DEED_KILL));
+    for _ in 0..80 {
+        state.handle_monster_death(5, 5, MonsterKind::Orc, "orc");
+    }
+    assert_eq!(state.reputation(WorldFaction::Order), -100);
+    let messages: Vec<alloc::string::String> = state
+        .messages
+        .iter()
+        .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+        .collect();
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("The Order will remember that.")));
+    state.handle_monster_death(5, 5, MonsterKind::Orc, "orc");
+    assert_eq!(state.reputation(WorldFaction::Order), -100);
+
+    let mut prayer = open_room(CharacterClass::Warrior);
+    prayer.god = God::Dawnmother;
+    prayer.shift_reputation_from_prayer();
+    assert_eq!(prayer.reputation(WorldFaction::Order), 1);
+    assert_eq!(prayer.reputation(WorldFaction::Shadow), 0);
+    prayer.god = God::Duskfather;
+    prayer.shift_reputation_from_prayer();
+    assert_eq!(prayer.reputation(WorldFaction::Shadow), 1);
+}
+
+#[test]
+fn shop_prices_track_faction_reputation_and_zero_rep_spawning_is_stable() {
+    let mut state = open_room(CharacterClass::Warrior);
+    let sword = Item {
+        x: 0,
+        y: 0,
+        kind: ItemKind::IronLongsword,
+        amount: 0,
+        bonus: 0,
+        bonus_known: true,
+        unique: 0,
+        myth_id: 0,
+        blessing: Blessing::Uncursed,
+    };
+    let base = state.shop_price(&sword);
+    state.reputation[WorldFaction::Order.index()] = 100;
+    let cheap = state.shop_price(&sword);
+    assert!(cheap < base, "positive rep should lower price {cheap} < {base}");
+    state.reputation[WorldFaction::Order.index()] = -100;
+    let expensive = state.shop_price(&sword);
+    assert!(expensive > base, "negative rep should raise price {expensive} > {base}");
+    state.reputation[WorldFaction::Order.index()] = 0;
+    assert_eq!(state.shop_price(&sword), base);
+
+    let mut a = DungeonState::new_with_seed(0);
+    let mut b = DungeonState::new_with_seed(0);
+    a.descend();
+    b.descend();
+    assert_eq!(a.monsters, b.monsters);
+}
+
+#[test]
+fn history_overlay_shows_chronicle_and_deeds_without_a_turn() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.turn = 5;
+    state.record_deed(DEED_DEPTH, 3, 3, 5);
+    for ch in b"#history" {
+        state.handle_command_key(GameKey::Char(*ch));
+    }
+    state.handle_command_key(GameKey::Char(b'\n'));
+    assert!(state.world_history_open);
+    assert_eq!(state.turn, 5);
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("HISTORY"), "{text}");
+    assert!(text.contains("CHRONICLE"), "{text}");
+    assert!(text.contains("YOUR DEEDS"), "{text}");
+    assert!(text.contains("You reached depth 3."), "{text}");
+    assert!(text.contains("FACTION STANDING"), "{text}");
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.world_history_open);
+    assert_eq!(state.turn, 5);
+}
+
+#[test]
+fn reputation_deeds_and_mythic_lore_survive_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.reputation = [12, -34, 56, -78];
+    state.record_deed(DEED_DEPTH, 4, 4, 99);
+    state.record_deed(DEED_MYTHIC, 1, 4, 100);
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("history survives save");
+    assert_eq!(loaded.reputation, state.reputation);
+    assert_eq!(loaded.deeds, state.deeds);
+    assert_eq!(world_chronicle(loaded.seed), world_chronicle(state.seed));
+    assert!(!loaded.world_history_open);
+
+    let mut myth = open_room(CharacterClass::Warrior);
+    myth.inventory.clear();
+    let mut gear = Gear::myth_gear(1).expect("first mythic gear");
+    gear.letter = b'a';
+    myth.inventory.push(gear);
+    let text = myth.examine_item(b'a').unwrap();
+    assert!(text.contains("Chronicle:"), "{text}");
+    myth.items.clear();
+    myth.items.push(Item {
+        x: myth.px,
+        y: myth.py,
+        kind: ItemKind::Gold,
+        amount: 1,
+        bonus: 0,
+        bonus_known: false,
+        unique: 0,
+        myth_id: 1,
+        blessing: Blessing::Uncursed,
+    });
+    myth.items[0].kind = ItemKind::Potion;
+    assert!(myth.pick_item_at(0));
+    assert!(myth.deeds.iter().any(|deed| deed.kind == DEED_MYTHIC && deed.id == 1));
 }
