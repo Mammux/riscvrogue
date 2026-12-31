@@ -1107,6 +1107,7 @@ impl DungeonState {
         monster_name: &str,
     ) {
             self.record_recap(alloc::format!("Slew {}.", monster_name));
+            self.spawn_corpse(mx, my, kind);
             self.break_conduct(CONDUCT_PACIFIST);
             if kind.is_undead() {
                 self.shift_alignment(true);

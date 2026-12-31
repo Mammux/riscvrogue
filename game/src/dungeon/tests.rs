@@ -10975,3 +10975,244 @@ fn talent_screen_spends_prepares_and_renders() {
     state.handle_command_key(GameKey::Char(b'\n'));
     assert!(state.talent_screen);
 }
+
+#[test]
+fn butchering_leaves_corpses_for_mortal_monsters_only_and_blade_yields_meat() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.items.clear();
+    state.food_stacks.clear();
+    state.corpses.clear();
+    state.world_turn = 7;
+    state.spawn_corpse(6, 15, MonsterKind::Wolf);
+    assert_eq!(state.corpses.len(), 1);
+    assert_eq!(state.corpses[0].meat, ItemKind::MeatBeast);
+    assert_eq!(
+        state.corpses[0].rot_turn,
+        7 + CORPSE_FRESH_TURNS
+    );
+    state.spawn_corpse(6, 15, MonsterKind::Skeleton);
+    state.spawn_corpse(6, 15, MonsterKind::Lich);
+    assert_eq!(state.corpses.len(), 1);
+
+    // No weapon refuses without spending a turn.
+    let mut bare = open_room(CharacterClass::Warrior);
+    bare.equipment = [None; SLOT_COUNT];
+    bare.monsters.clear();
+    bare.corpses.clear();
+    bare.spawn_corpse(6, 15, MonsterKind::Wolf);
+    bare.turn = 0;
+    assert!(!bare.start_butcher());
+    assert_eq!(bare.turn, 0);
+    assert_eq!(bare.corpses.len(), 1);
+
+    // Blunt weapon fails without spending a turn.
+    let mut blunt = open_room(CharacterClass::Warrior);
+    blunt.equipment = [None; SLOT_COUNT];
+    blunt.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Warhammer));
+    blunt.monsters.clear();
+    blunt.corpses.clear();
+    blunt.items.clear();
+    blunt.spawn_corpse(5, 15, MonsterKind::Wolf);
+    blunt.turn = 0;
+    assert!(!blunt.start_butcher());
+    assert_eq!(blunt.turn, 0);
+    assert_eq!(blunt.corpses.len(), 1);
+
+    // A blade butchers the corpse, drops meat, and takes a turn.
+    let mut blade = open_room(CharacterClass::Warrior);
+    blade.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    blade.monsters.clear();
+    blade.corpses.clear();
+    blade.items.clear();
+    blade.food_stacks.clear();
+    blade.spawn_corpse(6, 15, MonsterKind::Wolf);
+    blade.turn = 0;
+    tick_keys(&mut blade, b"B");
+    assert_eq!(blade.turn, 1);
+    assert!(blade.corpses.is_empty());
+    assert_eq!(
+        blade
+            .items
+            .iter()
+            .filter(|item| item.kind == ItemKind::MeatBeast && item.x == blade.px && item.y == blade.py)
+            .count(),
+        2
+    );
+
+    // Auto-pickup moves the meat into a food stack with a valid letter.
+    let mut picky = open_room(CharacterClass::Warrior);
+    picky.options.autopickup = AutoPickup::from_text(b"All");
+    picky.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    picky.monsters.clear();
+    picky.corpses.clear();
+    picky.items.clear();
+    picky.food_stacks.clear();
+    picky.spawn_corpse(5, 15, MonsterKind::Rat);
+    assert!(picky.start_butcher());
+    assert!(picky.items.is_empty());
+    assert_eq!(picky.food_stacks.len(), 1);
+    assert_eq!(picky.food_stacks[0].kind, ItemKind::MeatRodent);
+    assert_eq!(picky.food_stacks[0].count, 2);
+    assert!((b'a'..=b'z').contains(&picky.food_stacks[0].letter));
+}
+
+#[test]
+fn raw_meat_can_disease_cooked_never_and_satiety_differs() {
+    let mut disease_seed = 0u64;
+    for seed in 0..10_000u64 {
+        if GameRng::new(seed).next_u32() % 100 < 30 {
+            disease_seed = seed;
+            break;
+        }
+    }
+    let mut raw = open_room(CharacterClass::Warrior);
+    raw.food_stacks.clear();
+    raw.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    raw.satiety = 100;
+    raw.diseased = false;
+    raw.rng = GameRng::new(disease_seed);
+    assert!(raw.eat_food(b'a'));
+    assert!(raw.diseased, "seeded raw meat should cause disease");
+    assert_eq!(raw.satiety, 100 + 150);
+
+    let mut cooked = open_room(CharacterClass::Warrior);
+    cooked.food_stacks.clear();
+    cooked.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedBeast,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    cooked.satiety = 100;
+    cooked.diseased = false;
+    cooked.rng = GameRng::new(disease_seed);
+    assert!(cooked.eat_food(b'a'));
+    assert!(!cooked.diseased, "cooked meat never spreads disease");
+    assert_eq!(cooked.satiety, 100 + 330);
+    assert!(cooked.satiety > raw.satiety);
+}
+
+#[test]
+fn corpses_rot_disappear_and_round_trip_in_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.corpses.clear();
+    state.world_turn = 0;
+    state.explored[10 * W + 6] = true;
+    state.tiles[10 * W + 6] = TILE_ROOM;
+    state.spawn_corpse(6, 10, MonsterKind::Wolf);
+    state.world_turn = CORPSE_FRESH_TURNS - 1;
+    state.tick_corpses();
+    assert_eq!(state.corpses.len(), 1);
+    assert!(!state.corpse_rotten(&state.corpses[0]));
+    let description = state.describe_look_at(6, 10);
+    assert!(description.contains("fresh wolf corpse"), "{description}");
+    state.world_turn = CORPSE_FRESH_TURNS;
+    state.tick_corpses();
+    assert_eq!(state.corpses.len(), 1);
+    assert!(state.corpse_rotten(&state.corpses[0]));
+    let description = state.describe_look_at(6, 10);
+    assert!(description.contains("rotten wolf corpse"), "{description}");
+    state.world_turn = CORPSE_FRESH_TURNS + CORPSE_ROTTEN_TURNS;
+    state.tick_corpses();
+    assert!(state.corpses.is_empty());
+
+    let mut persisted = open_room(CharacterClass::Warrior);
+    persisted.corpses.clear();
+    persisted.world_turn = 1234;
+    persisted.tinderbox = false;
+    persisted.spawn_corpse(6, 10, MonsterKind::Rat);
+    let bytes = crate::save::encode(&persisted);
+    let mut loaded = crate::save::decode(&bytes).expect("corpse save round trip");
+    assert_eq!(loaded.world_turn, 1234);
+    assert!(!loaded.tinderbox);
+    assert_eq!(loaded.corpses, persisted.corpses);
+    // Corpse snapshots survive changing levels.
+    loaded.descend();
+    assert!(loaded.corpses.is_empty());
+    loaded.ascend();
+    assert_eq!(loaded.corpses.len(), 1);
+    assert_eq!(loaded.corpses[0].meat, ItemKind::MeatRodent);
+}
+
+#[test]
+fn cooking_needs_heat_consumes_raw_and_adds_cooked_food() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.food_stacks.clear();
+    state.potion_stacks.clear();
+    state.items.clear();
+    state.tinderbox = false;
+    state.tiles[15 * W + 6] = TILE_WALL;
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.turn = 0;
+    assert!(!state.start_cook());
+    assert_eq!(state.turn, 0);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("tinderbox or a nearby campfire"), "{msg}");
+
+    // A nearby campfire works without a tinderbox.
+    state.tiles[15 * W + 6] = TILE_CAMPFIRE;
+    assert!(!state.start_cook());
+    assert_eq!(state.item_prompt, Some(ItemPrompt::Cook));
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.turn, 1);
+    assert!(state.item_prompt.is_none());
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::MeatBeast)
+            .unwrap()
+            .count,
+        1
+    );
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::CookedBeast)
+            .unwrap()
+            .count,
+        1
+    );
+
+    // Tinderbox lets you cook anywhere.
+    let mut boxed = open_room(CharacterClass::Warrior);
+    boxed.food_stacks.clear();
+    boxed.potion_stacks.clear();
+    boxed.items.clear();
+    boxed.tinderbox = true;
+    boxed.tiles = vec![TILE_WALL; W * H];
+    boxed.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatDrake,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    boxed.turn = 0;
+    assert!(!boxed.start_cook());
+    assert_eq!(boxed.item_prompt, Some(ItemPrompt::Cook));
+    boxed.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(boxed.turn, 1);
+    assert!(boxed
+        .food_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::CookedDrake));
+
+    // Nothing raw: no prompt and no turn.
+    let mut empty = open_room(CharacterClass::Warrior);
+    empty.food_stacks.clear();
+    empty.turn = 0;
+    assert!(!empty.start_cook());
+    assert!(empty.item_prompt.is_none());
+    assert_eq!(empty.turn, 0);
+}

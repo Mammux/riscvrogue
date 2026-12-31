@@ -100,6 +100,16 @@ pub enum ItemKind {
     AntidoteDraught = 92,
     HeartyStew = 93,
     Jar = 94,
+    MeatRodent = 95,
+    MeatBeast = 96,
+    MeatDrake = 97,
+    MeatHumanoid = 98,
+    MeatAberration = 99,
+    CookedRodent = 100,
+    CookedBeast = 101,
+    CookedDrake = 102,
+    CookedHumanoid = 103,
+    CookedAberration = 104,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -299,7 +309,7 @@ const BOW: ItemDef = ItemDef {
 };
 
 /// Indexed by `ItemKind`, so the order must match the enum.
-pub(super) static ITEMS: [ItemDef; 95] = [
+pub(super) static ITEMS: [ItemDef; 105] = [
     ItemDef { kind: ItemKind::Potion, name: "healing potion", plural: "healing potions", ..POTION },
     ItemDef { kind: ItemKind::Gold, name: "gold", category: ItemCategory::Gold, glyph: b'$', ..PLAIN },
     ItemDef {
@@ -683,6 +693,46 @@ pub(super) static ITEMS: [ItemDef; 95] = [
         kind: ItemKind::Jar, name: "jar", plural: "jars", category: ItemCategory::Jar,
         glyph: b'&', weight: 2, min_depth: 3, ..PLAIN
     },
+    ItemDef {
+        kind: ItemKind::MeatRodent, name: "raw rodent meat", plural: "portions of raw rodent meat",
+        article: "some", nutrition: 90, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::MeatBeast, name: "raw beast meat", plural: "portions of raw beast meat",
+        article: "some", nutrition: 150, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::MeatDrake, name: "raw drake meat", plural: "portions of raw drake meat",
+        article: "some", nutrition: 170, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::MeatHumanoid, name: "raw humanoid meat",
+        plural: "portions of raw humanoid meat", article: "some", nutrition: 130, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::MeatAberration, name: "raw aberration meat",
+        plural: "portions of raw aberration meat", article: "some", nutrition: 110, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::CookedRodent, name: "cooked rodent meat",
+        plural: "portions of cooked rodent meat", article: "some", nutrition: 210, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::CookedBeast, name: "cooked beast meat",
+        plural: "portions of cooked beast meat", article: "some", nutrition: 330, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::CookedDrake, name: "cooked drake meat",
+        plural: "portions of cooked drake meat", article: "some", nutrition: 370, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::CookedHumanoid, name: "cooked humanoid meat",
+        plural: "portions of cooked humanoid meat", article: "some", nutrition: 290, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::CookedAberration, name: "cooked aberration meat",
+        plural: "portions of cooked aberration meat", article: "some", nutrition: 250, ..FOOD
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -868,6 +918,39 @@ impl ItemKind {
 
     pub(crate) fn is_jar(self) -> bool {
         self.def().category == ItemCategory::Jar
+    }
+
+    pub(crate) fn is_raw_meat(self) -> bool {
+        matches!(
+            self,
+            ItemKind::MeatRodent
+                | ItemKind::MeatBeast
+                | ItemKind::MeatDrake
+                | ItemKind::MeatHumanoid
+                | ItemKind::MeatAberration
+        )
+    }
+
+    pub(crate) fn is_cooked_meat(self) -> bool {
+        matches!(
+            self,
+            ItemKind::CookedRodent
+                | ItemKind::CookedBeast
+                | ItemKind::CookedDrake
+                | ItemKind::CookedHumanoid
+                | ItemKind::CookedAberration
+        )
+    }
+
+    pub(crate) fn cooked_meat(self) -> Option<ItemKind> {
+        match self {
+            ItemKind::MeatRodent => Some(ItemKind::CookedRodent),
+            ItemKind::MeatBeast => Some(ItemKind::CookedBeast),
+            ItemKind::MeatDrake => Some(ItemKind::CookedDrake),
+            ItemKind::MeatHumanoid => Some(ItemKind::CookedHumanoid),
+            ItemKind::MeatAberration => Some(ItemKind::CookedAberration),
+            _ => None,
+        }
     }
 
     pub(crate) fn is_magic(self) -> bool {

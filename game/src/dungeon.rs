@@ -14,6 +14,7 @@ use crate::rng::GameRng;
 mod boons;
 mod classes;
 mod combat;
+mod corpses;
 mod inventory;
 mod items;
 mod jars;
@@ -37,6 +38,7 @@ mod tests;
 pub(crate) use self::boons::*;
 pub(crate) use self::classes::*;
 pub(crate) use self::combat::*;
+pub(crate) use self::corpses::*;
 pub(crate) use self::items::*;
 pub(crate) use self::jars::*;
 use self::levels::*;
@@ -105,6 +107,8 @@ pub(crate) enum ItemPrompt {
     PutJarItem(u8),
     GetJar,
     GetJarItem(u8),
+    Butcher,
+    Cook,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -250,6 +254,7 @@ pub(crate) struct LevelSnapshot {
     pub(crate) shops: Vec<Shop>,
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
     pub(crate) notes: Vec<Note>,
+    pub(crate) corpses: Vec<Corpse>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -399,6 +404,10 @@ pub struct DungeonState {
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
     pub(crate) shops: Vec<Shop>,
+    pub(crate) corpses: Vec<Corpse>,
+    pub(crate) world_turn: u64,
+    pub(crate) tinderbox: bool,
+    pub(crate) butcher_choices: Option<Vec<usize>>,
     pub(crate) shop_at: Option<usize>,
     pub(crate) threads: Vec<plotlines::ThreadSlot>,
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
@@ -547,6 +556,10 @@ impl DungeonState {
             hidden_items,
             chests,
             shops,
+            corpses: Vec::new(),
+            world_turn: 0,
+            tinderbox: true,
+            butcher_choices: None,
             shop_at: None,
             threads,
             plot_sites: Vec::new(),
@@ -1546,6 +1559,38 @@ impl DungeonState {
                     self.item_prompt = Some(ItemPrompt::GetJarItem(jar_letter));
                 }
             }
+            ItemPrompt::Butcher => {
+                if ch == 0x1b {
+                    self.butcher_choices = None;
+                    self.set_message("Cancelled.");
+                    return;
+                }
+                let choices = self.butcher_choices.take().unwrap_or_default();
+                if !(b'a'..=b'z').contains(&letter) {
+                    self.set_message("No such corpse.");
+                    return;
+                }
+                let slot = (letter - b'a') as usize;
+                if let Some(&corpse_index) = choices.get(slot) {
+                    if self.butcher_corpse(corpse_index) {
+                        self.end_turn();
+                    }
+                } else {
+                    self.set_message("No such corpse.");
+                }
+            }
+            ItemPrompt::Cook => {
+                if ch == 0x1b {
+                    self.set_message("Cancelled.");
+                    return;
+                }
+                if self.cook_raw_meat(letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::Cook);
+                    self.replace_message("Cook which raw meat? [a-z, Esc cancels]");
+                }
+            }
             ItemPrompt::Train => {
                 let skill = match letter {
                     b'm' => Some(Skill::Melee),
@@ -1861,6 +1906,7 @@ impl DungeonState {
             shops: core::mem::take(&mut self.shops),
             plot_sites: core::mem::take(&mut self.plot_sites),
             notes: core::mem::take(&mut self.notes),
+            corpses: core::mem::take(&mut self.corpses),
         };
         self.levels[index] = Some(snapshot);
     }
@@ -1885,6 +1931,8 @@ impl DungeonState {
         self.shops = snapshot.shops;
         self.plot_sites = snapshot.plot_sites;
         self.notes = snapshot.notes;
+        self.corpses = snapshot.corpses;
+        self.tick_corpses();
         self.shop_at = None;
         self.px = pos % W;
         self.py = pos / W;
@@ -1951,6 +1999,7 @@ impl DungeonState {
         occupied.extend(self.chests.iter().map(|chest| (chest.x, chest.y)));
         spawn_traps(&mut tiles, &rooms, self.depth, &mut extras_rng, &occupied);
         self.shops = spawn_shops(&mut tiles, &rooms, self.depth, &mut extras_rng, &occupied);
+        self.corpses.clear();
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
@@ -2231,7 +2280,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 20] = [
+        const COMMANDS: [&[u8]; 22] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2252,6 +2301,8 @@ impl DungeonState {
             b"#note",
             b"#brew",
             b"#talents",
+            b"#butcher",
+            b"#cook",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2353,6 +2404,16 @@ impl DungeonState {
                     }
                     b"#talents" => {
                         self.open_talent_screen();
+                    }
+                    b"#butcher" => {
+                        self.begin_action();
+                        if self.start_butcher() {
+                            self.end_turn();
+                        }
+                    }
+                    b"#cook" => {
+                        self.begin_action();
+                        let _ = self.start_cook();
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -2458,6 +2519,7 @@ impl DungeonState {
         self.note_edit = None;
         self.travel_choices = None;
         self.talent_screen = false;
+        self.butcher_choices = None;
     }
 
     fn close_spell_help(&mut self) {
@@ -2698,11 +2760,13 @@ impl DungeonState {
 
     fn end_turn(&mut self) {
         self.turn += 1;
+        self.world_turn = self.world_turn.wrapping_add(1);
         if self.pray_cooldown > 0 {
             self.pray_cooldown -= 1;
         }
         self.tick_jars();
         self.tick_talent_cooldowns();
+        self.tick_corpses();
         self.check_house_awareness();
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
@@ -3152,6 +3216,7 @@ impl GameState for DungeonState {
                     self.money_drop_input = None;
                     self.note_edit = None;
                     self.travel_choices = None;
+                    self.butcher_choices = None;
                     self.command_buf.clear();
                     self.confirm_quit = false;
                     self.look_cursor = None;
@@ -3315,6 +3380,11 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'v') => {
                         self.open_talent_screen();
+                    }
+                    GameKey::Char(b'B') => {
+                        if self.start_butcher() {
+                            self.end_turn();
+                        }
                     }
                     GameKey::Char(b'e') => {
                         self.options.inventory_open = true;

@@ -661,6 +661,13 @@ impl DungeonState {
                     effect
                 ));
             }
+            if stack.kind.is_raw_meat() {
+                return Some(alloc::format!(
+                    "{}: eating it raw restores {} satiety and may cause disease; cooking makes it safe and more filling.",
+                    stack.name(),
+                    stack.kind.food_nutrition()
+                ));
+            }
             return Some(alloc::format!(
                 "{}: eating one restores {} satiety.",
                 stack.name(),
@@ -1020,7 +1027,10 @@ impl DungeonState {
         };
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
-        if matches!(kind, ItemKind::FoodMeat | ItemKind::FoodJerky) {
+        if matches!(kind, ItemKind::FoodMeat | ItemKind::FoodJerky)
+            || kind.is_raw_meat()
+            || kind.is_cooked_meat()
+        {
             self.break_conduct(CONDUCT_VEGETARIAN);
         }
         self.food_stacks[index].count -= 1;
@@ -1060,7 +1070,17 @@ impl DungeonState {
             ));
         } else {
             self.satiety = (self.satiety + kind.food_nutrition()).min(MAX_SATIETY);
-            self.set_message(&alloc::format!("You eat the {}.", kind.name()));
+            let mut msg = alloc::format!("You eat the {}.", kind.name());
+            if kind.is_raw_meat()
+                && !self.diseased
+                && self.resistance_mask() & RESIST_DISEASE == 0
+                && self.rng.next_u32() % 100 < 30
+            {
+                self.diseased = true;
+                self.hit_points = self.hit_points.min(self.max_hp());
+                msg.push_str(" Your stomach turns; you feel diseased.");
+            }
+            self.set_message(&msg);
             self.record_debug(alloc::format!(
                 "Player ate {} (satiety {} -> {}/{}).",
                 kind.name(),

@@ -279,6 +279,18 @@ features implemented by the game:
   Pathfinding and interrupts match auto-explore, and travel stops on arrival.
   In look mode (`/` or `:`), `t` travels to the cursor tile, and `N` adds a
   note to the cursor tile. Travel refuses unexplored or known-trap targets.
+- `B` or `#butcher`: butcher a fresh corpse on your tile or an adjacent tile
+  (a chooser opens if several are nearby). Requires an equipped bladed melee
+  weapon; blunt weapons or bare hands refuse without spending a turn.
+  Butchering takes one turn and yields 2 portions of raw meat on your tile
+  (subject to auto-pickup). Mortal monsters leave a corpse on death that stays
+  fresh for 200 turns, is rotten for the next 20 turns, then disappears; undead
+  leave no corpse. Rotten corpses cannot be butchered.
+- `#cook`: cook one raw meat stack into cooked meat (higher satiety, no disease
+  risk), selecting the raw meat from your food stacks. You need a carried
+  starter tinderbox (all classes begin with one) or a nearby campfire. Cooking
+  takes one turn and does nothing without heat or raw meat. Eating raw meat
+  gives less satiety and can cause disease.
 - `v` or `#talents`: open the full-screen talent tree. Every level-up after
   level 1 grants 1 talent point. Each class has three base branches of passive
   and active talents plus two level-10 path talents; entry letters `a`-`h`
@@ -851,7 +863,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 45.
+on the current floor are stored in the save. The save format version is 46.
 
 ## Monsters
 

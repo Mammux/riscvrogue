@@ -254,6 +254,17 @@ impl DungeonState {
                 } else if let Some(site) = self.plot_site_at(x, y) {
                     let color = if visible { 93 } else { 90 };
                     self.draw_tile(ctx, site.kind.glyph(), color);
+                } else if self
+                    .corpses
+                    .iter()
+                    .any(|corpse| corpse.x as usize == x && corpse.y as usize == y)
+                {
+                    let rotten = self
+                        .corpses
+                        .iter()
+                        .filter(|corpse| corpse.x as usize == x && corpse.y as usize == y)
+                        .all(|corpse| self.corpse_rotten(corpse));
+                    self.draw_tile(ctx, b'%', if rotten { 90 } else { 37 });
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -337,6 +348,29 @@ impl DungeonState {
             line(ctx, row, 90, "Esc cancel");
             return;
         }
+        if matches!(self.item_prompt, Some(ItemPrompt::Butcher)) {
+            line(ctx, row, 96, "BUTCHER");
+            row += 1;
+            if let Some(choices) = &self.butcher_choices {
+                for (index, &corpse_index) in choices.iter().enumerate() {
+                    if row > 25 || corpse_index >= self.corpses.len() {
+                        break;
+                    }
+                    let text = alloc::format!(
+                        "{} - {}",
+                        (b'a' + index as u8) as char,
+                        self.corpse_description(&self.corpses[corpse_index])
+                    );
+                    line(ctx, row, 97, &text);
+                    row += 1;
+                }
+            }
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 90, "Esc cancel");
+            return;
+        }
         if let Some(choices) = &self.travel_choices {
             line(ctx, row, 96, "TRAVEL");
             row += 1;
@@ -387,6 +421,7 @@ impl DungeonState {
                 "Talents: v or #talents",
                 "Boons: #boons  Brew: #brew",
                 "Jars: p put   g get",
+                "Butcher: B   Cook: #cook",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -647,6 +682,8 @@ impl DungeonState {
                         ItemPrompt::PutJarItem(_) => "Put which item? [a-z]",
                         ItemPrompt::GetJar => "Get from which jar? [a-z]",
                         ItemPrompt::GetJarItem(_) => "Take which item? [a-z]",
+                        ItemPrompt::Butcher => "Butcher which corpse? [a-z]",
+                        ItemPrompt::Cook => "Cook which raw meat? [a-z]",
                     },
                 );
                 row += 1;
@@ -1359,6 +1396,7 @@ impl DungeonState {
             || self.monster_list
             || self.travel_choices.is_some()
             || self.note_edit.is_some()
+            || self.butcher_choices.is_some()
         {
             self.render_side_panel(ctx);
         }

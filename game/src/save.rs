@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, TALENTS, TALENT_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, Corpse, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, TALENTS, TALENT_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 45;
+const VERSION: u16 = 46;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -133,6 +133,17 @@ fn push_notes(out: &mut Vec<u8>, notes: &[Note]) {
     }
 }
 
+fn push_corpses(out: &mut Vec<u8>, corpses: &[Corpse]) {
+    push_u16(out, corpses.len().min(512) as u16);
+    for corpse in corpses.iter().take(512) {
+        out.push(corpse.x);
+        out.push(corpse.y);
+        out.push(corpse.kind as u8);
+        out.push(corpse.meat as u8);
+        push_u64(out, corpse.rot_turn);
+    }
+}
+
 fn push_level_snapshot(out: &mut Vec<u8>, level: &LevelSnapshot) {
     push_u64(out, level.seed);
     push_u64(out, level.turn);
@@ -169,6 +180,7 @@ fn push_level_snapshot(out: &mut Vec<u8>, level: &LevelSnapshot) {
     }
     push_plot_sites(out, &level.plot_sites);
     push_notes(out, &level.notes);
+    push_corpses(out, &level.corpses);
 }
 
 pub fn encode(state: &DungeonState) -> Vec<u8> {
@@ -176,6 +188,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
     push_u32(&mut payload, state.deepest_depth);
+    push_u64(&mut payload, state.world_turn);
+    payload.push(state.tinderbox as u8);
     push_u32(&mut payload, state.unique_mask);
     push_u16(&mut payload, state.mythic_mask.len() as u16);
     for word in &state.mythic_mask {
@@ -277,6 +291,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     push_u16(&mut payload, state.lit.len() as u16);
     payload.extend(state.lit.iter().map(|&l| l as u8));
     push_notes(&mut payload, &state.notes);
+    push_corpses(&mut payload, &state.corpses);
     push_u16(&mut payload, state.monsters.len() as u16);
     for monster in &state.monsters {
         push_monster(&mut payload, monster);
@@ -544,6 +559,30 @@ impl<'a> Reader<'a> {
         }
         Some(notes)
     }
+    fn corpses(&mut self) -> Option<Vec<Corpse>> {
+        let count = self.u16()? as usize;
+        if count > 512 {
+            return None;
+        }
+        let mut corpses = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (x, y) = self.position()?;
+            let kind = MonsterKind::from_u8(self.u8()?)?;
+            let meat = ItemKind::from_u8(self.u8()?)?;
+            if !meat.is_raw_meat() {
+                return None;
+            }
+            let rot_turn = self.u64()?;
+            corpses.push(Corpse {
+                x: x as u8,
+                y: y as u8,
+                kind,
+                meat,
+                rot_turn,
+            });
+        }
+        Some(corpses)
+    }
     fn level_snapshot(&mut self) -> Option<LevelSnapshot> {
         let seed = self.u64()?;
         let turn = self.u64()?;
@@ -597,6 +636,7 @@ impl<'a> Reader<'a> {
             .collect::<Option<Vec<_>>>()?;
         let plot_sites = self.plot_sites()?;
         let notes = self.notes()?;
+        let corpses = self.corpses()?;
         Some(LevelSnapshot {
             seed,
             turn,
@@ -610,6 +650,7 @@ impl<'a> Reader<'a> {
             shops,
             plot_sites,
             notes,
+            corpses,
         })
     }
     fn bonus(&mut self) -> Option<u8> {
@@ -762,6 +803,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if deepest_depth < depth {
         return None;
     }
+    let world_turn = r.u64()?;
+    let tinderbox = r.u8()? != 0;
     let unique_mask = r.u32()?;
     let myth_mask_len = r.u16()? as usize;
     if myth_mask_len != (MYTH_ITEMS.len() + 63) / 64 {
@@ -1051,6 +1094,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let lit: Vec<bool> = r.take(lit_len)?.iter().map(|&b| b != 0).collect();
     let notes = r.notes()?;
+    let corpses = r.corpses()?;
 
     let monster_len = r.u16()? as usize;
     if monster_len > W * H {
@@ -1166,6 +1210,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         seed,
         depth,
         deepest_depth,
+        world_turn,
+        tinderbox,
         levels,
         unique_mask,
         mythic_mask,
@@ -1201,6 +1247,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         hidden_items,
         chests,
         shops,
+        corpses,
+        butcher_choices: None,
         shop_at: None,
         threads,
         plot_sites,
