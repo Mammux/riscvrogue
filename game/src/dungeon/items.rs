@@ -110,6 +110,7 @@ pub enum ItemKind {
     CookedDrake = 102,
     CookedHumanoid = 103,
     CookedAberration = 104,
+    ScrollRecall = 105,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -309,7 +310,7 @@ const BOW: ItemDef = ItemDef {
 };
 
 /// Indexed by `ItemKind`, so the order must match the enum.
-pub(super) static ITEMS: [ItemDef; 105] = [
+pub(super) static ITEMS: [ItemDef; 106] = [
     ItemDef { kind: ItemKind::Potion, name: "healing potion", plural: "healing potions", ..POTION },
     ItemDef { kind: ItemKind::Gold, name: "gold", category: ItemCategory::Gold, glyph: b'$', ..PLAIN },
     ItemDef {
@@ -733,6 +734,10 @@ pub(super) static ITEMS: [ItemDef; 105] = [
         kind: ItemKind::CookedAberration, name: "cooked aberration meat",
         plural: "portions of cooked aberration meat", article: "some", nutrition: 250, ..FOOD
     },
+    ItemDef {
+        kind: ItemKind::ScrollRecall, name: "word of recall scroll",
+        spell: "word of recall", min_depth: 3, ..SCROLL
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -884,6 +889,7 @@ impl ItemKind {
             ItemKind::ScrollEnchantWeapon,
             ItemKind::ScrollDestroyWeapon,
             ItemKind::ScrollIdentify,
+            ItemKind::ScrollRecall,
         ]
         .iter()
         .position(|&kind| kind == self)

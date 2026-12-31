@@ -422,7 +422,7 @@ impl DungeonState {
                 "Boons: #boons  Brew: #brew",
                 "Jars: p put   g get",
                 "Butcher: B   Cook: #cook",
-                "History: #history (Esc closes)",
+                "History: #history  Stash: #stash (depth 1)",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -1380,6 +1380,10 @@ impl DungeonState {
         }
         if self.world_history_open {
             self.render_world_history(ctx);
+            return;
+        }
+        if self.stash_open {
+            self.render_stash(ctx);
             return;
         }
         if self.options.history_open {

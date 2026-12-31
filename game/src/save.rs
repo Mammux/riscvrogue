@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 48;
+const VERSION: u16 = 49;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -234,6 +234,11 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, deed.depth);
         push_u32(&mut payload, deed.turn);
     }
+    push_u16(&mut payload, state.stash.len().min(1024) as u16);
+    for item in state.stash.iter().take(1024) {
+        push_item(&mut payload, item);
+    }
+    push_u32(&mut payload, state.recall_depth);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
     payload.push(state.py as u8);
@@ -939,6 +944,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             turn: r.u32()?,
         });
     }
+    let stash = r.items()?;
+    let recall_depth = r.u32()?;
     let slots = ((2 + level / 10).min(8) as usize).min(prepared_raw.len());
     let mut prepared_actives: Vec<u8> = Vec::new();
     for id in prepared_raw {
@@ -986,10 +993,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         potion_stacks.push(PotionStack { kind, count, letter, myth_id });
     }
     let scrolls_identified = r.u8()?;
-    if scrolls_identified & !0b1_1111 != 0 {
+    if scrolls_identified & !0b11_1111 != 0 {
         return None;
     }
-    let mut scroll_labels = [0u8; 5];
+    let mut scroll_labels = [0u8; 6];
     for index in 0..scroll_labels.len() {
         let label = r.u8()?;
         if label as usize >= SCROLL_LABELS.len() {
@@ -1279,6 +1286,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         deeds,
         world_history_open: false,
         world_history_page: 0,
+        stash,
+        recall_depth,
+        stash_open: false,
+        stash_page: 0,
         pray_cooldown,
         level,
         choosing_class: false,

@@ -286,6 +286,19 @@ features implemented by the game:
   (subject to auto-pickup). Mortal monsters leave a corpse on death that stays
   fresh for 200 turns, is rotten for the next 20 turns, then disappears; undead
   leave no corpse. Rotten corpses cannot be butchered.
+- `#stash`: open the two-pane home vault on depth 1 (no turn cost). Lowercase
+  letters deposit a carried stack or gear into unlimited storage; uppercase
+  letters withdraw from the current vault page (`<`/`>` page, Esc/q close).
+  The vault persists in saves independent of the current level. (This is the
+  design's reduced-scope home vault: the full depth-0 town was deferred, so
+  new games still begin on depth 1.)
+- Word of Recall scrolls (a sixth scroll spell with its own randomized
+  alias) teleport from any deeper dungeon depth back to the depth-1 home
+  vault, remembering `recall_depth`; reading one on depth 1 returns to that
+  remembered (or deepest) depth with its level state intact. They consume a
+  scroll, take a turn when read, and award no depth XP. A recall scroll read
+  on depth 1 before any deeper depth is reached refuses without being
+  consumed.
 - `#cook`: cook one raw meat stack into cooked meat (higher satiety, no disease
   risk), selecting the raw meat from your food stacks. You need a carried
   starter tinderbox (all classes begin with one) or a nearby campfire. Cooking
@@ -627,7 +640,8 @@ before); Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
 Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell stack like potions in a single inventory slot
 with a sticky letter.
 
-At the start of each new game, the five scroll spells are assigned distinct
+At the start of each new game, the six scroll spells (including Word of Recall)
+are assigned distinct
 gibberish aliases at random from a fixed pool (for example `scroll labeled AB
 RACA DABRA` and `scroll labeled KAZAM ZOT BAM`). The random alias mapping is
 stored in the save file. Until the player reads a scroll of a spell for the
@@ -863,7 +877,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 48.
+on the current floor are stored in the save. The save format version is 49.
 
 ## Monsters
 

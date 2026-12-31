@@ -6852,8 +6852,9 @@ fn unidentified_scroll_labels_are_randomized_per_game() {
         ItemKind::ScrollEnchantWeapon,
         ItemKind::ScrollDestroyWeapon,
         ItemKind::ScrollIdentify,
+        ItemKind::ScrollRecall,
     ];
-    let mut seen: Vec<[u8; 5]> = Vec::new();
+    let mut seen: Vec<[u8; 6]> = Vec::new();
     for seed in 0..64u64 {
         let state = DungeonState::new_with_seed(seed);
         let labels = state.scroll_labels;
@@ -11505,4 +11506,132 @@ fn reputation_deeds_and_mythic_lore_survive_saves() {
     myth.items[0].kind = ItemKind::Potion;
     assert!(myth.pick_item_at(0));
     assert!(myth.deeds.iter().any(|deed| deed.kind == DEED_MYTHIC && deed.id == 1));
+}
+
+#[test]
+fn home_vault_deposits_and_withdraws_gear_and_stacks_and_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.items.clear();
+    state.stash.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.scroll_stacks.clear();
+    state.jars.clear();
+    state.equipment = [None; SLOT_COUNT];
+    let mut sword = Gear::with_bonus(ItemKind::IronLongsword, 2);
+    sword.letter = b'a';
+    state.inventory.push(sword);
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 3,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedBeast,
+        count: 2,
+        letter: b'c',
+        myth_id: 0,
+    });
+    assert!(state.stash_deposit(b'a'));
+    assert!(state.stash_deposit(b'b'));
+    assert!(state.stash_deposit(b'c'));
+    assert!(state.inventory.is_empty());
+    assert!(state.potion_stacks.is_empty());
+    assert!(state.food_stacks.is_empty());
+    assert_eq!(state.stash.len(), 3);
+
+    // Withdraw stack and gear via the vault handler (uppercase letters).
+    assert!(state.stash_withdraw(1));
+    assert_eq!(state.potion_stacks.len(), 1);
+    assert_eq!(state.potion_stacks[0].count, 3);
+    assert!(state.stash_withdraw(1));
+    assert_eq!(state.food_stacks[0].kind, ItemKind::CookedBeast);
+    assert_eq!(state.food_stacks[0].count, 2);
+    assert!(state.stash_withdraw(0));
+    assert_eq!(state.inventory.len(), 1);
+    assert_eq!(state.inventory[0].kind, ItemKind::IronLongsword);
+    assert_eq!(state.inventory[0].bonus, 2);
+    assert!(state.inventory[0].bonus_known);
+
+    state.open_stash();
+    assert!(state.stash_open);
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("HOME VAULT"), "{text}");
+    assert!(text.contains("STASH"), "{text}");
+    assert!(text.contains("CARRIED"), "{text}");
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.stash_open);
+
+    // Deposit the sword via the UI letter and serialize.
+    state.open_stash();
+    let sword_letter = state.inventory[0].letter;
+    tick_keys(&mut state, &[sword_letter]);
+    assert!(state.inventory.is_empty());
+    assert!(state.stash.iter().any(|item| item.kind == ItemKind::IronLongsword));
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.stash_open);
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("stash survives save");
+    assert_eq!(loaded.stash, state.stash);
+    assert_eq!(loaded.recall_depth, state.recall_depth);
+}
+
+#[test]
+fn word_of_recall_travels_between_depth_one_and_deepest_levels() {
+    let mut state = DungeonState::new_with_seed(0x5151);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.scroll_stacks.clear();
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.jars.clear();
+    assert_eq!(state.depth, 1);
+    // Refuses at depth 1 before any deeper depth is known.
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollRecall,
+        count: 1,
+        letter: b'a',
+    });
+    assert!(!state.read_scroll(b'a'));
+    assert_eq!(state.scroll_stacks[0].count, 1);
+
+    // Leave a marker on depth 1, descend, and recall back from depth 2.
+    state.tiles[0] = TILE_WALL;
+    state.descend();
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.deepest_depth, 2);
+    let xp_after_descent = state.xp;
+    state.tiles[1] = TILE_CAMPFIRE;
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollRecall,
+        count: 1,
+        letter: b'b',
+    });
+    assert!(state.read_scroll(b'b'));
+    assert_eq!(state.depth, 1);
+    assert_eq!(state.recall_depth, 2);
+    assert_eq!(state.tiles[0], TILE_WALL);
+    assert_eq!(state.deepest_depth, 2);
+    assert_eq!(state.xp, xp_after_descent);
+    assert!(state
+        .scroll_stacks
+        .iter()
+        .all(|stack| stack.kind != ItemKind::ScrollRecall || stack.count == 1));
+
+    // Recall from depth 1 returns to depth 2 with its level state intact.
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollRecall,
+        count: 1,
+        letter: b'c',
+    });
+    assert!(state.read_scroll(b'c'));
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.tiles[1], TILE_CAMPFIRE);
+    assert_eq!(state.xp, xp_after_descent);
+    assert_eq!(state.deepest_depth, 2);
+    assert!(state.is_scroll_identified(ItemKind::ScrollRecall));
+    assert!(SCROLL_LABELS.contains(&state.scroll_label(ItemKind::ScrollRecall)));
 }

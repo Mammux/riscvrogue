@@ -1088,9 +1088,9 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
     }
 }
 
-pub(super) fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 5] {
+pub(super) fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 6] {
     let count = SCROLL_LABELS.len();
-    let mut labels = [0u8; 5];
+    let mut labels = [0u8; 6];
     let mut selected = 0usize;
     while selected < labels.len() {
         let candidate = (rng.next_u32() as usize % count) as u8;
@@ -1195,6 +1195,20 @@ pub(super) fn spawn_items<R: RngCore>(
                 0,
                 0,
                 jar_kind as u16,
+                0,
+                Blessing::Uncursed,
+            );
+        }
+        if depth >= 3 && rng.next_u32() % 100 < 8 {
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                ItemKind::ScrollRecall,
+                0,
+                0,
+                0,
                 0,
                 Blessing::Uncursed,
             );

@@ -31,6 +31,7 @@ mod spawn;
 mod spells;
 mod talents;
 mod text;
+mod town;
 mod threads;
 mod travel;
 mod vision;
@@ -418,7 +419,7 @@ pub struct DungeonState {
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
     pub(crate) scrolls_identified: u8,
-    pub(crate) scroll_labels: [u8; 5],
+    pub(crate) scroll_labels: [u8; 6],
     pub(crate) food_stacks: Vec<FoodStack>,
     pub(crate) jars: Vec<Jar>,
     pub(crate) satiety: i32,
@@ -474,6 +475,10 @@ pub struct DungeonState {
     pub(crate) deeds: Vec<Deed>,
     pub(crate) world_history_open: bool,
     pub(crate) world_history_page: usize,
+    pub(crate) stash: Vec<Item>,
+    pub(crate) recall_depth: u32,
+    pub(crate) stash_open: bool,
+    pub(crate) stash_page: usize,
 }
 
 impl DungeonState {
@@ -633,6 +638,10 @@ impl DungeonState {
             deeds: Vec::new(),
             world_history_open: false,
             world_history_page: 0,
+            stash: Vec::new(),
+            recall_depth: 0,
+            stash_open: false,
+            stash_page: 0,
         };
         state.place_plot_sites(&rooms);
         state
@@ -2306,7 +2315,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 23] = [
+        const COMMANDS: [&[u8]; 24] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2330,6 +2339,7 @@ impl DungeonState {
             b"#butcher",
             b"#cook",
             b"#history",
+            b"#stash",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2445,6 +2455,9 @@ impl DungeonState {
                     b"#history" => {
                         self.open_world_history();
                     }
+                    b"#stash" => {
+                        self.open_stash();
+                    }
                     b"#examine" => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Examine);
@@ -2551,6 +2564,7 @@ impl DungeonState {
         self.talent_screen = false;
         self.butcher_choices = None;
         self.world_history_open = false;
+        self.stash_open = false;
     }
 
     fn close_spell_help(&mut self) {
@@ -3259,6 +3273,7 @@ impl GameState for DungeonState {
                     self.shop_at = None;
                     self.talent_screen = false;
                     self.world_history_open = false;
+                    self.stash_open = false;
                     if cancelling_prompt {
                         self.replace_message("Cancelled.");
                     } else if cancelling_fire {
@@ -3279,6 +3294,8 @@ impl GameState for DungeonState {
                 self.handle_talent_key(key);
             } else if self.world_history_open {
                 self.handle_world_history_key(key);
+            } else if self.stash_open {
+                self.handle_stash_key(key);
             } else if self.note_edit.is_some() {
                 self.handle_note_edit(key);
             } else if self.travel_choices.is_some() {

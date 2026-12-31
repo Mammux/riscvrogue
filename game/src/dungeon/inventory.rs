@@ -622,6 +622,9 @@ impl DungeonState {
                 ItemKind::ScrollIdentify => {
                     "reading it reveals the identity of one other unidentified item chosen by inventory letter; currently only unidentified scrolls can be targeted"
                 }
+                ItemKind::ScrollRecall => {
+                    "reading it returns you from the dungeon to the depth-1 home vault, or from the vault back to your deepest recall point"
+                }
                 _ => "it has no known effect",
             };
             return Some(alloc::format!(
@@ -1108,6 +1111,9 @@ impl DungeonState {
             return false;
         };
         let kind = self.scroll_stacks[index].kind;
+        if kind == ItemKind::ScrollRecall {
+            return self.read_recall_scroll(index);
+        }
         self.break_conduct(CONDUCT_ILLITERATE);
         let was_identified = self.is_scroll_identified(kind);
         let old_name = self.scroll_display_name(kind, was_identified);
