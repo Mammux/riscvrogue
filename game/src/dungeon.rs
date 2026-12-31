@@ -2519,6 +2519,8 @@ const MIN_ROOM_H: i32 = 3;
 const FLAME_LIGHT_RADIUS: i32 = 2;
 const CAMPFIRE_LIGHT_RADIUS: i32 = 3;
 const MAX_SATIETY: i32 = 600;
+/// Within 50 points of the maximum counts as almost completely full.
+const EAT_FORBIDDEN_AT_SATIETY: i32 = 550;
 const HUNGER_PER_TURN: i32 = 1;
 const HUNGER_WELL_FED_ABOVE: i32 = 400;
 const HUNGER_HUNGRY_AT: i32 = 250;
@@ -2594,6 +2596,30 @@ pub(crate) const SCROLL_LABELS: [&str; 10] = [
     "RAZZMATAZZ FOOM",
     "WIBBLE WOBBLE",
     "MUMBO JUMBO",
+];
+
+/// Ability labels in score order: STR, DEX, CON, INT, WIS, CHA.
+const ABILITY_NAMES: [&str; 6] = [
+    "Strength",
+    "Dexterity",
+    "Constitution",
+    "Intelligence",
+    "Wisdom",
+    "Charisma",
+];
+
+/// Inclusive starting ranges in ability order, indexed by `CharacterClass`
+/// discriminant: Warrior, Rogue, Paladin, Wizard, Cleric, Ranger, Bard,
+/// Druid. Every range spans three values and every class averages 64 points.
+const CLASS_STAT_RANGES: [[(i32, i32); 6]; 8] = [
+    [(15, 17), (10, 12), (12, 14), (7, 9), (8, 10), (6, 8)],
+    [(9, 11), (15, 17), (10, 12), (9, 11), (7, 9), (8, 10)],
+    [(10, 12), (10, 12), (11, 13), (6, 8), (13, 15), (8, 10)],
+    [(7, 9), (10, 12), (9, 11), (15, 17), (9, 11), (8, 10)],
+    [(10, 12), (8, 10), (11, 13), (8, 10), (14, 16), (7, 9)],
+    [(9, 11), (15, 17), (10, 12), (8, 10), (9, 11), (7, 9)],
+    [(7, 9), (10, 12), (10, 12), (9, 11), (8, 10), (14, 16)],
+    [(9, 11), (9, 11), (11, 13), (8, 10), (14, 16), (7, 9)],
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5028,6 +5054,10 @@ impl DungeonState {
             }
             return false;
         };
+        if self.satiety >= EAT_FORBIDDEN_AT_SATIETY {
+            self.set_message("You are too full to eat.");
+            return false;
+        }
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
         self.food_stacks[index].count -= 1;
@@ -9761,6 +9791,15 @@ impl DungeonState {
         self.xp = self.xp.saturating_add(amount.max(0));
         while self.xp >= Self::xp_for_next_level(self.level) {
             self.level += 1;
+            let mut msg = alloc::string::String::from("You attain level ");
+            msg.push_str(&alloc::format!("{}!", self.level));
+            self.set_message(&msg);
+            // Levels 3, 5, 7, ... grant one ability point. This happens
+            // before the level's HP/mana gain so a primary-stat increase can
+            // widen the pool that gain is applied to.
+            if self.level >= 3 && self.level % 2 == 1 {
+                self.grant_level_ability_increase();
+            }
             self.hit_points = (self.hit_points + 4).min(self.max_hp());
             match self.class {
                 CharacterClass::Wizard
@@ -9774,9 +9813,6 @@ impl DungeonState {
                 }
                 _ => {}
             }
-            let mut msg = alloc::string::String::from("You attain level ");
-            msg.push_str(&alloc::format!("{}!", self.level));
-            self.set_message(&msg);
         }
         if self.level >= 10 && self.class_path.is_none() && !self.choosing_path {
             self.choosing_path = true;
@@ -9784,19 +9820,66 @@ impl DungeonState {
         }
     }
 
-    fn roll_starting_stats(&mut self) {
-        let mut stats = [0i32; 6];
-        for stat in &mut stats {
-            *stat = 8 + (self.rng.next_u32() % 4) as i32;
+    /// Choose one ability to raise by one point. Scores below the class's
+    /// upper range bound are weighted more heavily: bottom of range 3x,
+    /// middle 2x, top (or above) 1x. There is no cap, so every ability can
+    /// still be raised once it reaches the top of its range.
+    fn grant_level_ability_increase(&mut self) {
+        let ranges = CLASS_STAT_RANGES[self.class as usize];
+        let stats = [
+            self.strength,
+            self.dexterity,
+            self.constitution,
+            self.intelligence,
+            self.wisdom,
+            self.charisma,
+        ];
+        let mut weights = [0u32; 6];
+        let mut total = 0u32;
+        for index in 0..6 {
+            let deficit = (ranges[index].1 - stats[index]).clamp(0, 5) as u32;
+            weights[index] = deficit + 1;
+            total += weights[index];
         }
-        let primary = match self.class {
-            CharacterClass::Warrior => 0,
-            CharacterClass::Rogue | CharacterClass::Ranger => 1,
-            CharacterClass::Paladin | CharacterClass::Cleric | CharacterClass::Druid => 4,
-            CharacterClass::Wizard => 3,
-            CharacterClass::Bard => 5,
-        };
-        stats[primary] = 12 + (self.rng.next_u32() % 4) as i32;
+        let mut roll = self.rng.next_u32() % total;
+        let mut chosen = 5usize;
+        for (index, weight) in weights.iter().enumerate() {
+            if roll < *weight {
+                chosen = index;
+                break;
+            }
+            roll -= *weight;
+        }
+        let new_value = stats[chosen] + 1;
+        match chosen {
+            0 => self.strength = new_value,
+            1 => self.dexterity = new_value,
+            2 => self.constitution = new_value,
+            3 => self.intelligence = new_value,
+            4 => self.wisdom = new_value,
+            _ => self.charisma = new_value,
+        }
+        self.set_message(&alloc::format!(
+            "{} increases to {}.",
+            ABILITY_NAMES[chosen],
+            new_value
+        ));
+        self.record_debug(alloc::format!(
+            "Level-up ability increase: {} {} -> {}.",
+            ABILITY_NAMES[chosen],
+            stats[chosen],
+            new_value
+        ));
+    }
+
+    fn roll_starting_stats(&mut self) {
+        let ranges = CLASS_STAT_RANGES[self.class as usize];
+        let mut stats = [0i32; 6];
+        for (index, stat) in stats.iter_mut().enumerate() {
+            let (low, high) = ranges[index];
+            let span = (high - low + 1) as u32;
+            *stat = low + (self.rng.next_u32() % span) as i32;
+        }
         self.strength = stats[0];
         self.dexterity = stats[1];
         self.constitution = stats[2];
@@ -10146,6 +10229,7 @@ impl DungeonState {
             }
         };
         let muting_eat = matches!(self.item_prompt, Some(ItemPrompt::Eat));
+        let muting_food = muting_eat && self.satiety >= EAT_FORBIDDEN_AT_SATIETY;
         let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
         let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
         let muting_drop = matches!(self.item_prompt, Some(ItemPrompt::Drop));
@@ -10290,7 +10374,12 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_quaff || muting_equip);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_food || muting_quaff || muting_equip,
+                    );
                     row += 1;
                 }
                 if let Some(gear) = self.inventory.iter().find(|gear| gear.letter == letter) {
@@ -18029,20 +18118,25 @@ mod tests {
     }
 
     #[test]
-    fn starting_stats_are_randomized_and_favour_the_class_stat() {
-        let mut seen_different = false;
-        let mut first = None;
-        for seed in 0..30u64 {
-            for class in [
-                CharacterClass::Warrior,
-                CharacterClass::Rogue,
-                CharacterClass::Paladin,
-                CharacterClass::Wizard,
-                CharacterClass::Cleric,
-                CharacterClass::Ranger,
-                CharacterClass::Bard,
-                CharacterClass::Druid,
-            ] {
+    fn starting_stats_use_the_class_ranges_and_have_equal_expected_totals() {
+        for class in [
+            CharacterClass::Warrior,
+            CharacterClass::Rogue,
+            CharacterClass::Paladin,
+            CharacterClass::Wizard,
+            CharacterClass::Cleric,
+            CharacterClass::Ranger,
+            CharacterClass::Bard,
+            CharacterClass::Druid,
+        ] {
+            let ranges = CLASS_STAT_RANGES[class as usize];
+            // Twice the expected total is the sum of every low+high.
+            let twice_expected_total: i32 = ranges.iter().map(|&(lo, hi)| lo + hi).sum();
+            assert_eq!(twice_expected_total, 128, "{class:?}");
+            let mut seen = [[false; 3]; 6];
+            let mut first = None;
+            let mut different = false;
+            for seed in 0..80u64 {
                 let mut state = DungeonState::new_with_seed(seed);
                 state.select_class(class);
                 let stats = [
@@ -18053,35 +18147,140 @@ mod tests {
                     state.wisdom,
                     state.charisma,
                 ];
-                let primary = match class {
-                    CharacterClass::Warrior => stats[0],
-                    CharacterClass::Rogue | CharacterClass::Ranger => stats[1],
-                    CharacterClass::Paladin | CharacterClass::Cleric | CharacterClass::Druid => stats[4],
-                    CharacterClass::Wizard => stats[3],
-                    CharacterClass::Bard => stats[5],
-                };
-                assert!((12..=15).contains(&primary));
                 for (index, value) in stats.iter().enumerate() {
-                    if index != match class {
-                        CharacterClass::Warrior => 0,
-                        CharacterClass::Rogue | CharacterClass::Ranger => 1,
-                        CharacterClass::Paladin | CharacterClass::Cleric | CharacterClass::Druid => 4,
-                        CharacterClass::Wizard => 3,
-                        CharacterClass::Bard => 5,
-                    } {
-                        assert!((8..=11).contains(value));
-                        assert!(primary > *value);
-                    }
+                    let (low, high) = ranges[index];
+                    assert!(value >= &low && value <= &high, "{class:?} stat {index} = {value}");
+                    seen[index][(*value - low) as usize] = true;
                 }
                 assert_eq!(state.hit_points, state.max_hp());
                 if first.is_none() {
                     first = Some(stats);
                 } else if first != Some(stats) {
-                    seen_different = true;
+                    different = true;
                 }
             }
+            assert!(different, "stats should vary between games for {class:?}");
+            assert!(seen.iter().all(|values| values.iter().all(|seen| *seen)));
         }
-        assert!(seen_different, "stats should vary between games");
+    }
+
+    #[test]
+    fn odd_levels_from_three_grant_one_ability_point() {
+        let stats = |state: &DungeonState| {
+            [
+                state.strength,
+                state.dexterity,
+                state.constitution,
+                state.intelligence,
+                state.wisdom,
+                state.charisma,
+            ]
+        };
+        let mut state = DungeonState::new_with_seed(42);
+        state.select_class(CharacterClass::Warrior);
+        let start = stats(&state);
+        state.gain_xp(20);
+        assert_eq!(state.level, 2);
+        assert_eq!(stats(&state), start, "level 2 grants no ability point");
+
+        state.gain_xp(60);
+        assert_eq!(state.level, 3);
+        let level3 = stats(&state);
+        let changed: Vec<usize> = (0..6).filter(|&index| level3[index] != start[index]).collect();
+        assert_eq!(changed.len(), 1, "level 3 should raise exactly one ability");
+        let chosen = changed[0];
+        assert_eq!(level3[chosen], start[chosen] + 1);
+        for index in 0..6 {
+            if index != chosen {
+                assert_eq!(level3[index], start[index]);
+            }
+        }
+        assert_eq!(level3.iter().sum::<i32>(), start.iter().sum::<i32>() + 1);
+        assert!(last_message(&state).contains("increases to"));
+
+        state.gain_xp(DungeonState::xp_for_next_level(3) - state.xp);
+        assert_eq!(state.level, 4);
+        assert_eq!(stats(&state), level3, "level 4 grants no ability point");
+        state.gain_xp(DungeonState::xp_for_next_level(4) - state.xp);
+        assert_eq!(state.level, 5);
+        assert_eq!(stats(&state).iter().sum::<i32>(), level3.iter().sum::<i32>() + 1);
+    }
+
+    #[test]
+    fn lower_abilities_are_more_likely_to_increase_on_level_up() {
+        let mut state = DungeonState::new_with_seed(43);
+        state.select_class(CharacterClass::Warrior);
+        let ranges = CLASS_STAT_RANGES[CharacterClass::Warrior as usize];
+        let mut picks = [0u32; 6];
+        for seed in 0..1200u64 {
+            // STR sits at the bottom of its range (weight 3); every other
+            // ability sits at the top (weight 1).
+            state.strength = ranges[0].0;
+            state.dexterity = ranges[1].1;
+            state.constitution = ranges[2].1;
+            state.intelligence = ranges[3].1;
+            state.wisdom = ranges[4].1;
+            state.charisma = ranges[5].1;
+            let before = [
+                state.strength,
+                state.dexterity,
+                state.constitution,
+                state.intelligence,
+                state.wisdom,
+                state.charisma,
+            ];
+            state.rng = GameRng::new(seed ^ 0xA11C_E5);
+            state.grant_level_ability_increase();
+            let after = [
+                state.strength,
+                state.dexterity,
+                state.constitution,
+                state.intelligence,
+                state.wisdom,
+                state.charisma,
+            ];
+            let chosen = (0..6).find(|&index| after[index] == before[index] + 1).unwrap();
+            picks[chosen] += 1;
+        }
+        assert!(
+            picks[0] > picks[1] * 2,
+            "bottom-of-range STR should be much more likely than top-of-range DEX: {picks:?}"
+        );
+
+        // At or above the range ceiling every ability still has a chance to
+        // rise; there is no hard cap.
+        let mut capped_picks = [0u32; 6];
+        for seed in 0..600u64 {
+            state.strength = ranges[0].1 + 1;
+            state.dexterity = ranges[1].1 + 1;
+            state.constitution = ranges[2].1 + 1;
+            state.intelligence = ranges[3].1 + 1;
+            state.wisdom = ranges[4].1 + 1;
+            state.charisma = ranges[5].1 + 1;
+            let total_before: i32 = [
+                state.strength,
+                state.dexterity,
+                state.constitution,
+                state.intelligence,
+                state.wisdom,
+                state.charisma,
+            ]
+            .iter()
+            .sum();
+            state.rng = GameRng::new(seed ^ 0xB0B0);
+            state.grant_level_ability_increase();
+            let after = [
+                state.strength,
+                state.dexterity,
+                state.constitution,
+                state.intelligence,
+                state.wisdom,
+                state.charisma,
+            ];
+            assert_eq!(after.iter().sum::<i32>(), total_before + 1);
+            capped_picks[(0..6).find(|&index| after[index] > ranges[index].1 + 1).unwrap()] += 1;
+        }
+        assert!(capped_picks.iter().all(|count| *count > 0), "{capped_picks:?}");
     }
 
     #[test]
@@ -18124,7 +18323,7 @@ mod tests {
         assert_eq!(state.class.label(), "Wizard");
         assert_eq!(state.class.short_label(), "WIZ");
         assert_eq!(CharacterClass::from_u8(3), Some(CharacterClass::Wizard));
-        assert!((12..=15).contains(&state.intelligence));
+        assert!((15..=17).contains(&state.intelligence));
         assert_eq!(state.max_mana(), state.intelligence * 2);
         assert_eq!(state.mana, state.max_mana());
         let hud = state.format_hud();
@@ -19470,7 +19669,7 @@ mod tests {
         let mut ranger = DungeonState::new_with_seed(340);
         tick_keys(&mut ranger, b"a");
         assert_eq!(ranger.class, CharacterClass::Ranger);
-        assert!((12..=15).contains(&ranger.dexterity));
+        assert!((15..=17).contains(&ranger.dexterity));
         assert_eq!(ranger.max_mana(), 0);
         let bow_parts = ranger.weapon_damage_parts(Some(Gear::new(ItemKind::Bow)), false);
         assert_eq!(bow_parts.ability, ranger.dexterity / 2);
@@ -19478,7 +19677,7 @@ mod tests {
         let mut bard = DungeonState::new_with_seed(341);
         tick_keys(&mut bard, b"m");
         assert_eq!(bard.class, CharacterClass::Bard);
-        assert!((12..=15).contains(&bard.charisma));
+        assert!((14..=16).contains(&bard.charisma));
         assert_eq!(bard.max_mana(), bard.charisma * 2);
         assert_eq!(bard.mana, bard.max_mana());
         let bard_hud = bard.format_hud();
@@ -19490,7 +19689,7 @@ mod tests {
         let mut druid = DungeonState::new_with_seed(342);
         tick_keys(&mut druid, b"d");
         assert_eq!(druid.class, CharacterClass::Druid);
-        assert!((12..=15).contains(&druid.wisdom));
+        assert!((14..=16).contains(&druid.wisdom));
         assert_eq!(druid.max_mana(), druid.wisdom * 2);
         assert_eq!(druid.mana, druid.max_mana());
         let druid_hud = druid.format_hud();
@@ -24102,6 +24301,31 @@ mod tests {
     }
 
     #[test]
+    fn cannot_eat_when_almost_completely_full() {
+        let mut state = DungeonState::new_with_seed(233);
+        state.select_class(CharacterClass::Warrior);
+        state.food_stacks.clear();
+        state.food_stacks.push(FoodStack {
+            kind: ItemKind::FoodRation,
+            count: 1,
+            letter: b'a',
+            myth_id: 0,
+        });
+        state.satiety = EAT_FORBIDDEN_AT_SATIETY;
+        assert!(!state.eat_food(b'a'));
+        assert_eq!(state.food_stacks.len(), 1);
+        assert_eq!(state.food_stacks[0].count, 1);
+        assert_eq!(state.satiety, EAT_FORBIDDEN_AT_SATIETY);
+        let text = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(text.contains("too full"), "{text}");
+
+        state.satiety = EAT_FORBIDDEN_AT_SATIETY - 1;
+        assert!(state.eat_food(b'a'));
+        assert!(state.food_stacks.is_empty());
+        assert_eq!(state.satiety, MAX_SATIETY);
+    }
+
+    #[test]
     fn hunger_progresses_status_and_starvation_kills() {
         let mut state = DungeonState::new_with_seed(232);
         state.select_class(CharacterClass::Warrior);
@@ -24346,6 +24570,7 @@ mod tests {
         shield.letter = b'f';
         state.equipment[GearSlot::LeftHand.index()] = Some(shield);
         state.options.inventory_open = true;
+        state.satiety = 300;
 
         let render = |state: &DungeonState| {
             let mut console = CaptureConsole { out: Vec::new() };
@@ -24364,6 +24589,13 @@ mod tests {
         assert!(!text.contains("\x1b[90md - food ration"), "{text}");
         assert!(text.contains("\x1b[90me - iron longsword"), "{text}");
         assert!(text.contains("\x1b[90mf - LH:"), "{text}");
+
+        // Food is greyed out while almost completely full.
+        state.satiety = EAT_FORBIDDEN_AT_SATIETY;
+        let text = render(&state);
+        assert!(text.contains("\x1b[90md - food ration"), "{text}");
+        assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
+        state.satiety = 300;
 
         state.item_prompt = Some(ItemPrompt::Quaff);
         let text = render(&state);

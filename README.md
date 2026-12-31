@@ -527,7 +527,9 @@ poison, disease, and overweight. Once starving, the player takes 1 damage every
 
 Eating (`e` then the food letter) consumes one portion and restores satiety:
 food ration 400, wheel of cheese 300, loaf of bread 250, strip of jerky 200,
-raw meat 200, red apple 120 (capped at the 600 maximum). Mythological foods
+raw meat 200, red apple 120 (capped at the 600 maximum). At 550 satiety or
+more (within 50 points of the maximum) you are too full to eat; food is greyed
+out in the Eat prompt and trying to eat only reports that you are too full. Mythological foods
 (fruits, plants, herbs, and similar edible mythological objects such as the
 Golden apple, Peaches of Immortality, Manna, Mandrake, and Teonanacatl) are
 stored as food with the `%` symbol, are eaten with `e`, restore 250 satiety,
@@ -779,12 +781,30 @@ and other undead do not regenerate.
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
-`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
-scores are rolled slightly randomly: the class's primary stat (STR for
-Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
-Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand; Rogues also start with a rusty dagger and Rangers with a short bow. Some
-equipment grants bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of
-Strength +2 STR, and Elven Boots +1 DEX.
+`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Each class rolls
+its starting abilities from its own three-value ranges:
+
+| Class | STR | DEX | CON | INT | WIS | CHA | Average total |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Warrior | 15–17 | 10–12 | 12–14 | 7–9 | 8–10 | 6–8 | 64 |
+| Rogue | 9–11 | 15–17 | 10–12 | 9–11 | 7–9 | 8–10 | 64 |
+| Paladin | 10–12 | 10–12 | 11–13 | 6–8 | 13–15 | 8–10 | 64 |
+| Wizard | 7–9 | 10–12 | 9–11 | 15–17 | 9–11 | 8–10 | 64 |
+| Cleric | 10–12 | 8–10 | 11–13 | 8–10 | 14–16 | 7–9 | 64 |
+| Ranger | 9–11 | 15–17 | 10–12 | 8–10 | 9–11 | 7–9 | 64 |
+| Bard | 7–9 | 10–12 | 10–12 | 9–11 | 8–10 | 14–16 | 64 |
+| Druid | 9–11 | 9–11 | 11–13 | 8–10 | 14–16 | 7–9 | 64 |
+
+Every second level starting with level 3 (levels 3, 5, 7, 9, ...) raises one
+ability by 1 point. Abilities lower within the class range are more likely to
+be chosen: bottom of range is three times as likely as the top, middle is
+twice as likely, and abilities at or above the range top still have a chance
+to rise. There is no hard ability cap.
+
+Every new character starts holding a lantern in the left hand; Rogues also
+start with a rusty dagger and Rangers with a short bow. Some equipment grants
+bonuses while worn: Helm of Insight +1 INT/WIS, Gauntlets of Strength +2 STR,
+and Elven Boots +1 DEX.
 
 Jewelry is never generated as plain or `+N` magical gear. Every ring and
 earring has exactly one fixed effect:
