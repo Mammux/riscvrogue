@@ -2492,8 +2492,75 @@ const TILE_CORRIDOR: u8 = b',';
 const TILE_DOOR: u8 = b'+';
 const TILE_DOOR_OPEN: u8 = b'\'';
 const TILE_HIDDEN_DOOR: u8 = 0x01;
+const TILE_TRAP_REVEALED_BASE: u8 = 0x80;
+const TILE_TRAP_HIDDEN_BASE: u8 = 0x90;
 const TILE_CHEST: u8 = b'"';
 const SEARCH_RADIUS: i32 = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum TrapKind {
+    Spike = 0,
+    PoisonNeedle = 1,
+    Teleport = 2,
+    Alarm = 3,
+    Pit = 4,
+    FireVent = 5,
+}
+
+impl TrapKind {
+    fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Spike),
+            1 => Some(Self::PoisonNeedle),
+            2 => Some(Self::Teleport),
+            3 => Some(Self::Alarm),
+            4 => Some(Self::Pit),
+            5 => Some(Self::FireVent),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Spike => "spike trap",
+            Self::PoisonNeedle => "poison needle trap",
+            Self::Teleport => "teleport trap",
+            Self::Alarm => "alarm trap",
+            Self::Pit => "pit trap",
+            Self::FireVent => "fire vent trap",
+        }
+    }
+
+    fn glyph(self) -> u8 {
+        match self {
+            Self::Spike => b'^',
+            Self::PoisonNeedle => b'!',
+            Self::Teleport => b'*',
+            Self::Alarm => b'~',
+            Self::Pit => b'v',
+            Self::FireVent => b'&',
+        }
+    }
+}
+
+fn trap_tile(kind: TrapKind, hidden: bool) -> u8 {
+    if hidden {
+        TILE_TRAP_HIDDEN_BASE + kind as u8
+    } else {
+        TILE_TRAP_REVEALED_BASE + kind as u8
+    }
+}
+
+fn trap_from_tile(tile: u8) -> Option<(TrapKind, bool)> {
+    if tile >= TILE_TRAP_REVEALED_BASE && tile < TILE_TRAP_REVEALED_BASE + 6 {
+        Some((TrapKind::from_u8(tile - TILE_TRAP_REVEALED_BASE)?, false))
+    } else if tile >= TILE_TRAP_HIDDEN_BASE && tile < TILE_TRAP_HIDDEN_BASE + 6 {
+        Some((TrapKind::from_u8(tile - TILE_TRAP_HIDDEN_BASE)?, true))
+    } else {
+        None
+    }
+}
 const RING_OF_SEEKING_SEARCH_CHANCE: u32 = 10;
 const TILE_STAIRS: u8 = b'>';
 const TILE_STATUE: u8 = b'&';
@@ -2775,6 +2842,8 @@ impl DungeonState {
             spawn_hidden_items(&tiles, &rooms, 1, &mut extras_rng, &occupied);
         occupied.extend(hidden_items.iter().map(|item| (item.x, item.y)));
         let chests = spawn_chests(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
+        occupied.extend(chests.iter().map(|chest| (chest.x, chest.y)));
+        spawn_traps(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
         let mut equipment = [None; SLOT_COUNT];
         let mut starter_lantern = Gear::new(ItemKind::Lantern);
         starter_lantern.letter = b'a';
@@ -3570,6 +3639,19 @@ impl DungeonState {
     }
 
     fn terrain_look_text(tile: u8) -> &'static str {
+        if let Some((kind, hidden)) = trap_from_tile(tile) {
+            if hidden {
+                return "An open dungeon floor.";
+            }
+            return match kind {
+                TrapKind::Spike => "A spike trap is here.",
+                TrapKind::PoisonNeedle => "A poison needle trap is here.",
+                TrapKind::Teleport => "A teleport trap is here.",
+                TrapKind::Alarm => "An alarm trap is here.",
+                TrapKind::Pit => "A pit trap is here.",
+                TrapKind::FireVent => "A fire vent trap is here.",
+            };
+        }
         match tile {
             TILE_WALL | TILE_HIDDEN_DOOR => "A rough stone wall.",
             TILE_ROCK => "Solid unworked rock.",
@@ -8404,6 +8486,14 @@ impl DungeonState {
             &mut extras_rng,
             &occupied,
         );
+        occupied.extend(self.chests.iter().map(|chest| (chest.x, chest.y)));
+        spawn_traps(
+            &mut tiles,
+            &rooms,
+            self.depth,
+            &mut extras_rng,
+            &occupied,
+        );
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
@@ -8423,15 +8513,17 @@ impl DungeonState {
         if x < 0 || y < 0 || x >= W as i32 || y >= H as i32 {
             return false;
         }
-        matches!(
-            self.tiles[(y as usize) * W + (x as usize)],
-            TILE_ROOM
-                | TILE_BONES
-                | TILE_WEB
-                | TILE_CORRIDOR
-                | TILE_DOOR_OPEN
-                | TILE_STAIRS
-        )
+        let tile = self.tiles[(y as usize) * W + (x as usize)];
+        trap_from_tile(tile).is_some()
+            || matches!(
+                tile,
+                TILE_ROOM
+                    | TILE_BONES
+                    | TILE_WEB
+                    | TILE_CORRIDOR
+                    | TILE_DOOR_OPEN
+                    | TILE_STAIRS
+            )
     }
 
     fn max_hp(&self) -> i32 {
@@ -9516,6 +9608,20 @@ impl DungeonState {
     }
 
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
+        if let Some((kind, hidden)) = trap_from_tile(tile) {
+            if hidden {
+                if self.options.graphical_tiles {
+                    let color = if self.options.color && !visible { 32 } else { 92 };
+                    self.draw_tile(ctx, 0xFA, color);
+                } else {
+                    let color = if self.options.color && !visible { 32 } else { 92 };
+                    self.draw_tile(ctx, b'.', color);
+                }
+            } else {
+                self.draw_tile(ctx, kind.glyph(), 91);
+            }
+            return;
+        }
         if self.options.graphical_tiles {
             match tile {
                 TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
@@ -9814,7 +9920,7 @@ impl DungeonState {
         }
     }
 
-    fn perform_search(&mut self, announce_empty: bool) -> (usize, usize) {
+    fn perform_search(&mut self, announce_empty: bool) -> (usize, usize, usize, usize) {
         let px = self.px as i32;
         let py = self.py as i32;
         let mut found_items: Vec<alloc::string::String> = Vec::new();
@@ -9833,6 +9939,9 @@ impl DungeonState {
         self.hidden_items = remaining;
 
         let mut found_doors = 0usize;
+        let mut found_traps = 0usize;
+        let mut disarmed_traps = 0usize;
+        let mut disarm_candidates: Vec<(usize, usize)> = Vec::new();
         let min_x = (px - SEARCH_RADIUS).max(0);
         let max_x = (px + SEARCH_RADIUS).min(W as i32 - 1);
         let min_y = (py - SEARCH_RADIUS).max(0);
@@ -9840,16 +9949,38 @@ impl DungeonState {
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 let index = (y as usize) * W + x as usize;
-                if self.tiles[index] == TILE_HIDDEN_DOOR {
+                let tile = self.tiles[index];
+                if tile == TILE_HIDDEN_DOOR {
                     self.tiles[index] = TILE_DOOR;
                     self.explored[index] = true;
                     found_doors += 1;
+                } else if let Some((kind, hidden)) = trap_from_tile(tile) {
+                    if hidden {
+                        self.tiles[index] = trap_tile(kind, false);
+                        self.explored[index] = true;
+                        found_traps += 1;
+                    } else {
+                        disarm_candidates.push((x as usize, y as usize));
+                    }
                 }
+            }
+        }
+        let disarm_chance = (20 + self.dexterity.max(0) * 2 + self.level as i32 * 2)
+            .clamp(10, 90) as u32;
+        for (x, y) in disarm_candidates {
+            if self.rng.next_u32() % 100 < disarm_chance {
+                self.tiles[y * W + x] = TILE_ROOM;
+                disarmed_traps += 1;
             }
         }
 
         let found_item_count = found_items.len();
-        if announce_empty || found_item_count > 0 || found_doors > 0 {
+        if announce_empty
+            || found_item_count > 0
+            || found_doors > 0
+            || found_traps > 0
+            || disarmed_traps > 0
+        {
             let mut msg = alloc::string::String::from("You search the area.");
             if !found_items.is_empty() {
                 msg.push_str(&alloc::format!(
@@ -9872,17 +10003,37 @@ impl DungeonState {
                     if found_doors == 1 { "" } else { "s" }
                 ));
             }
-            if found_items.is_empty() && found_doors == 0 {
+            if found_traps > 0 {
+                msg.push_str(&alloc::format!(
+                    " You spot {} hidden trap{}.",
+                    found_traps,
+                    if found_traps == 1 { "" } else { "s" }
+                ));
+            }
+            if disarmed_traps > 0 {
+                msg.push_str(&alloc::format!(
+                    " You disarm {} trap{}.",
+                    disarmed_traps,
+                    if disarmed_traps == 1 { "" } else { "s" }
+                ));
+            }
+            if found_item_count == 0
+                && found_doors == 0
+                && found_traps == 0
+                && disarmed_traps == 0
+            {
                 msg.push_str(" You find nothing hidden.");
             }
             self.set_message(&msg);
             self.record_debug(alloc::format!(
-                "Search found {} hidden item(s) and {} hidden door(s).",
+                "Search found {} hidden item(s), {} hidden door(s), {} trap(s), and disarmed {} trap(s).",
                 found_item_count,
-                found_doors
+                found_doors,
+                found_traps,
+                disarmed_traps
             ));
         }
-        (found_item_count, found_doors)
+        (found_item_count, found_doors, found_traps, disarmed_traps)
     }
 
     fn search(&mut self) {
@@ -9898,12 +10049,14 @@ impl DungeonState {
             .max()
             .unwrap_or(0);
         if chance > 0 && self.rng.next_u32() % 100 < chance {
-            let (items, doors) = self.perform_search(false);
-            if items > 0 || doors > 0 {
+            let (items, doors, traps, disarmed) = self.perform_search(false);
+            if items > 0 || doors > 0 || traps > 0 || disarmed > 0 {
                 self.record_debug(alloc::format!(
-                    "Ring of seeking triggered a free search, finding {} item(s) and {} door(s).",
+                    "Ring of seeking triggered a free search, finding {} item(s), {} door(s), {} trap(s), disarming {}.",
                     items,
-                    doors
+                    doors,
+                    traps,
+                    disarmed
                 ));
             }
         }
@@ -10620,6 +10773,77 @@ impl DungeonState {
             })
     }
 
+    fn trigger_trap_at(&mut self, x: usize, y: usize) -> bool {
+        let index = y * W + x;
+        let Some((kind, _)) = trap_from_tile(self.tiles[index]) else {
+            return false;
+        };
+        self.tiles[index] = TILE_ROOM;
+        self.record_debug(alloc::format!(
+            "Player triggered a {} at ({}, {}).",
+            kind.name(),
+            x,
+            y
+        ));
+        match kind {
+            TrapKind::Spike => {
+                let damage = 3 + self.depth as i32 / 2;
+                self.apply_damage(damage);
+                self.set_message(&alloc::format!(
+                    "A spike trap stabs you for {} damage!",
+                    damage
+                ));
+            }
+            TrapKind::PoisonNeedle => {
+                self.apply_damage(1);
+                self.poisoned_turns = self.poisoned_turns.max(6);
+                self.set_message("A poison needle pricks you!");
+            }
+            TrapKind::Teleport => {
+                for _ in 0..200 {
+                    let tx = (self.rng.next_u32() as usize) % W;
+                    let ty = (self.rng.next_u32() as usize) % H;
+                    if self.is_walkable(tx as i32, ty as i32)
+                        && self.find_monster_at(tx, ty).is_none()
+                    {
+                        self.px = tx;
+                        self.py = ty;
+                        break;
+                    }
+                }
+                self.set_message("A teleport trap flashes and hurls you elsewhere!");
+            }
+            TrapKind::Alarm => {
+                for monster in &mut self.monsters {
+                    if monster.is_alive() {
+                        monster.sleep_turns = 0;
+                    }
+                }
+                self.set_message("An alarm shrieks through the dungeon!");
+            }
+            TrapKind::Pit => {
+                let damage = 2 + (self.rng.next_u32() % 3) as i32;
+                self.apply_damage(damage);
+                self.set_message(&alloc::format!(
+                    "You fall into a pit for {} damage!",
+                    damage
+                ));
+            }
+            TrapKind::FireVent => {
+                let raw = 3 + self.depth as i32 / 2;
+                let (dealt, soak, halved) =
+                    self.mitigate_incoming(raw, DamageType::Fire);
+                self.apply_damage(dealt);
+                let _ = (soak, halved);
+                self.set_message(&alloc::format!(
+                    "A vent erupts with flame for {} damage!",
+                    dealt
+                ));
+            }
+        }
+        true
+    }
+
     fn player_move(&mut self, dx: i32, dy: i32) {
         let nx = self.px as i32 + dx;
         let ny = self.py as i32 + dy;
@@ -10650,7 +10874,10 @@ impl DungeonState {
         if self.is_walkable(nx as i32, ny as i32) {
             self.px = nx;
             self.py = ny;
-            let _ = self.auto_pickup_at_player();
+            self.trigger_trap_at(nx, ny);
+            if !self.is_dead() {
+                let _ = self.auto_pickup_at_player();
+            }
             self.end_turn();
         }
     }
@@ -10677,6 +10904,7 @@ impl DungeonState {
             let hunger_before_step = self.hunger_stage();
             self.px = nx as usize;
             self.py = ny as usize;
+            let trapped = self.trigger_trap_at(nx as usize, ny as usize);
             let _ = self.auto_pickup_at_player();
 
             // Reveal what the character passes through during the run, not
@@ -10685,7 +10913,7 @@ impl DungeonState {
             self.update_explored(&visibility);
             self.note_visible_monsters(&visibility);
             self.end_turn();
-            if self.is_dead() {
+            if trapped || self.is_dead() {
                 break;
             }
             // Stop immediately when a new hunger stage is reached during the
@@ -13755,6 +13983,30 @@ fn spawn_hidden_items<R: RngCore>(
     hidden
 }
 
+fn spawn_traps<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) {
+    if rooms.len() <= 1 {
+        return;
+    }
+    let count = ((1 + depth / 2) as usize).min(6);
+    for _ in 0..count {
+        let room = &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)];
+        let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
+            continue;
+        };
+        if tiles[y * W + x] != TILE_ROOM {
+            continue;
+        }
+        let kind = TrapKind::from_u8((rng.next_u32() % 6) as u8).unwrap();
+        tiles[y * W + x] = trap_tile(kind, true);
+    }
+}
+
 fn spawn_chests<R: RngCore>(
     tiles: &mut [u8],
     rooms: &[Room],
@@ -15063,7 +15315,7 @@ fn is_opaque(tile: u8) -> bool {
 }
 
 fn is_room_floor(tile: u8) -> bool {
-    matches!(tile, TILE_ROOM | TILE_BONES | TILE_WEB)
+    trap_from_tile(tile).is_some() || matches!(tile, TILE_ROOM | TILE_BONES | TILE_WEB)
 }
 
 fn add_walls_around_open_tiles(tiles: &mut [u8]) {
@@ -19584,6 +19836,67 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn traps_generate_are_discovered_by_search_and_can_trigger() {
+        let mut generated_traps = 0usize;
+        for seed in 0..40u64 {
+            let generated = DungeonState::new_with_seed(seed);
+            generated_traps += generated
+                .tiles
+                .iter()
+                .filter(|tile| trap_from_tile(**tile).is_some())
+                .count();
+        }
+        assert!(generated_traps > 20, "expected generated traps, got {generated_traps}");
+
+        let mut search = DungeonState::new_with_seed(23);
+        search.select_class(CharacterClass::Warrior);
+        search.monsters.clear();
+        search.items.clear();
+        search.hidden_items.clear();
+        search.chests.clear();
+        search.tiles = vec![TILE_ROOM; W * H];
+        search.lit = vec![true; W * H];
+        search.explored = vec![true; W * H];
+        search.px = 10;
+        search.py = 10;
+        search.tiles[10 * W + 11] = trap_tile(TrapKind::Spike, true);
+        tick_keys(&mut search, b"s");
+        assert!(matches!(
+            trap_from_tile(search.tiles[10 * W + 11]),
+            Some((TrapKind::Spike, false))
+        ));
+        let msg = core::str::from_utf8(search.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("hidden trap"), "{msg}");
+
+        let mut disarmed = false;
+        for seed in 0..1000u64 {
+            search.rng = GameRng::new(seed);
+            search.perform_search(false);
+            if search.tiles[10 * W + 11] == TILE_ROOM {
+                disarmed = true;
+                break;
+            }
+        }
+        assert!(disarmed, "a revealed adjacent trap should eventually be disarmed");
+
+        let mut victim = DungeonState::new_with_seed(24);
+        victim.select_class(CharacterClass::Warrior);
+        victim.monsters.clear();
+        victim.tiles = vec![TILE_ROOM; W * H];
+        victim.lit = vec![true; W * H];
+        victim.px = 10;
+        victim.py = 10;
+        victim.hit_points = victim.max_hp();
+        victim.tiles[10 * W + 11] = trap_tile(TrapKind::Spike, true);
+        let hp_before = victim.hit_points;
+        victim.player_move(1, 0);
+        assert!(victim.hit_points < hp_before);
+        assert_eq!(victim.tiles[10 * W + 11], TILE_ROOM);
+        let msg = core::str::from_utf8(victim.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("trap"), "{msg}");
     }
 
     #[test]

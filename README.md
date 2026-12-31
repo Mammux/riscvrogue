@@ -245,6 +245,14 @@ ring of seeking grants a 10% chance each turn to perform that search for free.
 The chest contains one to three random items; stand on or next to it and press
 `#loot` to open it, dropping its contents onto the now-empty floor tile.
 
+## Traps
+
+Dungeon levels contain hidden traps: spike, poison needle, teleport, alarm,
+pit, and fire vent traps. Stepping on a trap triggers it and removes it.
+Searching with `s` reveals hidden traps within two tiles; searching again near
+a revealed trap attempts to disarm it based on your Dexterity and level.
+Revealed traps are drawn with distinct symbols and described in look mode.
+
 ## Lighting and vision
 
 There is no innate light radius. The player starts with a lantern in the
