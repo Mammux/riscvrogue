@@ -84,7 +84,10 @@ rvemu's VirtIO block device and interrupt handling needed small fixes for the
 - write the in-memory disk image back to the `-f` file when the emulator
   returns (rvemu otherwise only mutates its in-memory copy);
 - make the CLI UART emit raw bytes and replace the browser DOM-span UART with
-  plain `rvemu_uart_write`/`rvemu_uart_read` imports;
+  plain `rvemu_uart_write`/`rvemu_uart_read` imports; only fetch a new byte
+  once the guest has read the previous one from RHR (otherwise multi-byte
+  sequences such as arrow keys are overwritten before the trap handler sees
+  them);
 - embed `rvemu.dtb` in WASM builds (there is no `dtc` or filesystem there) and
   use a 128 MiB DRAM allocation in the browser instead of 1 GiB.
 

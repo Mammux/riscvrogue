@@ -124,7 +124,7 @@ index 97dee47..2c63296 100644
              _ => {
                  uart[(index - UART_BASE) as usize] = value;
 diff --git a/src/devices/uart_wasm.rs b/src/devices/uart_wasm.rs
-index 14efec6..07e0c0e 100644
+index 14efec6..9b5fc49 100644
 --- a/src/devices/uart_wasm.rs
 +++ b/src/devices/uart_wasm.rs
 @@ -1,19 +1,14 @@
@@ -202,7 +202,7 @@ index 14efec6..07e0c0e 100644
  }
  
  impl Uart {
-@@ -83,24 +50,22 @@ impl Uart {
+@@ -83,24 +50,28 @@ impl Uart {
              uart,
              clock: 0,
              not_null: false,
@@ -213,6 +213,12 @@ index 14efec6..07e0c0e 100644
 -    /// Return true if the byte buffer in UART is full.
 +    /// Return true if a byte is available from the browser input queue.
      pub fn is_interrupting(&mut self) -> bool {
++        // Do not overwrite a byte that the guest has not yet read from RHR.
++        let lsr = (UART_LSR - UART_BASE) as usize;
++        if (self.uart[lsr] & 1) != 0 {
++            return false;
++        }
++
          self.clock += 1;
 -        // Avoid too many interrupting, bus read a byte again if a byte is found in the previous step.
 -        if self.clock > 500000 || self.not_null {
@@ -226,14 +232,15 @@ index 14efec6..07e0c0e 100644
                  return false;
              }
 -            self.uart[0] = b;
-+            self.uart[0] = byte as u8;
-             self.uart[(UART_LSR - UART_BASE) as usize] |= 1;
+-            self.uart[(UART_LSR - UART_BASE) as usize] |= 1;
 -            // Found a byte in this step, so it might find a byte again in the next step.
-+            // There may be more bytes queued; check again next cycle.
++            self.uart[0] = byte as u8;
++            self.uart[lsr] |= 1;
++            // There may be more bytes queued; check again once this one is read.
              self.not_null = true;
              return true;
          }
-@@ -129,11 +94,7 @@ impl Uart {
+@@ -129,11 +100,7 @@ impl Uart {
          }
  
          match index {
