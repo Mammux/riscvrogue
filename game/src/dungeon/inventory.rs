@@ -225,7 +225,6 @@ impl DungeonState {
             myth_id: gear.myth_id,
             blessing: gear.blessing,
             bonus_known: gear.bonus_known,
-            blessedness: gear.blessedness,
         });
         let msg = if gear.is_named() {
             alloc::format!("You drop {}.", gear.name())
@@ -260,13 +259,13 @@ impl DungeonState {
         while remaining > 0 {
             let chunk = remaining.min(u16::MAX as u32) as u16;
             self.items.push(Item {
-                blessing: None,
+                blessing: Blessing::Uncursed,
                 x: self.px,
                 y: self.py,
                 kind: ItemKind::Gold,
                 amount: chunk,
                 bonus: 0,
-                bonus_known: false, blessedness: Blessing::Uncursed,
+                bonus_known: false,
                 unique: 0,
                 myth_id: 0,
             });
@@ -340,7 +339,7 @@ impl DungeonState {
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { blessing: None, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, blessedness: Blessing::Uncursed, unique: 0, myth_id });
+        self.items.push(Item { blessing: Blessing::Uncursed, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
         let msg = if let Some(def) = myth_def(myth_id) {
             alloc::format!("You drop {}.", def.name)
         } else {
@@ -365,12 +364,12 @@ impl DungeonState {
             self.scroll_stacks.remove(index);
         }
         self.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: self.px,
             y: self.py,
             kind,
             amount: 0,
-            bonus: 0, bonus_known: false, blessedness: Blessing::Uncursed,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id: 0,
         });
@@ -395,12 +394,12 @@ impl DungeonState {
             self.food_stacks.remove(index);
         }
         self.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: self.px,
             y: self.py,
             kind,
             amount: 0,
-            bonus: 0, bonus_known: false, blessedness: Blessing::Uncursed,
+            bonus: 0, bonus_known: false,
             unique: 0,
             myth_id,
         });
@@ -516,10 +515,18 @@ impl DungeonState {
         msg.push_str(" (");
         msg.push_str(target.label());
         msg.push_str(").");
-        if gear.blessedness == Blessing::Cursed {
-            msg.push_str(" A terrible curse takes hold!");
-        } else if gear.blessedness == Blessing::Blessed {
-            msg.push_str(" You feel a warm blessing.");
+        if gear.blessing.is_cursed() {
+            if let Blessing::Cursed(god) = gear.blessing {
+                msg.push_str(&alloc::format!(
+                    " A terrible curse from {} takes hold!",
+                    god.label()
+                ));
+            }
+        } else if let Blessing::Blessed(god) = gear.blessing {
+            msg.push_str(&alloc::format!(
+                " You feel {}'s warm blessing.",
+                god.label()
+            ));
         }
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player equipped {} ({}).", gear.name(), target.label()));
@@ -530,9 +537,9 @@ impl DungeonState {
         let Some(gear) = self.equipment.get(slot_index).copied().flatten() else {
             return false;
         };
-        if gear.blessedness == Blessing::Cursed {
+        if gear.blessing.is_cursed() {
             self.set_message(&alloc::format!(
-                "The cursed {} clings tightly to you!",
+                "The {} clings tightly to you!",
                 gear.name()
             ));
             self.record_debug(alloc::format!(
@@ -707,15 +714,20 @@ impl DungeonState {
                 gear.hunger_increase_percent()
             ));
         }
-        if let Some(god) = gear.blessing {
-            text.push_str(&alloc::format!(
-                "It carries the blessing of {}: {}. ",
-                god.label(),
-                god.weapon_blessing_help()
-            ));
+        if gear.bonus_known {
+            if let Blessing::Blessed(god) = gear.blessing {
+                text.push_str(&alloc::format!(
+                    "It carries the blessing of {}: {}. ",
+                    god.label(),
+                    god.weapon_blessing_help()
+                ));
+            }
         }
-        let blessing_note = if gear.bonus_known && gear.blessedness != Blessing::Uncursed {
-            alloc::format!(" It is {}.", gear.blessedness.label())
+        let blessing_note = if gear.bonus_known {
+            gear.blessing
+                .phrase()
+                .map(|phrase| alloc::format!(" It is {}.", phrase))
+                .unwrap_or_default()
         } else {
             alloc::string::String::new()
         };
@@ -825,8 +837,11 @@ impl DungeonState {
             } else {
                 ""
             };
-            let jewelry_blessing = if gear.bonus_known && gear.blessedness != Blessing::Uncursed {
-                alloc::format!(" It is {}.", gear.blessedness.label())
+            let jewelry_blessing = if gear.bonus_known {
+                gear.blessing
+                    .phrase()
+                    .map(|phrase| alloc::format!(" It is {}.", phrase))
+                    .unwrap_or_default()
             } else {
                 alloc::string::String::new()
             };

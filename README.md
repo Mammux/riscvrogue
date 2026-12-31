@@ -504,12 +504,20 @@ item reveals its enhancement, showing `rapier +2` for magical gear or
 with known mundane `+0` gear. Identification applies only to that individual
 item; another `rapier +2` found later is unidentified again.
 
-Found magic gear can also be blessed or cursed. A blessed item gains `+1` to
-its weapon attack/damage or armor AC; a cursed item suffers `-1` and clings to
-you once equipped, preventing removal until its curse is lifted. Blessings are
-hidden like enhancement bonuses and are revealed together when the item is
-identified (`rapier +2 (blessed)` or `longsword +1 (cursed)`). Trying to remove
+Found magic gear can also be blessed or cursed by a specific god. A blessed
+item gains `+1` to its weapon attack/damage or armor AC, plus its god's
+weapon-specific advantage when applicable; a cursed item suffers `-1` and
+clings to you once equipped, preventing removal until its curse is lifted.
+The god and polarity are hidden like enhancement bonuses and are revealed
+together when the item is identified, for example
+`rapier +2 (blessed by Zeus)` or `longsword +1 (cursed by Duskfather)`.
+Examining an identified item also names the god responsible. Trying to remove
 a cursed equipped item reveals that it cannot be removed.
+
+Every 10 turns, equipped gear blessed by your own patron god raises your
+standing with that god by 1, while equipped gear cursed by your patron lowers
+it by 1. Gear blessed or cursed by another god does not affect your standing.
+Standing is shown in the debug overlay and by `#conduct`.
 
 An unidentified weapon's enhancement does not apply to attack rolls or damage,
 and unidentified armor still grants its ordinary base AC but not its hidden
@@ -789,7 +797,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 38.
+on the current floor are stored in the save. The save format version is 39.
 
 ## Monsters
 
@@ -1195,10 +1203,12 @@ in saves and shown in the debug overlay.
 
 ### Weapon blessings
 
-Rarely (1% of generated melee weapons), a weapon carries a divine blessing from
-one specific god. Blessed weapons display the god in their name (for example,
-`iron longsword of Zeus`), and examining one describes its effect. Each god
-grants a small weapon-specific advantage:
+Every blessing or curse is tied to one specific god. Random magic gear can be
+blessed or cursed (about 12% each), and a separate rare roll also blesses about
+1% of generated melee weapons. Identified items display the god and polarity in
+their name (for example, `iron longsword +2 (blessed by Zeus)`), and examining
+one describes the god and effect. Each god grants a small weapon-specific
+advantage when blessing a weapon:
 
 | God | Weapon blessing |
 | --- | --- |
@@ -1216,8 +1226,11 @@ grants a small weapon-specific advantage:
 | Maui | `+2` damage while below half HP |
 
 There is also a 2% chance that a successful `#pray` blesses an eligible
-unblessed melee weapon you are wielding with your patron god's blessing.
-Blessings persist through pickup, dropping, and saving.
+unblessed melee weapon you are wielding with your patron god's blessing; this
+immediately identifies the weapon. Cursed gear cannot be blessed by prayer.
+Blessings and curses persist through pickup, dropping, and saving, and using
+gear marked by your patron changes your standing with that god as described
+above.
 
 ## Class paths (level 10)
 

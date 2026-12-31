@@ -427,7 +427,10 @@ impl DungeonState {
             .equipment
             .iter()
             .flatten()
-            .any(|gear| gear.kind.is_weapon() && gear.blessing == Some(God::Amaterasu))
+            .any(|gear| {
+                gear.kind.is_weapon()
+                    && gear.active_blessing() == Blessing::Blessed(God::Amaterasu)
+            })
         {
             ac += 1;
         }
@@ -761,7 +764,7 @@ impl DungeonState {
         let Some(gear) = weapon else {
             return;
         };
-        let Some(god) = gear.blessing else {
+        let Some(god) = gear.active_blessing().blessed_god() else {
             return;
         };
         match god {
@@ -1054,7 +1057,8 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: drop.bonus_known, blessedness: Blessing::Uncursed,
+                    bonus: drop.bonus,
+                    bonus_known: drop.bonus_known,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                     blessing: drop.blessing,
@@ -1079,7 +1083,8 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: drop.bonus_known, blessedness: Blessing::Uncursed,
+                    bonus: drop.bonus,
+                    bonus_known: drop.bonus_known,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                     blessing: drop.blessing,
@@ -1105,10 +1110,11 @@ impl DungeonState {
                         y: my,
                         kind: unique.kind,
                         amount: 0,
-                        bonus: unique.bonus, bonus_known: monster_drop_is_identified(unique.kind), blessedness: Blessing::Uncursed,
+                        bonus: unique.bonus,
+                        bonus_known: monster_drop_is_identified(unique.kind),
                         unique: unique.unique,
                         myth_id: 0,
-                        blessing: None,
+                        blessing: unique.blessing,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(&name);
@@ -1132,10 +1138,11 @@ impl DungeonState {
                         y: my,
                         kind: myth.kind,
                         amount: 0,
-                        bonus: myth.bonus, bonus_known: monster_drop_is_identified(myth.kind), blessedness: Blessing::Uncursed,
+                        bonus: myth.bonus,
+                        bonus_known: monster_drop_is_identified(myth.kind),
                         unique: 0,
                         myth_id: myth.myth_id,
-                        blessing: None,
+                        blessing: myth.blessing,
                     });
                     let msg = alloc::format!("It drops {}!", name);
                     self.set_message(&msg);
@@ -1154,10 +1161,10 @@ impl DungeonState {
                     y: my,
                     kind: food,
                     amount: 0,
-                    bonus: 0, bonus_known: false, blessedness: Blessing::Uncursed,
+                    bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                 });
                 self.set_message(&alloc::format!("It drops {}.", label));
                 self.record_debug(alloc::format!(
@@ -1170,12 +1177,12 @@ impl DungeonState {
                 if self.rng.next_u32() % 100 < 25 {
                     let label = alloc::format!("{} {}", food.article(), food.name());
                     self.items.push(Item {
-                        blessing: None,
+                        blessing: Blessing::Uncursed,
                         x: mx,
                         y: my,
                         kind: food,
                         amount: 0,
-                        bonus: 0, bonus_known: false, blessedness: Blessing::Uncursed,
+                        bonus: 0, bonus_known: false,
                         unique: 0,
                         myth_id: 0,
                     });
@@ -1197,10 +1204,10 @@ impl DungeonState {
                     y: my,
                     kind,
                     amount: 0,
-                    bonus: 0, bonus_known: false, blessedness: Blessing::Uncursed,
+                    bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                 });
                 self.set_message(&alloc::format!("It drops a {}.", label));
                 self.record_debug(alloc::format!(

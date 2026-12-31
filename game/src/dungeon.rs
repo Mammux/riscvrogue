@@ -225,6 +225,7 @@ pub(crate) struct LevelSnapshot {
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
 }
 
+const BLESSING_STANDING_INTERVAL: u64 = 10;
 const SKILL_MAX_RANK: u8 = 5;
 const SKILL_NAMES: [(&str, &str); 4] = [
     ("Melee", "m"),
@@ -660,7 +661,41 @@ impl DungeonState {
             self.alignment.label(),
             self.piety.clamp(0, 100)
         ));
+        lines.push(alloc::format!(
+            "Patron: {}  Standing: {}.",
+            self.god.label(),
+            self.god_standing
+        ));
         lines
+    }
+
+    fn tick_blessing_standing(&mut self) {
+        if self.turn == 0 || self.turn % BLESSING_STANDING_INTERVAL != 0 {
+            return;
+        }
+        let mut delta = 0i32;
+        for gear in self.equipment.iter().flatten() {
+            match gear.blessing {
+                Blessing::Blessed(god) if god == self.god => delta += 1,
+                Blessing::Cursed(god) if god == self.god => delta -= 1,
+                _ => {}
+            }
+        }
+        if delta == 0 {
+            return;
+        }
+        let before = self.god_standing;
+        self.god_standing = (self.god_standing + delta).clamp(-100, 100);
+        if self.god_standing != before {
+            self.record_debug(alloc::format!(
+                "{} {} by equipped {} gear; standing {} -> {}.",
+                self.god.label(),
+                if delta > 0 { "is pleased" } else { "is displeased" },
+                if delta > 0 { "blessed" } else { "cursed" },
+                before,
+                self.god_standing
+            ));
+        }
     }
 
     fn skill_rank(&self, skill: Skill) -> i32 {
@@ -801,12 +836,12 @@ impl DungeonState {
         if item.kind.is_gear() && !item.kind.is_jewelry() {
             value += item.bonus as i32 * 25;
         }
-        if item.blessing.is_some() {
+        if item.blessing.god().is_some() {
             value += 50;
         }
-        value = match item.blessedness {
-            Blessing::Blessed => value + value / 5,
-            Blessing::Cursed => (value * 2) / 3,
+        value = match item.blessing {
+            Blessing::Blessed(_) => value + value / 5,
+            Blessing::Cursed(_) => (value * 2) / 3,
             Blessing::Uncursed => value,
         };
         value.max(1) as u32
@@ -820,12 +855,12 @@ impl DungeonState {
         if gear.unique > 0 || gear.myth_id > 0 {
             value += 100;
         }
-        if gear.blessing.is_some() {
+        if gear.blessing.god().is_some() {
             value += 50;
         }
-        value = match gear.blessedness {
-            Blessing::Blessed => value + value / 5,
-            Blessing::Cursed => (value * 2) / 3,
+        value = match gear.blessing {
+            Blessing::Blessed(_) => value + value / 5,
+            Blessing::Cursed(_) => (value * 2) / 3,
             Blessing::Uncursed => value,
         };
         value.max(1) as u32
@@ -933,7 +968,6 @@ impl DungeonState {
                 unique: gear.unique,
                 myth_id: gear.myth_id,
                 blessing: gear.blessing,
-                blessedness: gear.blessedness,
                 bonus_known: gear.bonus_known,
             });
             Some((label, price))
@@ -952,8 +986,7 @@ impl DungeonState {
                 bonus: 0,
                 unique: 0,
                 myth_id: stack.myth_id,
-                blessing: None,
-                blessedness: Blessing::Uncursed,
+                blessing: Blessing::Uncursed,
                 bonus_known: false,
             };
             let price = (Self::item_value(&item) / 2).max(1);
@@ -974,8 +1007,7 @@ impl DungeonState {
                 bonus: 0,
                 unique: 0,
                 myth_id: 0,
-                blessing: None,
-                blessedness: Blessing::Uncursed,
+                blessing: Blessing::Uncursed,
                 bonus_known: false,
             };
             let price = (Self::item_value(&item) / 2).max(1);
@@ -1000,8 +1032,7 @@ impl DungeonState {
                 bonus: 0,
                 unique: 0,
                 myth_id: stack.myth_id,
-                blessing: None,
-                blessedness: Blessing::Uncursed,
+                blessing: Blessing::Uncursed,
                 bonus_known: false,
             };
             let price = (Self::item_value(&item) / 2).max(1);
@@ -1103,8 +1134,7 @@ impl DungeonState {
             bonus: 0,
             unique: 0,
             myth_id: 0,
-            blessing: None,
-            blessedness: Blessing::Uncursed,
+            blessing: Blessing::Uncursed,
             bonus_known: false,
         });
         let mut skeleton = Monster::new(MonsterKind::Skeleton, x, y, self.depth);
@@ -2493,6 +2523,7 @@ impl DungeonState {
         if !self.is_dead() {
             self.tick_path_end_of_turn();
             self.tick_timed_buffs();
+            self.tick_blessing_standing();
             self.tick_ring_search();
         }
     }

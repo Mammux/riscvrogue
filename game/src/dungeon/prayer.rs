@@ -292,7 +292,7 @@ impl DungeonState {
                         gear.kind.is_weapon()
                             && !gear.kind.is_ranged_weapon()
                             && !gear.is_named()
-                            && gear.blessing.is_none()
+                            && gear.blessing == Blessing::Uncursed
                     })
                     .unwrap_or(false)
             })
@@ -306,7 +306,8 @@ impl DungeonState {
         let slot = candidates[(self.rng.next_u32() as usize) % candidates.len()];
         let god = self.god;
         let old_name = self.equipment[slot].unwrap().name();
-        self.equipment[slot].as_mut().unwrap().blessing = Some(god);
+        self.equipment[slot].as_mut().unwrap().blessing = Blessing::Blessed(god);
+        self.equipment[slot].as_mut().unwrap().bonus_known = true;
         self.set_message(&alloc::format!(
             "Your devotion is rewarded: {} is blessed by {}!",
             old_name,

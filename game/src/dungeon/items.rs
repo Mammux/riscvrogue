@@ -1238,36 +1238,53 @@ pub(super) fn unique_def(id: u8) -> Option<&'static UniqueDef> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
 pub enum Blessing {
-    Cursed = 0,
-    Uncursed = 1,
-    Blessed = 2,
+    Uncursed,
+    Blessed(God),
+    Cursed(God),
 }
 
 impl Blessing {
-    pub(crate) fn from_u8(value: u8) -> Option<Self> {
-        match value {
-            0 => Some(Self::Cursed),
-            1 => Some(Self::Uncursed),
-            2 => Some(Self::Blessed),
+    pub(crate) fn god(self) -> Option<God> {
+        match self {
+            Self::Uncursed => None,
+            Self::Blessed(god) | Self::Cursed(god) => Some(god),
+        }
+    }
+
+    pub(crate) fn blessed_god(self) -> Option<God> {
+        match self {
+            Self::Blessed(god) => Some(god),
             _ => None,
+        }
+    }
+
+    pub(crate) fn is_cursed(self) -> bool {
+        matches!(self, Self::Cursed(_))
+    }
+
+    pub(crate) fn modifier(self) -> i32 {
+        match self {
+            Self::Cursed(_) => -1,
+            Self::Uncursed => 0,
+            Self::Blessed(_) => 1,
+        }
+    }
+
+    pub(crate) fn phrase(self) -> Option<alloc::string::String> {
+        match self {
+            Self::Uncursed => None,
+            Self::Blessed(god) | Self::Cursed(god) => {
+                Some(alloc::format!("{} by {}", self.label(), god.label()))
+            }
         }
     }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Cursed => "cursed",
+            Self::Cursed(_) => "cursed",
             Self::Uncursed => "uncursed",
-            Self::Blessed => "blessed",
-        }
-    }
-
-    pub(crate) fn modifier(self) -> i32 {
-        match self {
-            Self::Cursed => -1,
-            Self::Uncursed => 0,
-            Self::Blessed => 1,
+            Self::Blessed(_) => "blessed",
         }
     }
 }
@@ -1283,10 +1300,8 @@ pub(crate) struct Gear {
     pub(crate) unique: u8,
     /// Imported mythological object id (0 for ordinary gear).
     pub(crate) myth_id: u16,
-    /// Patron god whose divine blessing empowers this weapon, if any.
-    pub(crate) blessing: Option<God>,
-    /// Mundane blessing or curse: blessed gives +1, cursed -1 and sticks.
-    pub(crate) blessedness: Blessing,
+    /// Divine blessing or curse and the god responsible.
+    pub(crate) blessing: Blessing,
     /// Whether this item's generic magical enhancement (+N) is known.
     pub(crate) bonus_known: bool,
 }
@@ -1295,8 +1310,7 @@ impl Gear {
     pub(crate) fn new(kind: ItemKind) -> Self {
         Self {
             kind,
-            blessing: None,
-            blessedness: Blessing::Uncursed,
+            blessing: Blessing::Uncursed,
             bonus: 0,
             letter: 0,
             unique: 0,
@@ -1312,8 +1326,7 @@ impl Gear {
         let bonus = if kind.is_jewelry() { 0 } else { bonus.min(6) };
         Self {
             kind,
-            blessing: None,
-            blessedness: Blessing::Uncursed,
+            blessing: Blessing::Uncursed,
             bonus,
             letter: 0,
             unique: 0,
@@ -1329,30 +1342,36 @@ impl Gear {
         if let Some(def) = self.myth_def() {
             return alloc::string::String::from(def.name);
         }
-        let mut base = if self.kind.is_identifiable_gear() && self.bonus_known {
+        let base = if self.kind.is_identifiable_gear() && self.bonus_known {
             alloc::format!("{} +{}", self.kind.name(), self.bonus)
         } else {
             alloc::string::String::from(self.kind.name())
         };
-        if let Some(god) = self.blessing {
-            base = alloc::format!("{} of {}", base, god.label());
+        if self.bonus_known {
+            if let Some(phrase) = self.blessing.phrase() {
+                return alloc::format!("{} ({})", base, phrase);
+            }
         }
-        if self.bonus_known && self.blessedness != Blessing::Uncursed {
-            alloc::format!("{} ({})", base, self.blessedness.label())
+        base
+    }
+
+    pub(crate) fn active_blessing(&self) -> Blessing {
+        if self.bonus_known {
+            self.blessing
         } else {
-            base
+            Blessing::Uncursed
         }
     }
 
     pub(crate) fn blessing_to_hit(&self) -> i32 {
-        match self.blessing {
+        match self.active_blessing().blessed_god() {
             Some(God::Zeus) => 1,
             _ => 0,
         }
     }
 
     pub(crate) fn blessing_crit_bonus(&self) -> i32 {
-        match self.blessing {
+        match self.active_blessing().blessed_god() {
             Some(God::Odin) => 3,
             _ => 0,
         }
@@ -1365,7 +1384,7 @@ impl Gear {
         target_full: bool,
         below_half: bool,
     ) -> i32 {
-        match self.blessing {
+        match self.active_blessing().blessed_god() {
             Some(God::Dawnmother) if kind.is_undead() => 2,
             Some(God::Duskfather) if target_asleep => 2,
             Some(God::Ishtar) if target_full => 2,
@@ -1386,18 +1405,18 @@ impl Gear {
     }
 
     pub(crate) fn blessing_stuns_on_crit(&self) -> bool {
-        matches!(self.blessing, Some(God::Shango))
+        self.active_blessing().blessed_god() == Some(God::Shango)
     }
 
     pub(crate) fn blessing_kill_heal(&self) -> i32 {
-        match self.blessing {
+        match self.active_blessing().blessed_god() {
             Some(God::Brigid) => 2,
             _ => 0,
         }
     }
 
     pub(crate) fn blessing_kill_mana(&self) -> i32 {
-        match self.blessing {
+        match self.active_blessing().blessed_god() {
             Some(God::Quetzalcoatl) => 1,
             _ => 0,
         }
@@ -1449,7 +1468,7 @@ impl Gear {
         if self.kind.is_weapon() && self.damage_type() == DamageType::Fire {
             radius += FLAME_LIGHT_RADIUS;
         }
-        if self.kind.is_weapon() && self.blessing == Some(God::Ra) {
+        if self.kind.is_weapon() && self.active_blessing() == Blessing::Blessed(God::Ra) {
             radius += 2;
         }
         radius
@@ -1514,13 +1533,13 @@ impl Gear {
         if self.kind.is_weapon() || self.kind.is_jewelry() {
             0
         } else {
-            self.active_bonus() + self.blessedness.modifier()
+            self.active_bonus() + self.active_blessing().modifier()
         }
     }
 
     pub(crate) fn to_hit_bonus(&self) -> i32 {
         if self.kind.is_weapon() {
-            self.active_bonus() + self.blessedness.modifier()
+            self.active_bonus() + self.active_blessing().modifier()
         } else {
             0
         }
@@ -1528,7 +1547,7 @@ impl Gear {
 
     pub(crate) fn damage_bonus(&self) -> i32 {
         if self.kind.is_weapon() {
-            self.active_bonus() + self.blessedness.modifier()
+            self.active_bonus() + self.active_blessing().modifier()
         } else {
             0
         }
@@ -1544,8 +1563,7 @@ pub(crate) struct Item {
     pub(crate) bonus: u8,
     pub(crate) unique: u8,
     pub(crate) myth_id: u16,
-    pub(crate) blessing: Option<God>,
-    pub(crate) blessedness: Blessing,
+    pub(crate) blessing: Blessing,
     pub(crate) bonus_known: bool,
 }
 
@@ -1579,7 +1597,6 @@ impl Item {
             gear.unique = self.unique;
             gear.myth_id = self.myth_id;
             gear.blessing = self.blessing;
-            gear.blessedness = self.blessedness;
             gear.bonus_known = self.bonus_known;
             Some(gear)
         } else {

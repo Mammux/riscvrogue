@@ -423,8 +423,8 @@ impl DungeonState {
                 bonus: 0,
                 unique: 0,
                 myth_id: 0,
-                blessing: None,
-                bonus_known: false, blessedness: Blessing::Uncursed,
+                blessing: Blessing::Uncursed,
+                bonus_known: false,
             };
             if self.add_potion(&potion).is_ok() {
                 self.set_message("You take a healing potion from the surveyor's kit.");

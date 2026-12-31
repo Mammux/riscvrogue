@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 38;
+const VERSION: u16 = 39;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -39,15 +39,24 @@ fn push_i32(out: &mut Vec<u8>, value: i32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn blessing_code(blessing: Option<God>) -> u8 {
-    blessing.map(|god| god as u8 + 1).unwrap_or(0)
+fn blessing_code(blessing: Blessing) -> u8 {
+    let god_count = God::ALL.len() as u8;
+    match blessing {
+        Blessing::Uncursed => 0,
+        Blessing::Blessed(god) => 1 + god as u8,
+        Blessing::Cursed(god) => 1 + god_count + god as u8,
+    }
 }
 
-fn decode_blessing(code: u8) -> Option<Option<God>> {
-    if code == 0 {
-        Some(None)
-    } else {
-        Some(Some(God::from_u8(code - 1)?))
+fn decode_blessing(code: u8) -> Option<Blessing> {
+    let god_count = God::ALL.len() as u8;
+    match code {
+        0 => Some(Blessing::Uncursed),
+        value if value <= god_count => Some(Blessing::Blessed(God::from_u8(value - 1)?)),
+        value if value <= god_count * 2 => {
+            Some(Blessing::Cursed(God::from_u8(value - 1 - god_count)?))
+        }
+        _ => None,
     }
 }
 
@@ -61,11 +70,10 @@ fn push_item(out: &mut Vec<u8>, item: &Item) {
     out.push(item.unique);
     push_u16(out, item.myth_id);
     out.push(blessing_code(item.blessing));
-    out.push(item.blessedness as u8);
 }
 
 /// Bytes written by `push_gear`.
-const GEAR_LEN: usize = 9;
+const GEAR_LEN: usize = 8;
 
 fn push_gear(out: &mut Vec<u8>, gear: &Gear) {
     out.push(gear.kind as u8);
@@ -75,7 +83,6 @@ fn push_gear(out: &mut Vec<u8>, gear: &Gear) {
     out.push(gear.unique);
     push_u16(out, gear.myth_id);
     out.push(blessing_code(gear.blessing));
-    out.push(gear.blessedness as u8);
 }
 
 fn push_monster(out: &mut Vec<u8>, monster: &Monster) {
@@ -362,7 +369,6 @@ impl<'a> Reader<'a> {
         let unique = self.u8()?;
         let myth_id = self.myth_id()?;
         let blessing = decode_blessing(self.u8()?)?;
-        let blessedness = Blessing::from_u8(self.u8()?)?;
         Some(Item {
             x,
             y,
@@ -373,7 +379,6 @@ impl<'a> Reader<'a> {
             myth_id,
             blessing,
             bonus_known,
-            blessedness,
         })
     }
     /// A count followed by that many items.
@@ -392,7 +397,6 @@ impl<'a> Reader<'a> {
         gear.unique = self.u8()?;
         gear.myth_id = self.myth_id()?;
         gear.blessing = decode_blessing(self.u8()?)?;
-        gear.blessedness = Blessing::from_u8(self.u8()?)?;
         Some(gear)
     }
     fn monster(&mut self) -> Option<Monster> {
@@ -1166,7 +1170,7 @@ mod tests {
         armor.letter = b'b';
         state.equipment[5] = Some(armor);
         state.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: 2,
             y: 2,
             kind: ItemKind::ChainMail,
@@ -1174,10 +1178,10 @@ mod tests {
             bonus: 2,
             unique: 0,
             myth_id: 0,
-            bonus_known: true, blessedness: Blessing::Uncursed,
+            bonus_known: true,
         });
         state.hidden_items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: 4,
             y: 5,
             kind: ItemKind::Potion,
@@ -1185,14 +1189,14 @@ mod tests {
             bonus: 0,
             unique: 0,
             myth_id: 0,
-            bonus_known: false, blessedness: Blessing::Uncursed,
+            bonus_known: false,
         });
         state.chests.push(Chest {
             x: 6,
             y: 7,
             contents: vec![
                 Item {
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                     x: 6,
                     y: 7,
                     kind: ItemKind::Gold,
@@ -1200,10 +1204,10 @@ mod tests {
                     bonus: 0,
                     unique: 0,
                     myth_id: 0,
-                    bonus_known: false, blessedness: Blessing::Uncursed,
+                    bonus_known: false,
                 },
                 Item {
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                     x: 6,
                     y: 7,
                     kind: ItemKind::FoodApple,
@@ -1211,7 +1215,7 @@ mod tests {
                     bonus: 0,
                     unique: 0,
                     myth_id: 0,
-                    bonus_known: false, blessedness: Blessing::Uncursed,
+                    bonus_known: false,
                 },
             ],
         });
@@ -1410,25 +1414,28 @@ mod tests {
             bonus: 1,
             unique: 0,
             myth_id: 0,
-            blessing: Some(God::Zeus),
-            bonus_known: true, blessedness: Blessing::Uncursed,
+            blessing: Blessing::Blessed(God::Zeus),
+            bonus_known: true,
         });
         let mut inventory_weapon = Gear::new(ItemKind::Rapier);
         inventory_weapon.letter = b'a';
-        inventory_weapon.blessing = Some(God::Brigid);
+        inventory_weapon.blessing = Blessing::Cursed(God::Brigid);
         state.inventory.push(inventory_weapon);
         let mut equipped_weapon = Gear::new(ItemKind::IronLongsword);
-        equipped_weapon.blessing = Some(God::Odin);
+        equipped_weapon.blessing = Blessing::Blessed(God::Odin);
         state.equipment[GearSlot::RightHand.index()] = Some(equipped_weapon);
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
-        assert_eq!(loaded.items[0].blessing, Some(God::Zeus));
-        assert_eq!(loaded.inventory[0].blessing, Some(God::Brigid));
+        assert_eq!(loaded.items[0].blessing, Blessing::Blessed(God::Zeus));
+        assert_eq!(
+            loaded.inventory[0].blessing,
+            Blessing::Cursed(God::Brigid)
+        );
         assert_eq!(
             loaded.equipment[GearSlot::RightHand.index()]
                 .unwrap()
                 .blessing,
-            Some(God::Odin)
+            Blessing::Blessed(God::Odin)
         );
         assert_eq!(encode(&loaded), bytes);
     }
@@ -1470,7 +1477,7 @@ mod tests {
         gear.letter = b'a';
         state.inventory.push(gear);
         state.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: 3,
             y: 4,
             kind: ItemKind::TowerShield,
@@ -1478,7 +1485,7 @@ mod tests {
             bonus: 3,
             unique: 0,
             myth_id: aegis,
-            bonus_known: false, blessedness: Blessing::Uncursed,
+            bonus_known: false,
         });
         state.potion_stacks.push(PotionStack {
             kind: ItemKind::Potion,
@@ -1596,14 +1603,13 @@ fn round_trip_preserves_new_systems_state() {
             bonus: 1,
             unique: 0,
             myth_id: 0,
-            blessing: Some(God::Zeus),
-            blessedness: Blessing::Blessed,
+            blessing: Blessing::Blessed(God::Zeus),
             bonus_known: true,
         }],
     });
     state.ascend();
     let mut gear = Gear::with_bonus(ItemKind::ChainMail, 2);
-    gear.blessedness = Blessing::Cursed;
+    gear.blessing = Blessing::Cursed(God::Duskfather);
     gear.letter = b'a';
     state.inventory.push(gear);
 
@@ -1617,11 +1623,13 @@ fn round_trip_preserves_new_systems_state() {
     assert_eq!(loaded.confused_turns, 2);
     assert_eq!(loaded.blinded_turns, 3);
     assert_eq!(loaded.stunned_turns, 1);
-    assert_eq!(loaded.inventory[0].blessedness, Blessing::Cursed);
+    assert_eq!(loaded.inventory[0].blessing, Blessing::Cursed(God::Duskfather));
     assert_eq!(loaded.levels, state.levels);
     let snapshot = loaded.levels[1].as_ref().expect("deep level snapshot");
-    assert_eq!(snapshot.shops[0].stock[0].blessing, Some(God::Zeus));
-    assert_eq!(snapshot.shops[0].stock[0].blessedness, Blessing::Blessed);
+    assert_eq!(
+        snapshot.shops[0].stock[0].blessing,
+        Blessing::Blessed(God::Zeus)
+    );
     let mut restored = loaded;
     restored.descend();
     assert_eq!(restored.depth, 2);
