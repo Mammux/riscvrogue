@@ -556,14 +556,14 @@ loot or monster drops on deeper levels:
 - **Aegis of Dawn** — a tower shield +2 with the tower shield's piercing
   resistance and bludgeoning weakness.
 - **Wyrmscale** — scale mail +3 with the scale mail's typed defenses.
-- **Excalibur** — a steel longsword +3 dealing holy damage (British legend).
-- **Gungnir** — a spear +3 with piercing damage (Norse myth).
-- **Mjolnir** — a warhammer +3 dealing radiant storm damage (Norse myth).
-- **Kusanagi** — a steel longsword +3 dealing slashing damage (Japanese myth).
-- **Gae Bolg** — a spear +3 with piercing damage (Irish myth).
-- **Nandaka** — a holy blade +3 dealing holy damage (Hindu tradition).
-- **Sekhem** — a battleaxe +3 dealing radiant damage (ancient Egypt).
-- **Macuahuitl** — a battleaxe +3 dealing slashing damage (Mesoamerica).
+- **Excalibur** — a steel longsword +3 dealing holy damage.
+- **Gungnir** — a spear +3 with piercing damage.
+- **Mjolnir** — a warhammer +3 dealing radiant storm damage.
+- **Kusanagi** — a steel longsword +3 dealing slashing damage.
+- **Gae Bolg** — a spear +3 with piercing damage.
+- **Nandaka** — a holy blade +3 dealing holy damage.
+- **Sekhem** — a battleaxe +3 dealing radiant damage.
+- **Macuahuitl** — a battleaxe +3 dealing slashing damage.
 - **Voidcaller** — a runed longsword +4 dealing necrotic damage (depth 9+).
 - **Thunderchild** — a warhammer +4 dealing lightning damage (depth 9+).
 - **Sylvan Fang** — a longbow +4 with piercing damage (depth 9+).
