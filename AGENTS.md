@@ -44,13 +44,15 @@ The compiler is a fixed nightly, set in `rust-toolchain.toml`.
   - `combat.rs`, `classes.rs`, `prayer.rs`, `inventory.rs`, `vision.rs`,
     `options.rs` — what their names say.
   - `levels.rs`, `spawn.rs` — level generation; filling levels.
+  - `threads.rs` — sites, choices and opponents of the optional threads.
   - `render.rs`, `text.rs`, `lore.rs` — screens, messages, descriptions.
   - `tests.rs` — most tests.
 - `game/src/save.rs` — versioned/checksummed save codec (`VERSION` currently
-  35) + options codec + save round-trip tests.
+  37) + options codec + save round-trip tests.
 - `game/src/legendary.rs` — generated 714 legendary creatures; descriptions are
   intentionally source-neutral (`"A legendary spider."`, etc.).
 - `game/src/mythic_items.rs` — 889 generated mythological objects.
+- `game/src/plotlines.rs` — the threads' stages, schedule and texts.
 - `game/src/engine.rs` — main loop and `BTerm`, the screen. Drawing changes a
   copy in memory; `present` sends the cells that changed to the console.
 - `game/src/input.rs`, `io.rs`, `rng.rs` — keys, the `Console` trait, and

@@ -182,6 +182,33 @@ impl Room {
 /// in a thousand is rejected, so this bound is never reached in practice.
 const MAX_LEVEL_ATTEMPTS: u64 = 32;
 
+/// The run seed is advanced before every descent, so the seed that generates
+/// floor `depth` depends on all preceding floors.
+fn level_seed_at_depth(mut seed: u64, depth: u32) -> u64 {
+    for next_depth in 2..=depth {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(next_depth as u64);
+    }
+    seed
+}
+
+pub(super) fn level_kind_at_depth(seed: u64, depth: u32) -> LevelKind {
+    level_kind_for(level_seed_at_depth(seed, depth), depth)
+}
+
+fn level_kind_for(seed: u64, depth: u32) -> LevelKind {
+    let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
+    let special_roll = rng.next_u32() % 100;
+    if depth >= 2 && depth <= 8 && special_roll < 18 {
+        LevelKind::GoblinCamp
+    } else if depth >= 3 && depth <= 7 && special_roll < 30 {
+        LevelKind::SpiderHollow
+    } else {
+        LevelKind::Normal
+    }
+}
+
 /// Generate a level whose stairs can be reached from the first room. Layouts
 /// that fail the check are replaced by another one derived from the same seed,
 /// so the result is still fully determined by `seed` and `depth`.
@@ -236,14 +263,8 @@ pub(super) fn generate_level_layout(
 ) -> (Vec<u8>, Vec<Room>, (usize, usize), LevelKind, Vec<bool>) {
     let mut tiles = vec![TILE_ROCK; W * H];
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
-    let special_roll = rng.next_u32() % 100;
-    let level_kind = if depth >= 2 && depth <= 8 && special_roll < 18 {
-        LevelKind::GoblinCamp
-    } else if depth >= 3 && depth <= 7 && special_roll < 30 {
-        LevelKind::SpiderHollow
-    } else {
-        LevelKind::Normal
-    };
+    let _ = rng.next_u32();
+    let level_kind = level_kind_for(seed, depth);
     let rooms = match level_kind {
         LevelKind::Normal => generate_nethackish_rooms(&mut tiles, depth, &mut rng),
         LevelKind::GoblinCamp => generate_goblin_camp(&mut tiles, &mut rng),

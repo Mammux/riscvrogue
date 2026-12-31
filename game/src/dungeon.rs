@@ -8,6 +8,7 @@ use crate::input::GameKey;
 use crate::io::Console;
 use crate::legendary::{LegendDef, LEGENDS};
 use crate::mythic_items::{MythItemDef, MYTH_ITEMS};
+use crate::plotlines;
 use crate::rng::GameRng;
 
 mod classes;
@@ -24,6 +25,7 @@ mod render;
 mod spawn;
 mod spells;
 mod text;
+mod threads;
 mod vision;
 #[cfg(test)]
 mod tests;
@@ -84,6 +86,9 @@ pub(crate) enum ItemPrompt {
     Examine,
     Pickup,
     Monster,
+    SurveyCairn,
+    TollHouse,
+    Cellar,
 }
 
 pub struct DungeonState {
@@ -124,6 +129,8 @@ pub struct DungeonState {
     pub(crate) items: Vec<Item>,
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
+    pub(crate) threads: Vec<plotlines::ThreadSlot>,
+    pub(crate) plot_sites: Vec<plotlines::PlotSite>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
@@ -166,6 +173,9 @@ impl DungeonState {
     pub fn new_with_seed(seed: u64) -> Self {
         let mut rng = GameRng::new(seed);
         let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(seed, 1);
+        let threads = plotlines::initial_threads(seed, |depth| {
+            level_kind_at_depth(seed, depth) == LevelKind::Normal
+        });
         let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
         let mut named_mask = 0u16;
         let monsters =
@@ -193,7 +203,7 @@ impl DungeonState {
         let mut patron_rng = GameRng::new(seed ^ 0x0DDB_1A5E_5BAD_5EED);
         let god = God::ALL[(patron_rng.next_u32() as usize) % God::ALL.len()];
 
-        Self {
+        let mut state = Self {
             tiles,
             explored: vec![false; W * H],
             lit,
@@ -228,6 +238,8 @@ impl DungeonState {
             items,
             hidden_items,
             chests,
+            threads,
+            plot_sites: Vec::new(),
             unique_mask,
             mythic_mask,
             named_mask,
@@ -267,7 +279,9 @@ impl DungeonState {
             look_cursor: None,
             fire_mode: false,
             autorunning: false,
-        }
+        };
+        state.place_plot_sites(&rooms);
+        state
     }
 
     pub(crate) fn stairs_pos(&self) -> Option<(usize, usize)> {
@@ -383,6 +397,44 @@ impl DungeonState {
         };
         let letter = ch.to_ascii_lowercase();
         match prompt {
+            ItemPrompt::SurveyCairn => {
+                if matches!(letter, b'k' | b'b') {
+                    if self.resolve_survey_cairn(letter) {
+                        self.end_turn();
+                    } else {
+                        self.set_message("There is nothing here to resolve.");
+                    }
+                } else {
+                    self.item_prompt = Some(ItemPrompt::SurveyCairn);
+                    self.replace_message(
+                        "Take the surveyor's kit [k] or copy the bearings [b]? Esc leaves it.",
+                    );
+                }
+            }
+            ItemPrompt::TollHouse => {
+                if matches!(letter, b'p' | b'r') {
+                    if self.resolve_toll_house(letter) {
+                        self.end_turn();
+                    }
+                } else {
+                    self.item_prompt = Some(ItemPrompt::TollHouse);
+                    self.replace_message(
+                        "Pay the 60-gold toll [p] or tear up the demand [r]? Esc steps away.",
+                    );
+                }
+            }
+            ItemPrompt::Cellar => {
+                if matches!(letter, b'd' | b't') {
+                    if self.resolve_cellar(letter) {
+                        self.end_turn();
+                    }
+                } else {
+                    self.item_prompt = Some(ItemPrompt::Cellar);
+                    self.replace_message(
+                        "Drink the Steward's toast [d] or take the bottle [t]? Esc leaves it.",
+                    );
+                }
+            }
             ItemPrompt::Equip => match self.carried_index_for_letter(letter) {
                 Some(index) => {
                     let turns = self
@@ -576,6 +628,8 @@ impl DungeonState {
         self.py = py as usize;
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
+        self.place_plot_sites(&rooms);
+        self.apply_completed_chart();
         let depth = self.depth;
         self.record_debug(alloc::format!("Player descended to depth {}.", depth));
     }
@@ -963,6 +1017,7 @@ impl DungeonState {
             self.px = nx;
             self.py = ny;
             let _ = self.auto_pickup_at_player();
+            self.trigger_plot_site();
             self.end_turn();
         }
     }
@@ -982,6 +1037,7 @@ impl DungeonState {
             let ny = self.py as i32 + dy;
             if !self.is_walkable(nx, ny)
                 || self.find_monster_at(nx as usize, ny as usize).is_some()
+                || self.interactive_plot_site_at(nx as usize, ny as usize)
             {
                 break;
             }

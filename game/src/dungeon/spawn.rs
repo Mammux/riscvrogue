@@ -636,7 +636,7 @@ fn place_item<R: RngCore>(
     false
 }
 
-fn find_free_floor_spot<R: RngCore>(
+pub(super) fn find_free_floor_spot<R: RngCore>(
     tiles: &[u8],
     room: &Room,
     occupied: &[(usize, usize)],

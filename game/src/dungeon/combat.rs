@@ -501,7 +501,16 @@ impl DungeonState {
     }
 
     pub(super) fn apply_damage(&mut self, amount: i32) {
-        self.hit_points = (self.hit_points - amount).max(0);
+        let remaining = (self.hit_points - amount).max(0);
+        if remaining == 0 && self.hit_points > 0 && self.consume_empty_seat_boon() {
+            self.hit_points = 1;
+            self.set_message("Your seat is still empty. Death will wait.");
+            self.record_debug(alloc::string::String::from(
+                "The Empty Seat boon kept the player at 1 HP.",
+            ));
+            return;
+        }
+        self.hit_points = remaining;
     }
 
     pub(super) fn attack_monster(&mut self, monster_index: usize) {
@@ -1169,5 +1178,6 @@ impl DungeonState {
                     label
                 ));
             }
+            self.complete_plot_opponent_if_needed(monster_name);
     }
 }

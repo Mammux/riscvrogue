@@ -216,6 +216,9 @@ impl DungeonState {
                         item.kind.color()
                     };
                     self.draw_tile(ctx, item.glyph(), color);
+                } else if let Some(site) = self.plot_site_at(x, y) {
+                    let color = if visible { 93 } else { 90 };
+                    self.draw_tile(ctx, site.kind.glyph(), color);
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -301,6 +304,22 @@ impl DungeonState {
             ] {
                 line(ctx, row, 97, text);
                 row += 1;
+            }
+            row += 1;
+            line(ctx, row, 96, "THREADS");
+            row += 1;
+            let mut any_lead = false;
+            for thread in &self.threads {
+                if let Some((title, lead)) = thread.lead_text() {
+                    line(ctx, row, 93, title);
+                    row += 1;
+                    line(ctx, row, 97, lead);
+                    row += 1;
+                    any_lead = true;
+                }
+            }
+            if !any_lead {
+                line(ctx, row, 90, "None discovered yet.");
             }
             return;
         }
@@ -459,6 +478,9 @@ impl DungeonState {
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
                         ItemPrompt::Monster => "Which monster? [a-r] < >",
+                        ItemPrompt::SurveyCairn => "Survey cairn: [k]it or [b]earings?",
+                        ItemPrompt::TollHouse => "Toll house: [p]ay or [r]efuse?",
+                        ItemPrompt::Cellar => "Cellar: [d]rink or [t]ake bottle?",
                     },
                 );
                 row += 1;
@@ -591,6 +613,19 @@ impl DungeonState {
             compact_count(self.wisdom.max(0) as u64),
             compact_count(self.charisma.max(0) as u64)
         );
+        let mut any_thread = false;
+        for thread in &self.threads {
+            if let Some((title, lead)) = thread.lead_text() {
+                if !any_thread {
+                    ctx.print(" Threads:\n");
+                    any_thread = true;
+                }
+                write!(ctx, "  {} - {}\n", title, lead);
+            }
+        }
+        if any_thread {
+            ctx.put_char(b'\n');
+        }
         ctx.print(" Press SPACE to leave the game.\n");
     }
 

@@ -7954,3 +7954,723 @@ fn smite_and_drain_life_spare_companions() {
         assert_eq!((state.mana, state.monsters[0].hp), (50, 10));
     }
 }
+
+fn plot_thread(
+    id: u8,
+    stage: u8,
+    branch: u8,
+    flags: u8,
+    sites: [u8; 4],
+) -> plotlines::ThreadSlot {
+    plotlines::ThreadSlot {
+        id,
+        stage,
+        branch,
+        flags,
+        sites,
+    }
+}
+
+fn isolated_plot_state(seed: u64) -> DungeonState {
+    let mut state = DungeonState::new_with_seed(seed);
+    state.select_class(CharacterClass::Warrior);
+    state.tiles = vec![TILE_ROOM; W * H];
+    state.lit = vec![true; W * H];
+    state.explored = vec![false; W * H];
+    state.monsters.clear();
+    state.items.clear();
+    state.hidden_items.clear();
+    state.chests.clear();
+    state.plot_sites.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.px = 5;
+    state.py = 5;
+    state.threads = vec![plot_thread(
+        plotlines::LAST_SURVEY_ID,
+        0,
+        0,
+        0,
+        [1, 4, 6, 0],
+    )];
+    state
+}
+
+fn last_message<'a>(state: &'a DungeonState) -> &'a str {
+    core::str::from_utf8(state.messages.last().unwrap()).unwrap()
+}
+
+#[test]
+fn last_survey_camp_and_cairn_choices_advance_the_thread() {
+    let mut camp = isolated_plot_state(1);
+    camp.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::SurveyCamp,
+    });
+    camp.player_move(1, 0);
+    assert_eq!(camp.threads[0].stage, plotlines::STAGE_STARTED);
+    assert!(camp.plot_sites.is_empty());
+    assert!(camp.messages.iter().any(|message| {
+        core::str::from_utf8(message)
+            .unwrap()
+            .contains("unfinished chart")
+    }));
+
+    let mut kit = isolated_plot_state(2);
+    kit.depth = 4;
+    kit.threads[0].stage = plotlines::STAGE_STARTED;
+    kit.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::SurveyCairn,
+    });
+    kit.player_move(1, 0);
+    assert!(matches!(kit.item_prompt, Some(ItemPrompt::SurveyCairn)));
+    assert_eq!(kit.threads[0].stage, plotlines::STAGE_STARTED);
+    assert!(kit.plot_sites.len() == 1);
+    kit.handle_item_prompt(GameKey::Char(b'k'));
+    assert_eq!(kit.threads[0].stage, plotlines::STAGE_MIDDLE);
+    assert_eq!(kit.threads[0].branch, plotlines::SURVEY_BRANCH_KIT);
+    assert!(kit.potion_stacks.iter().any(|stack| stack.kind == ItemKind::Potion));
+    assert!(kit.plot_sites.is_empty());
+    assert!(last_message(&kit).contains("healing potion"));
+
+    let mut bearings = isolated_plot_state(3);
+    bearings.depth = 4;
+    bearings.threads[0].stage = plotlines::STAGE_STARTED;
+    bearings.tiles[10 * W + 10] = TILE_STAIRS;
+    bearings.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::SurveyCairn,
+    });
+    bearings.player_move(1, 0);
+    bearings.handle_item_prompt(GameKey::Char(b'b'));
+    assert_eq!(bearings.threads[0].stage, plotlines::STAGE_MIDDLE);
+    assert_eq!(bearings.threads[0].branch, plotlines::SURVEY_BRANCH_BEARINGS);
+    assert!(bearings.explored[10 * W + 10]);
+    assert!(!bearings.explored[0]);
+    assert!(last_message(&bearings).contains("stairs on this floor"));
+}
+
+#[test]
+fn last_survey_cancelling_the_cairn_prompt_leaves_the_choice_available() {
+    let mut state = isolated_plot_state(4);
+    state.depth = 4;
+    state.threads[0].stage = plotlines::STAGE_STARTED;
+    state.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::SurveyCairn,
+    });
+    state.player_move(1, 0);
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::SurveyCairn)));
+    state.item_prompt = None;
+    assert_eq!(state.threads[0].stage, plotlines::STAGE_STARTED);
+    assert_eq!(state.plot_sites.len(), 1);
+    state.item_prompt = Some(ItemPrompt::SurveyCairn);
+    state.handle_item_prompt(GameKey::Char(b'k'));
+    assert_eq!(state.threads[0].stage, plotlines::STAGE_MIDDLE);
+}
+
+#[test]
+fn last_survey_opponent_completion_unlocks_the_chart_boon() {
+    let mut state = isolated_plot_state(5);
+    state.depth = 6;
+    state.threads[0].stage = plotlines::STAGE_MIDDLE;
+    state.threads[0].branch = plotlines::SURVEY_BRANCH_BEARINGS;
+    state.plot_sites.push(plotlines::PlotSite {
+        x: 10,
+        y: 10,
+        kind: plotlines::PlotSiteKind::BlankSpot,
+    });
+    state.handle_monster_death(10, 10, MonsterKind::Rakshasa, "The Unmapped");
+    assert_eq!(state.threads[0].stage, plotlines::STAGE_COMPLETE);
+    assert!(state.plot_sites.is_empty());
+    assert!(state.messages.iter().any(|message| {
+        core::str::from_utf8(message)
+            .unwrap()
+            .starts_with("Thread complete: The Last Survey")
+    }));
+
+    // A normal kill does not touch the thread.
+    let mut ordinary = isolated_plot_state(6);
+    ordinary.threads[0].stage = plotlines::STAGE_MIDDLE;
+    ordinary.threads[0].branch = plotlines::SURVEY_BRANCH_KIT;
+    ordinary.handle_monster_death(5, 5, MonsterKind::Goblin, "goblin");
+    assert_eq!(ordinary.threads[0].stage, plotlines::STAGE_MIDDLE);
+
+    // The real melee path passes the monster's proper name through to
+    // death handling, which must complete the thread too.
+    let mut melee = isolated_plot_state(7);
+    melee.threads[0].stage = plotlines::STAGE_MIDDLE;
+    melee.threads[0].branch = plotlines::SURVEY_BRANCH_KIT;
+    melee.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::BlankSpot,
+    });
+    let def = plotlines::opponent_by_name_id(plotlines::UNMAPPED_NAME_ID).unwrap();
+    let mut opponent = Monster::new(def.kind, 6, 5, 6);
+    opponent.hp = 1;
+    opponent.max_hp = 1;
+    opponent.name_id = def.name_id;
+    melee.monsters.push(opponent);
+    melee.rng = rng_with_first_d20(20);
+    melee.attack_monster(0);
+    assert_eq!(melee.threads[0].stage, plotlines::STAGE_COMPLETE);
+    assert!(melee.plot_sites.is_empty());
+
+    state.depth = 7;
+    state.descend();
+    let (sx, sy) = state.stairs_pos().expect("new level has stairs");
+    assert!(state.explored[sy * W + sx]);
+}
+
+#[test]
+fn unpaid_toll_paid_and_refused_branches() {
+    let toll = plot_thread(
+        plotlines::UNPAID_TOLL_ID,
+        0,
+        0,
+        0,
+        [2, 5, 7, 0],
+    );
+    let mut paid = isolated_plot_state(20);
+    paid.threads = vec![toll];
+    paid.depth = 2;
+    paid.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::WreckedWagon,
+    });
+    paid.player_move(1, 0);
+    assert_eq!(paid.threads[0].stage, plotlines::STAGE_STARTED);
+    assert!(paid.plot_sites.is_empty());
+
+    paid.depth = 5;
+    paid.px = 5;
+    paid.py = 5;
+    paid.money = 100;
+    paid.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::TollHouse,
+    });
+    paid.player_move(1, 0);
+    assert!(matches!(paid.item_prompt, Some(ItemPrompt::TollHouse)));
+    paid.handle_item_prompt(GameKey::Char(b'p'));
+    assert_eq!(paid.money, 40);
+    assert_eq!(paid.threads[0].stage, plotlines::STAGE_MIDDLE);
+    assert_eq!(paid.threads[0].branch, plotlines::TOLL_BRANCH_PAID);
+    assert!(paid.plot_sites.is_empty());
+    assert!(paid.monsters.is_empty());
+
+    paid.depth = 7;
+    paid.plot_sites.push(plotlines::PlotSite {
+        x: 8,
+        y: 8,
+        kind: plotlines::PlotSiteKind::CountingHouse,
+    });
+    paid.handle_monster_death(8, 8, MonsterKind::Bugbear, "Nib the Tallyman");
+    assert_eq!(paid.threads[0].stage, plotlines::STAGE_COMPLETE);
+    assert!(paid.plot_sites.is_empty());
+    assert!(paid.messages.iter().any(|message| {
+        core::str::from_utf8(message)
+            .unwrap()
+            .starts_with("Thread complete: The Unpaid Toll")
+    }));
+    paid.items.push(Item {
+        x: paid.px,
+        y: paid.py,
+        kind: ItemKind::Gold,
+        amount: 20,
+        bonus: 0,
+        unique: 0,
+        myth_id: 0,
+        blessing: None,
+        bonus_known: false,
+    });
+    let index = paid
+        .items
+        .iter()
+        .position(|item| item.kind == ItemKind::Gold)
+        .unwrap();
+    assert!(paid.pick_item_at(index));
+    assert_eq!(paid.money, 64);
+    assert!(last_message(&paid).contains("24 gold"));
+
+    let mut refused = isolated_plot_state(21);
+    refused.threads = vec![plot_thread(
+        plotlines::UNPAID_TOLL_ID,
+        plotlines::STAGE_STARTED,
+        0,
+        0,
+        [2, 5, 7, 0],
+    )];
+    refused.depth = 5;
+    refused.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::TollHouse,
+    });
+    refused.player_move(1, 0);
+    refused.money = 10;
+    refused.handle_item_prompt(GameKey::Char(b'p'));
+    assert!(matches!(refused.item_prompt, Some(ItemPrompt::TollHouse)));
+    assert_eq!(refused.threads[0].stage, plotlines::STAGE_STARTED);
+    assert!(refused.monsters.is_empty());
+    refused.handle_item_prompt(GameKey::Char(b'r'));
+    assert_eq!(refused.threads[0].stage, plotlines::STAGE_MIDDLE);
+    assert_eq!(refused.threads[0].branch, plotlines::TOLL_BRANCH_REFUSED);
+    assert_eq!(refused.monsters.len(), 2);
+    assert!(refused
+        .monsters
+        .iter()
+        .all(|monster| monster.kind == MonsterKind::Hobgoblin));
+}
+
+#[test]
+fn empty_seat_proofs_and_one_time_death_save() {
+    let mut state = isolated_plot_state(30);
+    state.threads = vec![plot_thread(
+        plotlines::EMPTY_SEAT_ID,
+        0,
+        0,
+        0,
+        [4, 5, 6, 9],
+    )];
+    state.depth = 4;
+    state.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::LaidTable,
+    });
+    state.player_move(1, 0);
+    assert_eq!(state.threads[0].stage, plotlines::STAGE_STARTED);
+    assert_eq!(state.threads[0].seat_proofs(), 1);
+
+    state.depth = 5;
+    state.plot_sites.push(plotlines::PlotSite {
+        x: 10,
+        y: 10,
+        kind: plotlines::PlotSiteKind::Larder,
+    });
+    state.handle_monster_death(10, 10, MonsterKind::Ogre, "The Cook");
+    assert_eq!(state.threads[0].stage, plotlines::STAGE_MIDDLE);
+    assert_eq!(state.threads[0].seat_proofs(), 2);
+    assert!(state.plot_sites.is_empty());
+
+    state.depth = 6;
+    state.px = 4;
+    state.py = 5;
+    state.plot_sites.push(plotlines::PlotSite {
+        x: 5,
+        y: 5,
+        kind: plotlines::PlotSiteKind::Cellar,
+    });
+    state.player_move(1, 0);
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::Cellar)));
+    state.handle_item_prompt(GameKey::Char(b'd'));
+    assert_eq!(state.threads[0].seat_proofs(), 3);
+    assert!(state.threads[0].flags & plotlines::SEAT_PROOF_CELLAR != 0);
+    assert!(state.bless_turns > 0);
+    assert!(state.plot_sites.is_empty());
+
+    state.depth = 9;
+    state.plot_sites.push(plotlines::PlotSite {
+        x: 10,
+        y: 10,
+        kind: plotlines::PlotSiteKind::HeadOfTable,
+    });
+    state.handle_monster_death(10, 10, MonsterKind::Jiangshi, "The Host");
+    assert_eq!(state.threads[0].stage, plotlines::STAGE_COMPLETE);
+    assert_eq!(state.threads[0].seat_proofs(), 3);
+    assert!(state.plot_sites.is_empty());
+    state.hit_points = 3;
+    state.apply_damage(10);
+    assert_eq!(state.hit_points, 1);
+    assert!(state.threads[0].flags & plotlines::SEAT_BOON_SPENT != 0);
+    assert!(last_message(&state).contains("Death will wait"));
+    state.apply_damage(10);
+    assert_eq!(state.hit_points, 0);
+
+    // Taking the bottle grants the proof and wakes the named Steward.
+    let mut bottle = isolated_plot_state(31);
+    bottle.threads = vec![plot_thread(
+        plotlines::EMPTY_SEAT_ID,
+        plotlines::STAGE_STARTED,
+        0,
+        0,
+        [4, 5, 6, 9],
+    )];
+    bottle.depth = 6;
+    bottle.plot_sites.push(plotlines::PlotSite {
+        x: 6,
+        y: 5,
+        kind: plotlines::PlotSiteKind::Cellar,
+    });
+    bottle.player_move(1, 0);
+    bottle.handle_item_prompt(GameKey::Char(b't'));
+    assert_eq!(bottle.threads[0].stage, plotlines::STAGE_MIDDLE);
+    assert_eq!(bottle.threads[0].seat_proofs(), 2);
+    assert!(bottle.plot_sites.is_empty());
+    let steward = bottle
+        .monsters
+        .iter()
+        .find(|monster| monster.name() == "The Steward")
+        .expect("taking the bottle wakes the Steward");
+    assert_eq!(steward.kind, MonsterKind::Wraith);
+}
+
+fn placed_thread_floor(
+    seed: u64,
+    depth: u32,
+    thread: plotlines::ThreadSlot,
+) -> DungeonState {
+    let mut state = DungeonState::new_with_seed(seed);
+    state.select_class(CharacterClass::Warrior);
+    let (tiles, rooms, _stairs, _kind, lit) = generate_level(state.seed, depth);
+    state.depth = depth;
+    state.tiles = tiles;
+    state.lit = lit;
+    state.explored = vec![false; W * H];
+    state.monsters.clear();
+    state.items.clear();
+    state.hidden_items.clear();
+    state.chests.clear();
+    state.plot_sites.clear();
+    state.px = 0;
+    state.py = 0;
+    state.threads = vec![thread];
+    state.place_plot_sites(&rooms);
+    state
+}
+
+#[test]
+fn thread_final_sites_spawn_the_right_opponents_and_adds() {
+    let paid = placed_thread_floor(
+        40,
+        8,
+        plot_thread(
+            plotlines::UNPAID_TOLL_ID,
+            plotlines::STAGE_MIDDLE,
+            plotlines::TOLL_BRANCH_PAID,
+            0,
+            [2, 5, 8, 0],
+        ),
+    );
+    assert_eq!(paid.monsters.len(), 1);
+    assert_eq!(paid.monsters[0].name(), "Nib the Tallyman");
+
+    let refused = placed_thread_floor(
+        40,
+        8,
+        plot_thread(
+            plotlines::UNPAID_TOLL_ID,
+            plotlines::STAGE_MIDDLE,
+            plotlines::TOLL_BRANCH_REFUSED,
+            0,
+            [2, 5, 8, 0],
+        ),
+    );
+    assert_eq!(refused.monsters.len(), 3);
+    assert!(refused
+        .monsters
+        .iter()
+        .any(|monster| monster.name() == "Nib the Tallyman"));
+    assert_eq!(
+        refused
+            .monsters
+            .iter()
+            .filter(|monster| monster.kind == MonsterKind::Hobgoblin)
+            .count(),
+        2
+    );
+
+    let cook = placed_thread_floor(
+        40,
+        5,
+        plot_thread(
+            plotlines::EMPTY_SEAT_ID,
+            plotlines::STAGE_STARTED,
+            0,
+            0,
+            [4, 5, 6, 9],
+        ),
+    );
+    assert_eq!(cook.monsters.len(), 1);
+    assert_eq!(cook.monsters[0].name(), "The Cook");
+
+    let two_proofs = placed_thread_floor(
+        40,
+        9,
+        plot_thread(
+            plotlines::EMPTY_SEAT_ID,
+            plotlines::STAGE_MIDDLE,
+            0,
+            plotlines::SEAT_PROOF_LARDER,
+            [4, 5, 6, 9],
+        ),
+    );
+    assert_eq!(two_proofs.monsters.len(), 3);
+    assert!(two_proofs
+        .monsters
+        .iter()
+        .any(|monster| monster.name() == "The Host"));
+    assert_eq!(
+        two_proofs
+            .monsters
+            .iter()
+            .filter(|monster| monster.kind == MonsterKind::Skeleton)
+            .count(),
+        2
+    );
+
+    let three_proofs = placed_thread_floor(
+        40,
+        9,
+        plot_thread(
+            plotlines::EMPTY_SEAT_ID,
+            plotlines::STAGE_MIDDLE,
+            0,
+            plotlines::SEAT_PROOF_LARDER | plotlines::SEAT_PROOF_CELLAR,
+            [4, 5, 6, 9],
+        ),
+    );
+    assert_eq!(three_proofs.monsters.len(), 1);
+    assert_eq!(three_proofs.monsters[0].name(), "The Host");
+}
+
+#[test]
+fn other_threads_run_on_scheduled_generated_floors() {
+    let mut tested_toll = false;
+    let mut tested_seat = false;
+    for seed in 0..300u64 {
+        let mut state = DungeonState::new_with_seed(seed);
+        let toll = state
+            .threads
+            .iter()
+            .copied()
+            .find(|thread| thread.id == plotlines::UNPAID_TOLL_ID);
+        let seat = state
+            .threads
+            .iter()
+            .copied()
+            .find(|thread| thread.id == plotlines::EMPTY_SEAT_ID);
+        if toll.is_none() && seat.is_none() {
+            continue;
+        }
+        let max_depth = toll
+            .map(|thread| thread.sites[2] as u32)
+            .into_iter()
+            .chain(seat.map(|thread| thread.sites[3] as u32))
+            .max()
+            .unwrap();
+        for depth in 1..=max_depth {
+            assert_eq!(state.depth, depth);
+            if let Some(thread) = toll {
+                if depth == thread.sites[0] as u32 {
+                    let site = *state
+                        .plot_sites
+                        .iter()
+                        .find(|site| site.kind == plotlines::PlotSiteKind::WreckedWagon)
+                        .expect("wagon should be placed on its floor");
+                    state.px = site.x;
+                    state.py = site.y;
+                    state.trigger_plot_site();
+                    let current = state
+                        .threads
+                        .iter()
+                        .find(|slot| slot.id == plotlines::UNPAID_TOLL_ID)
+                        .unwrap();
+                    assert_eq!(current.stage, plotlines::STAGE_STARTED);
+                }
+                if depth == thread.sites[1] as u32 {
+                    let site = *state
+                        .plot_sites
+                        .iter()
+                        .find(|site| site.kind == plotlines::PlotSiteKind::TollHouse)
+                        .expect("toll house should be placed on its floor");
+                    state.px = site.x;
+                    state.py = site.y;
+                    state.trigger_plot_site();
+                    assert!(state.resolve_toll_house(b'r'));
+                    state.item_prompt = None;
+                }
+                if depth == thread.sites[2] as u32 {
+                    assert!(state
+                        .plot_sites
+                        .iter()
+                        .any(|site| site.kind == plotlines::PlotSiteKind::CountingHouse));
+                    assert!(state
+                        .monsters
+                        .iter()
+                        .any(|monster| monster.is_alive()
+                            && monster.name() == "Nib the Tallyman"));
+                }
+            }
+            if let Some(thread) = seat {
+                if depth == thread.sites[0] as u32 {
+                    let site = *state
+                        .plot_sites
+                        .iter()
+                        .find(|site| site.kind == plotlines::PlotSiteKind::LaidTable)
+                        .expect("table should be placed on its floor");
+                    state.px = site.x;
+                    state.py = site.y;
+                    state.trigger_plot_site();
+                }
+                if depth == thread.sites[1] as u32 {
+                    assert!(state
+                        .plot_sites
+                        .iter()
+                        .any(|site| site.kind == plotlines::PlotSiteKind::Larder));
+                    let (cx, cy) = state
+                        .monsters
+                        .iter()
+                        .find(|monster| monster.is_alive() && monster.name() == "The Cook")
+                        .map(|monster| (monster.x, monster.y))
+                        .expect("the Cook should guard the larder");
+                    state.handle_monster_death(cx, cy, MonsterKind::Ogre, "The Cook");
+                    let current = state
+                        .threads
+                        .iter()
+                        .find(|slot| slot.id == plotlines::EMPTY_SEAT_ID)
+                        .unwrap();
+                    assert_eq!(current.stage, plotlines::STAGE_MIDDLE);
+                    assert!(current.flags & plotlines::SEAT_PROOF_LARDER != 0);
+                }
+                if depth == thread.sites[2] as u32 {
+                    let site = *state
+                        .plot_sites
+                        .iter()
+                        .find(|site| site.kind == plotlines::PlotSiteKind::Cellar)
+                        .expect("cellar should be placed on its floor");
+                    state.px = site.x;
+                    state.py = site.y;
+                    state.trigger_plot_site();
+                    assert!(state.resolve_cellar(b'd'));
+                    state.item_prompt = None;
+                    let current = state
+                        .threads
+                        .iter()
+                        .find(|slot| slot.id == plotlines::EMPTY_SEAT_ID)
+                        .unwrap();
+                    assert_eq!(current.seat_proofs(), 3);
+                }
+                if depth == thread.sites[3] as u32 {
+                    assert!(state
+                        .plot_sites
+                        .iter()
+                        .any(|site| site.kind == plotlines::PlotSiteKind::HeadOfTable));
+                    assert!(state
+                        .monsters
+                        .iter()
+                        .any(|monster| monster.is_alive() && monster.name() == "The Host"));
+                }
+            }
+            if depth < max_depth {
+                state.descend();
+            }
+        }
+        tested_toll |= toll.is_some();
+        tested_seat |= seat.is_some();
+        if tested_toll && tested_seat {
+            break;
+        }
+    }
+    assert!(tested_toll, "no generated run included The Unpaid Toll");
+    assert!(tested_seat, "no generated run included The Empty Seat");
+}
+
+#[test]
+fn last_survey_sites_appear_on_the_scheduled_generated_floors() {
+    let mut tested = 0;
+    for seed in 0..200u64 {
+        let mut state = DungeonState::new_with_seed(seed);
+        let Some(thread) = state
+            .threads
+            .iter()
+            .copied()
+            .find(|thread| thread.id == plotlines::LAST_SURVEY_ID)
+        else {
+            continue;
+        };
+        assert!(thread.is_valid());
+        for depth in 1..=thread.sites[2] as u32 {
+            assert_eq!(state.depth, depth);
+            if depth == thread.sites[0] as u32 {
+                let site = *state
+                    .plot_sites
+                    .iter()
+                    .find(|site| site.kind == plotlines::PlotSiteKind::SurveyCamp)
+                    .expect("camp should be placed by its scheduled floor");
+                state.px = site.x;
+                state.py = site.y;
+                state.trigger_plot_site();
+                assert_eq!(
+                    state
+                        .threads
+                        .iter()
+                        .find(|thread| thread.id == plotlines::LAST_SURVEY_ID)
+                        .unwrap()
+                        .stage,
+                    plotlines::STAGE_STARTED
+                );
+            }
+            if depth == thread.sites[1] as u32 {
+                let site = *state
+                    .plot_sites
+                    .iter()
+                    .find(|site| site.kind == plotlines::PlotSiteKind::SurveyCairn)
+                    .expect("cairn should be placed by its scheduled floor");
+                state.px = site.x;
+                state.py = site.y;
+                state.trigger_plot_site();
+                assert!(state.resolve_survey_cairn(b'b'));
+                state.item_prompt = None;
+            }
+            if depth == thread.sites[2] as u32 {
+                assert!(state
+                    .plot_sites
+                    .iter()
+                    .any(|site| site.kind == plotlines::PlotSiteKind::BlankSpot));
+                assert!(state
+                    .monsters
+                    .iter()
+                    .any(|monster| monster.is_alive() && monster.name() == "The Unmapped"));
+            } else {
+                state.descend();
+            }
+        }
+        tested += 1;
+        if tested == 3 {
+            break;
+        }
+    }
+    assert_eq!(tested, 3);
+}
+
+#[test]
+fn thread_schedules_use_normal_run_floors() {
+    for seed in 0..200u64 {
+        let threads = plotlines::initial_threads(seed, |depth| {
+            level_kind_at_depth(seed, depth) == LevelKind::Normal
+        });
+        assert_eq!(threads.len(), 2);
+        for thread in threads {
+            for depth in thread.sites.iter().copied().filter(|&depth| depth != 0) {
+                assert_eq!(
+                    level_kind_at_depth(seed, depth as u32),
+                    LevelKind::Normal,
+                    "seed {seed} thread {} depth {depth}",
+                    thread.id
+                );
+            }
+        }
+    }
+}

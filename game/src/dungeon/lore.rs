@@ -18,7 +18,7 @@ impl DungeonState {
             let index = monster.y * W + monster.x;
             if visibility.get(index).copied().unwrap_or(false) {
                 self.encountered_kinds |= 1u64 << (monster.kind as u32);
-                if monster.name_id > 0 {
+                if named_def(monster.name_id).is_some() {
                     self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
                 }
                 if monster.legend_id > 0
@@ -214,6 +214,10 @@ impl DungeonState {
             .filter(|i| i.x == self.px && i.y == self.py)
             .collect();
         if items.is_empty() {
+            if let Some(site) = self.plot_site_at(self.px, self.py) {
+                self.set_message(site.kind.look_text());
+                return;
+            }
             let tile = self.tile(self.px, self.py);
             let text = match tile {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
@@ -293,6 +297,8 @@ impl DungeonState {
             (legend.name, legend.description, legend.base)
         } else if let Some(def) = named_def(monster.name_id) {
             (def.name, def.description, def.kind)
+        } else if let Some(def) = plotlines::opponent_by_name_id(monster.name_id) {
+            (def.name, def.description, def.kind)
         } else {
             let def = monster.kind.def();
             (def.name, def.description, monster.kind)
@@ -360,6 +366,10 @@ impl DungeonState {
         let visible = visibility[index];
         if x == self.px && y == self.py {
             let mut text = alloc::format!("{}You are here.", prefix);
+            if let Some(site) = self.plot_site_at(x, y) {
+                text.push(' ');
+                text.push_str(site.kind.look_text());
+            }
             let terrain = Self::terrain_look_text(self.tile(x, y));
             if self.tile(x, y) != TILE_ROOM {
                 text.push(' ');
@@ -378,6 +388,17 @@ impl DungeonState {
                 text.push_str(&self.items_look_text(x, y));
                 return text;
             }
+            if let Some(site) = self.plot_site_at(x, y) {
+                let mut text = alloc::format!("{}{}", prefix, site.kind.look_text());
+                text.push_str(&self.items_look_text(x, y));
+                return text;
+            }
+        } else if let Some(site) = self.plot_site_at(x, y) {
+            return alloc::format!(
+                "{}{} (remembered, out of sight)",
+                prefix,
+                site.kind.look_text()
+            );
         }
         let mut text = alloc::format!("{}{}", prefix, Self::terrain_look_text(self.tile(x, y)));
         if visible {

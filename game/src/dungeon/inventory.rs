@@ -116,8 +116,7 @@ impl DungeonState {
         }
         let item = self.items.remove(index);
         let stored = if item.kind == ItemKind::Gold {
-            let amount = item.amount.max(1) as u32;
-            self.money = self.money.saturating_add(amount);
+            self.money = self.money.saturating_add(self.gold_value(&item));
             Ok(())
         } else if item.is_myth_food() || item.kind.is_food() {
             self.add_food(&item)
@@ -140,7 +139,8 @@ impl DungeonState {
         // The action log leaves out some articles that the message has.
         let label = self.pickup_item_label(&item);
         let (shown, logged) = if item.kind == ItemKind::Gold {
-            (alloc::format!("{label}."), alloc::format!("{label}."))
+            let label = alloc::format!("{} gold.", self.gold_value(&item));
+            (label.clone(), label)
         } else if let Some(gear) = item.gear() {
             (alloc::format!("{}.", gear.name_with_article()), alloc::format!("{label}."))
         } else if item.myth_def().is_some() {
@@ -178,7 +178,7 @@ impl DungeonState {
         Ok(())
     }
 
-    fn add_potion(&mut self, item: &Item) -> Result<(), &'static str> {
+    pub(super) fn add_potion(&mut self, item: &Item) -> Result<(), &'static str> {
         if let Some(stack) = self
             .potion_stacks
             .iter_mut()

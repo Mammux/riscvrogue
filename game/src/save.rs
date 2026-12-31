@@ -9,10 +9,11 @@ use crate::dungeon::{
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
+use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 35;
+const VERSION: u16 = 37;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -191,6 +192,20 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
             Some(gear) => push_gear(&mut payload, gear),
             None => payload.extend_from_slice(&[0; GEAR_LEN]),
         }
+    }
+    payload.push(state.threads.len() as u8);
+    for thread in &state.threads {
+        payload.push(thread.id);
+        payload.push(thread.stage);
+        payload.push(thread.branch);
+        payload.push(thread.flags);
+        payload.extend_from_slice(&thread.sites);
+    }
+    payload.push(state.plot_sites.len() as u8);
+    for site in &state.plot_sites {
+        payload.push(site.x as u8);
+        payload.push(site.y as u8);
+        payload.push(site.kind as u8);
     }
     let start = state.message_shown.min(state.messages.len());
     let visible = &state.messages[start..];
@@ -535,6 +550,44 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             r.take(GEAR_LEN)?;
         }
     }
+    let thread_len = r.u8()? as usize;
+    if thread_len > plotlines::MAX_THREADS {
+        return None;
+    }
+    let mut threads = Vec::with_capacity(thread_len);
+    for _ in 0..thread_len {
+        let thread = ThreadSlot {
+            id: r.u8()?,
+            stage: r.u8()?,
+            branch: r.u8()?,
+            flags: r.u8()?,
+            sites: [r.u8()?, r.u8()?, r.u8()?, r.u8()?],
+        };
+        if !thread.is_valid() || threads.iter().any(|existing: &ThreadSlot| existing.id == thread.id) {
+            return None;
+        }
+        threads.push(thread);
+    }
+    let site_len = r.u8()? as usize;
+    if site_len > W * H {
+        return None;
+    }
+    let mut plot_sites = Vec::with_capacity(site_len);
+    for _ in 0..site_len {
+        let x = r.u8()? as usize;
+        let y = r.u8()? as usize;
+        if x >= W || y >= H {
+            return None;
+        }
+        let kind = PlotSiteKind::from_u8(r.u8()?)?;
+        if plot_sites
+            .iter()
+            .any(|site: &PlotSite| site.x == x && site.y == y)
+        {
+            return None;
+        }
+        plot_sites.push(PlotSite { x, y, kind });
+    }
     let message_count = r.u16()? as usize;
     if message_count > 64 {
         return None;
@@ -590,6 +643,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         items,
         hidden_items,
         chests,
+        threads,
+        plot_sites,
         inventory,
         potion_stacks,
         scroll_stacks,
@@ -793,6 +848,28 @@ mod tests {
         rapier.letter = b'q';
         state.inventory.push(rapier);
         state.unique_mask = (1u32 << 25) | 1;
+        state.threads = vec![
+            ThreadSlot {
+                id: plotlines::LAST_SURVEY_ID,
+                stage: plotlines::STAGE_MIDDLE,
+                branch: plotlines::SURVEY_BRANCH_KIT,
+                flags: 0,
+                sites: [1, 4, 6, 0],
+            },
+            ThreadSlot {
+                id: plotlines::EMPTY_SEAT_ID,
+                stage: plotlines::STAGE_MIDDLE,
+                branch: 0,
+                flags: plotlines::SEAT_PROOF_LARDER | plotlines::SEAT_PROOF_CELLAR,
+                sites: [4, 5, 6, 9],
+            },
+        ];
+        state.plot_sites.clear();
+        state.plot_sites.push(PlotSite {
+            x: 12,
+            y: 9,
+            kind: PlotSiteKind::BlankSpot,
+        });
         state.rng.next_u64();
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
@@ -835,6 +912,8 @@ mod tests {
         assert_eq!(loaded.potion_stacks[1].letter, b'p');
         assert_eq!(loaded.poisoned_turns, 4);
         assert!(loaded.diseased);
+        assert_eq!(loaded.threads, state.threads);
+        assert_eq!(loaded.plot_sites, state.plot_sites);
         assert_eq!(encode(&loaded), bytes);
     }
 

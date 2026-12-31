@@ -484,6 +484,7 @@ impl Monster {
         }
         named_def(self.name_id)
             .map(|def| def.name)
+            .or_else(|| plotlines::opponent_by_name_id(self.name_id).map(|def| def.name))
             .unwrap_or(self.kind.def().name)
     }
 
