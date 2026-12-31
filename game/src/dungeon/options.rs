@@ -3,6 +3,81 @@
 use super::*;
 
 pub(crate) const RUN_HISTORY_MAX: usize = 20;
+pub(crate) const PERK_COUNT: usize = 5;
+pub(crate) const PERK_HEIRLOOM: usize = 0;
+pub(crate) const PERK_FIELD_KIT: usize = 1;
+pub(crate) const PERK_WELL_READ: usize = 2;
+pub(crate) const PERK_SECOND_WIND: usize = 3;
+pub(crate) const PERK_PRODIGY: usize = 4;
+
+pub(crate) struct PerkDef {
+    pub(crate) name: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) max_rank: u8,
+    pub(crate) cost: u32,
+}
+
+pub(crate) const PERKS: [PerkDef; PERK_COUNT] = [
+    PerkDef {
+        name: "Heirloom",
+        description: "Start each run with 20 extra gold per rank.",
+        max_rank: 3,
+        cost: 25,
+    },
+    PerkDef {
+        name: "Field Kit",
+        description: "Start each run with an extra healing potion.",
+        max_rank: 1,
+        cost: 40,
+    },
+    PerkDef {
+        name: "Well Read",
+        description: "Start each run with an extra scroll of identify.",
+        max_rank: 1,
+        cost: 40,
+    },
+    PerkDef {
+        name: "Second Wind",
+        description: "Once per run, survive an otherwise lethal blow at 1 HP.",
+        max_rank: 1,
+        cost: 60,
+    },
+    PerkDef {
+        name: "Prodigy",
+        description: "Start each run with +1 talent point.",
+        max_rank: 1,
+        cost: 50,
+    },
+];
+
+pub(crate) const CHALLENGE_COUNT: usize = 4;
+pub(crate) const FEATURED_CHALLENGES: [(&str, u64); CHALLENGE_COUNT] = [
+    ("Weekly Challenge #1", 0x0D01_5EED_0001),
+    ("Weekly Challenge #2", 0x0D01_5EED_0002),
+    ("Weekly Challenge #3", 0x0D01_5EED_0003),
+    ("Weekly Challenge #4", 0x0D01_5EED_0004),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ChallengeRecord {
+    pub(crate) seed: u64,
+    pub(crate) best_depth: u32,
+    pub(crate) best_level: u32,
+    pub(crate) best_turns: u32,
+    pub(crate) completed: bool,
+}
+
+impl Default for ChallengeRecord {
+    fn default() -> Self {
+        Self {
+            seed: 0,
+            best_depth: 0,
+            best_level: 0,
+            best_turns: 0,
+            completed: false,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RunRecord {
@@ -75,6 +150,10 @@ pub(crate) struct DisplayOptions {
     pub(crate) debug_open: bool,
     pub(crate) history_open: bool,
     pub(crate) run_history: RunHistory,
+    pub(crate) renown: u32,
+    pub(crate) perk_ranks: [u8; PERK_COUNT],
+    pub(crate) active_perks: u8,
+    pub(crate) challenge_records: [ChallengeRecord; CHALLENGE_COUNT],
 }
 
 impl Default for DisplayOptions {
@@ -91,6 +170,10 @@ impl Default for DisplayOptions {
             debug_open: false,
             history_open: false,
             run_history: RunHistory::default(),
+            renown: 0,
+            perk_ranks: [0; PERK_COUNT],
+            active_perks: 0,
+            challenge_records: [ChallengeRecord::default(); CHALLENGE_COUNT],
         }
     }
 }

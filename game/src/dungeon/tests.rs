@@ -1,5 +1,6 @@
 //! Tests for the game rules.
 
+use super::legacy::parse_seed;
 use super::lore::*;
 use super::spells::*;
 use super::*;
@@ -11782,4 +11783,190 @@ fn sanity_madness_and_horror_bits_round_trip_in_saves() {
     assert_eq!(loaded.madness_turns, 2);
     assert_eq!(loaded.horror_seen, state.horror_seen);
     assert!(loaded.condition_status().unwrap().contains("Madness"));
+}
+
+#[test]
+fn seed_entry_parses_decimal_and_hex_and_rebuilds_identical_state() {
+    assert_eq!(parse_seed("12345"), Some(12345));
+    assert_eq!(parse_seed("0x10"), Some(16));
+    assert_eq!(parse_seed(" 0XFF "), Some(255));
+    assert_eq!(parse_seed(""), None);
+    assert_eq!(parse_seed("xyz"), None);
+    assert_eq!(parse_seed("0x"), None);
+    assert_eq!(parse_seed("12z"), None);
+
+    let mut entered = DungeonState::new_with_seed(1);
+    tick_keys(&mut entered, b"e");
+    assert!(entered.seed_input.is_some());
+    for ch in b"0x1234" {
+        tick_keys(&mut entered, &[*ch]);
+    }
+    tick_keys(&mut entered, b"\n");
+    assert_eq!(entered.seed, 0x1234);
+    assert_eq!(entered.challenge_seed, 0x1234);
+    let fresh = DungeonState::new_with_seed(0x1234);
+    assert_eq!(entered.tiles, fresh.tiles);
+    assert_eq!(entered.monsters, fresh.monsters);
+    assert_eq!(entered.scroll_labels, fresh.scroll_labels);
+
+    let mut invalid = DungeonState::new_with_seed(1);
+    tick_keys(&mut invalid, b"e");
+    for ch in b"zz" {
+        tick_keys(&mut invalid, &[*ch]);
+    }
+    tick_keys(&mut invalid, b"\n");
+    assert!(invalid.seed_input.is_some());
+    let msg = core::str::from_utf8(invalid.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Invalid seed"), "{msg}");
+    tick_keys(&mut invalid, b"\x1b");
+    assert!(invalid.seed_input.is_none());
+}
+
+#[test]
+fn renown_and_perks_purchase_activate_cap_and_persist_in_options() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.renown = 100;
+    assert!(state.buy_perk(PERK_HEIRLOOM));
+    assert_eq!(state.options.perk_ranks[PERK_HEIRLOOM], 1);
+    assert_eq!(state.options.renown, 75);
+    assert_ne!(state.options.active_perks & (1 << PERK_HEIRLOOM), 0);
+    assert!(state.buy_perk(PERK_HEIRLOOM));
+    assert_eq!(state.options.perk_ranks[PERK_HEIRLOOM], 2);
+    assert_eq!(state.options.renown, 50);
+    assert!(state.buy_perk(PERK_FIELD_KIT));
+    assert_eq!(state.options.renown, 10);
+    assert_eq!(state.options.perk_ranks[PERK_FIELD_KIT], 1);
+    assert!(!state.buy_perk(PERK_SECOND_WIND), "insufficient renown");
+    assert_eq!(state.options.renown, 10);
+    assert!(!state.buy_perk(PERK_PRODIGY), "prodigy costs 50");
+    // Two purchased perks were auto-activated; a third does not activate.
+    let active_count = (0..PERK_COUNT)
+        .filter(|&index| state.options.active_perks & (1 << index) != 0)
+        .count();
+    assert_eq!(active_count, 2);
+    assert!(state.toggle_active_perk(PERK_HEIRLOOM));
+    assert_eq!(state.options.active_perks & (1 << PERK_HEIRLOOM), 0);
+    assert!(state.toggle_active_perk(PERK_HEIRLOOM));
+    // Options round trip keeps renown and perk state.
+    let bytes = crate::save::encode_options(&state.options);
+    let mut loaded = DisplayOptions::default();
+    assert!(crate::save::decode_options(&bytes, &mut loaded));
+    assert_eq!(loaded.renown, state.options.renown);
+    assert_eq!(loaded.perk_ranks, state.options.perk_ranks);
+    assert_eq!(loaded.active_perks, state.options.active_perks);
+}
+
+#[test]
+fn legacy_renown_grants_once_and_perks_apply_and_second_wind_triggers_once() {
+    #[derive(Default)]
+    struct OptionsConsole {
+        options: Option<Vec<u8>>,
+    }
+    impl Console for OptionsConsole {
+        fn write_byte(&mut self, _byte: u8) {}
+        fn poll_byte(&mut self) -> Option<u8> {
+            None
+        }
+        fn save_options(&mut self, bytes: &[u8]) -> bool {
+            self.options = Some(bytes.to_vec());
+            true
+        }
+        fn load_options(&mut self) -> Option<Vec<u8>> {
+            self.options.clone()
+        }
+    }
+
+    let mut options_console = OptionsConsole::default();
+    let mut dead = open_room(CharacterClass::Warrior);
+    dead.depth = 3;
+    dead.level = 4;
+    dead.money = 150;
+    dead.hit_points = 0;
+    dead.set_message("A trap kills you.");
+    dead.record_death_and_store(&mut options_console);
+    let expected = 3 * 10 + 4 * 5 + 1;
+    assert_eq!(dead.options.renown, expected);
+    dead.record_death_and_store(&mut options_console);
+    assert_eq!(dead.options.renown, expected);
+
+    let mut state = DungeonState::new_with_seed(0x2222);
+    state.options.perk_ranks = [2, 1, 1, 1, 1];
+    state.options.active_perks = (1 << PERK_HEIRLOOM) | (1 << PERK_FIELD_KIT);
+    state.select_class(CharacterClass::Warrior);
+    assert_eq!(state.money, 40);
+    assert!(state
+        .potion_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::Potion && stack.count >= 1));
+
+    let mut scholar = DungeonState::new_with_seed(0x2223);
+    scholar.options.perk_ranks = [0, 0, 1, 0, 1];
+    scholar.options.active_perks = (1 << PERK_WELL_READ) | (1 << PERK_PRODIGY);
+    scholar.select_class(CharacterClass::Warrior);
+    assert!(scholar
+        .scroll_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::ScrollIdentify && stack.count >= 1));
+    assert!(scholar.talent_points >= 1);
+
+    let mut survivor = DungeonState::new_with_seed(0x2224);
+    survivor.options.perk_ranks = [0, 0, 0, 1, 0];
+    survivor.options.active_perks = 1 << PERK_SECOND_WIND;
+    survivor.select_class(CharacterClass::Warrior);
+    assert!(!survivor.second_wind_used);
+    survivor.hit_points = 5;
+    survivor.apply_damage(99);
+    assert_eq!(survivor.hit_points, 1);
+    assert!(survivor.second_wind_used);
+    survivor.apply_damage(99);
+    assert_eq!(survivor.hit_points, 0);
+}
+
+#[test]
+fn featured_challenge_records_only_improve_and_class_select_keys_work() {
+    let mut state = DungeonState::new_with_seed(1);
+    state.select_class(CharacterClass::Warrior);
+    state.challenge_seed = FEATURED_CHALLENGES[0].1;
+    state.options.challenge_records[0].seed = state.challenge_seed;
+    state.depth = 3;
+    state.level = 4;
+    state.turn = 100;
+    state.options.renown = 0;
+    let _ = state.grant_run_renown();
+    let record = state.options.challenge_records[0];
+    assert_eq!(record.best_depth, 3);
+    assert_eq!(record.best_level, 4);
+    assert_eq!(record.best_turns, 100);
+
+    state.depth = 2;
+    state.level = 5;
+    state.turn = 50;
+    let _ = state.grant_run_renown();
+    let record = state.options.challenge_records[0];
+    assert_eq!(record.best_depth, 3);
+    assert_eq!(record.best_level, 5);
+    assert_eq!(record.best_turns, 50);
+
+    state.depth = 1;
+    state.level = 1;
+    state.turn = 500;
+    let _ = state.grant_run_renown();
+    let record = state.options.challenge_records[0];
+    assert_eq!(record.best_depth, 3);
+    assert_eq!(record.best_level, 5);
+    assert_eq!(record.best_turns, 50);
+
+    // Class select K opens perks, E opens seed entry, 1 starts challenge 1.
+    let mut choosing = DungeonState::new_with_seed(9);
+    tick_keys(&mut choosing, b"k");
+    assert!(choosing.perk_screen);
+    tick_keys(&mut choosing, b"\x1b");
+    assert!(!choosing.perk_screen);
+    tick_keys(&mut choosing, b"1");
+    assert!(choosing.choosing_class);
+    assert_eq!(choosing.seed, FEATURED_CHALLENGES[0].1);
+    assert_eq!(choosing.challenge_seed, FEATURED_CHALLENGES[0].1);
+    tick_keys(&mut choosing, b"w");
+    assert!(!choosing.choosing_class);
+    assert_eq!(choosing.class, CharacterClass::Warrior);
 }

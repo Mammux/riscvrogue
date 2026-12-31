@@ -613,6 +613,22 @@ impl DungeonState {
             ));
             return;
         }
+        if remaining == 0
+            && self.hit_points > 0
+            && self.perk_active_mask(PERK_SECOND_WIND)
+            && !self.second_wind_used
+        {
+            self.second_wind_used = true;
+            self.hit_points = 1;
+            self.set_message("Your Second Wind carries you back from the brink!");
+            self.record_debug(alloc::string::String::from(
+                "Second Wind legacy perk prevented death at 1 HP.",
+            ));
+            self.record_recap(alloc::string::String::from(
+                "Second Wind prevented death.",
+            ));
+            return;
+        }
         self.hit_points = remaining;
         self.record_recap(alloc::format!(
             "Took {} damage (HP {}/{}).",

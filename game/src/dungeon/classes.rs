@@ -384,6 +384,9 @@ impl DungeonState {
                 }
             }
         }
+        if initial_selection {
+            self.apply_starting_perks();
+        }
         self.choosing_class = false;
         self.record_recap(alloc::format!(
             "Began as {} following {}.",

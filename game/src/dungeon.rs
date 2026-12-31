@@ -20,6 +20,7 @@ mod history;
 mod inventory;
 mod items;
 mod jars;
+mod legacy;
 mod levels;
 mod lore;
 mod monster_turn;
@@ -483,6 +484,12 @@ pub struct DungeonState {
     pub(crate) sanity: i32,
     pub(crate) madness_turns: u8,
     pub(crate) horror_seen: Vec<u64>,
+    pub(crate) perk_ranks: [u8; PERK_COUNT],
+    pub(crate) active_perks: u8,
+    pub(crate) second_wind_used: bool,
+    pub(crate) challenge_seed: u64,
+    pub(crate) seed_input: Option<Vec<u8>>,
+    pub(crate) perk_screen: bool,
 }
 
 impl DungeonState {
@@ -649,6 +656,12 @@ impl DungeonState {
             sanity: 100,
             madness_turns: 0,
             horror_seen: vec![0u64; (MYTH_ITEMS.len() + 63) / 64],
+            perk_ranks: [0; PERK_COUNT],
+            active_perks: 0,
+            second_wind_used: false,
+            challenge_seed: 0,
+            seed_input: None,
+            perk_screen: false,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1364,6 +1377,7 @@ impl DungeonState {
         }
         let recap = self.finalize_death();
         let cause = death_cause_code(&recap.killer);
+        let _renown = self.grant_run_renown();
         self.options.run_history.push(RunRecord {
             class: self.class,
             path: self.class_path,
@@ -3154,8 +3168,42 @@ impl GameState for DungeonState {
         }
 
         if self.choosing_class {
+            if self.perk_screen {
+                self.render_perk_screen(ctx);
+                if let Some(key) = ctx.poll_key() {
+                    let before = crate::save::encode_options(&self.options);
+                    self.handle_perk_key(key);
+                    let after = crate::save::encode_options(&self.options);
+                    if before != after {
+                        let _ = ctx.console_mut().save_options(&after);
+                    }
+                }
+                return TickResult::Continue;
+            }
             self.render_class_select(ctx);
             if let Some(key) = ctx.poll_key() {
+                if self.seed_input.is_some() {
+                    self.handle_seed_entry_key(key);
+                    return TickResult::Continue;
+                }
+                match key {
+                    GameKey::Char(b'k') | GameKey::Char(b'K') | GameKey::Move { dx: 0, dy: -1 } => {
+                        self.perk_screen = true;
+                        return TickResult::Continue;
+                    }
+                    GameKey::Char(b'e') | GameKey::Char(b'E') => {
+                        self.seed_input = Some(Vec::new());
+                        return TickResult::Continue;
+                    }
+                    GameKey::Char(b'1'..=b'4') => {
+                        if let GameKey::Char(ch) = key {
+                            let index = (ch - b'1') as usize;
+                            let _ = self.start_featured_challenge(index);
+                        }
+                        return TickResult::Continue;
+                    }
+                    _ => {}
+                }
                 let class = match key {
                     GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
                     GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),

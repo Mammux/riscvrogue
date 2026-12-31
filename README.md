@@ -877,7 +877,8 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 50.
+on the current floor are stored in the save. The save format version is 51
+(options format version 4 fits in one 500-byte option record).
 
 ## Monsters
 
@@ -1131,10 +1132,33 @@ the player from regenerating until cured. Most monsters use CON 10; trolls and
 frost trolls have CON 18 and heal every 2 turns; skeletons, wraiths, liches,
 and other undead do not regenerate.
 
+## Legacy renown, perks, and seeded challenges
+
+Each recorded death grants legacy renown (`depth*10 + level*5 + gold/100`)
+exactly once and stores it in the persistent options blob alongside the run
+history. In the class-select legacy perk screen (`K`), lowercase `a`-`e`
+buys/upgrades perks and uppercase `A`-`E` toggles them active (at most two
+active at once): Heirloom (up to 3 ranks, +20 starting gold per rank), Field
+Kit (+1 starting healing potion), Well Read (+1 starting identify scroll),
+Second Wind (once per run, survive a lethal blow at 1 HP), and Prodigy (+1
+starting talent point at rank 1). Changes save to the options store
+immediately; purchases are permanent, active selection is free.
+
+Entering a seed (`E`) accepts decimal or `0x` hexadecimal; an invalid entry
+keeps the prompt open with a message, and equal seeds build identical
+dungeons. Featured challenges `1`-`4` use immutable seeds from
+`game/src/dungeon/options.rs` (`FEATURED_CHALLENGES`), show their best
+depth/level/turns on class select and the death screen, and update only when
+a run improves a record (reaching depth 10 marks it completed).
+
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
-`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
+`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. The class-select
+screen also shows your legacy renown, `K` opens the legacy perk screen, `E`
+opens a one-line seed entry (decimal or `0x` hex, Enter starts that seed),
+and `1`-`4` select the four static featured Weekly Challenge seeds. Starting
+ability
 scores are rolled slightly randomly: the class's primary stat (STR for
 Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
 Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand; Rogues also start with a rusty dagger and Rangers with a short bow. Some

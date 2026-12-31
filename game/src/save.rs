@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, Corpse, Deed, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, DEED_CAP, NAMED_MONSTERS, Monster, MonsterKind, TALENTS, TALENT_COUNT, WORLD_FACTION_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, ChallengeRecord, CharacterClass, Chest, ClassPath, Corpse, Deed, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, CHALLENGE_COUNT, DEED_CAP, NAMED_MONSTERS, PERKS, PERK_COUNT, Monster, MonsterKind, TALENTS, TALENT_COUNT, WORLD_FACTION_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 50;
+const VERSION: u16 = 51;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -245,6 +245,10 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     for word in &state.horror_seen {
         push_u64(&mut payload, *word);
     }
+    payload.extend_from_slice(&state.perk_ranks);
+    payload.push(state.active_perks);
+    payload.push(state.second_wind_used as u8);
+    push_u64(&mut payload, state.challenge_seed);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
     payload.push(state.py as u8);
@@ -966,6 +970,26 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     for _ in 0..horror_words {
         horror_seen.push(r.u64()?);
     }
+    let mut perk_ranks = [0u8; PERK_COUNT];
+    for (index, rank) in perk_ranks.iter_mut().enumerate() {
+        let value = r.u8()?;
+        let max_rank = PERKS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return None;
+        }
+        *rank = value;
+    }
+    let active_perks = r.u8()?;
+    if active_perks & !0x1f != 0 {
+        return None;
+    }
+    for (index, rank) in perk_ranks.iter().enumerate() {
+        if active_perks & (1 << index) != 0 && *rank == 0 {
+            return None;
+        }
+    }
+    let second_wind_used = r.u8()? != 0;
+    let challenge_seed = r.u64()?;
     let slots = ((2 + level / 10).min(8) as usize).min(prepared_raw.len());
     let mut prepared_actives: Vec<u8> = Vec::new();
     for id in prepared_raw {
@@ -1313,6 +1337,12 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         sanity,
         madness_turns,
         horror_seen,
+        perk_ranks,
+        active_perks,
+        second_wind_used,
+        challenge_seed,
+        seed_input: None,
+        perk_screen: false,
         pray_cooldown,
         level,
         choosing_class: false,
@@ -1384,8 +1414,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
 }
 
 const OPTIONS_MAGIC: &[u8; 4] = b"RSVO";
-const OPTIONS_VERSION: u8 = 3;
-const RUN_RECORD_LEN: usize = 21;
+const OPTIONS_VERSION: u8 = 4;
+const RUN_RECORD_LEN: usize = 20;
+const CHALLENGE_RECORD_LEN: usize = 15;
+const OPTIONS_TAIL_LEN: usize = 4 + 2 + 1 + CHALLENGE_COUNT * CHALLENGE_RECORD_LEN;
 
 /// Encode the persistent subset of display options (layout/menu state is
 /// deliberately omitted).
@@ -1413,14 +1445,31 @@ pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
     let history_len = history.len().min(RUN_HISTORY_MAX);
     body.push(history_len as u8);
     for record in history.iter().take(history_len) {
-        body.push(record.class as u8);
+        let class_code = (record.class as u8) & 0x07;
+        let cause_code = record.cause.min(8) & 0x0f;
+        body.push(class_code | (cause_code << 3));
         body.push(record.path.map(|path| path as u8).unwrap_or(0));
         body.push(record.level.min(255) as u8);
         body.push(record.depth.min(255) as u8);
         push_u32(&mut body, record.turns.min(u32::MAX as u64) as u32);
         push_u32(&mut body, record.gold);
-        body.push(record.cause);
         push_u64(&mut body, record.seed);
+    }
+    push_u32(&mut body, options.renown);
+    let mut rank_bits = 0u16;
+    for (index, &rank) in options.perk_ranks.iter().enumerate() {
+        let max_rank = PERKS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        let clamped = rank.min(max_rank);
+        rank_bits |= (clamped as u16 & 0x03) << (index * 2);
+    }
+    push_u16(&mut body, rank_bits);
+    body.push(options.active_perks & 0x1f);
+    for record in options.challenge_records {
+        push_u64(&mut body, record.seed);
+        body.push(record.best_depth.min(255) as u8);
+        body.push(record.best_level.min(255) as u8);
+        push_u32(&mut body, record.best_turns);
+        body.push(record.completed as u8);
     }
     let mut out = Vec::with_capacity(5 + body.len() + 8);
     out.extend_from_slice(OPTIONS_MAGIC);
@@ -1456,8 +1505,9 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
         return false;
     }
     let history_len = body[base_len] as usize;
+    let history_end = base_len + 1 + history_len * RUN_RECORD_LEN;
     if history_len > RUN_HISTORY_MAX
-        || body.len() != base_len + 1 + history_len * RUN_RECORD_LEN
+        || body.len() != history_end + OPTIONS_TAIL_LEN
     {
         return false;
     }
@@ -1468,10 +1518,15 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     let mut history = RunHistory::default();
     for index in 0..history_len {
         let offset = base_len + 1 + index * RUN_RECORD_LEN;
-        let class = match CharacterClass::from_u8(body[offset]) {
+        let code = body[offset];
+        let class = match CharacterClass::from_u8(code & 0x07) {
             Some(class) => class,
             None => return false,
         };
+        let cause = code >> 3;
+        if cause > 8 {
+            return false;
+        }
         let path_code = body[offset + 1];
         let path = if path_code == 0 {
             None
@@ -1499,12 +1554,8 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
             body[offset + 10],
             body[offset + 11],
         ]);
-        let cause = body[offset + 12];
-        if cause > 8 {
-            return false;
-        }
         let mut seed_bytes = [0u8; 8];
-        seed_bytes.copy_from_slice(&body[offset + 13..offset + 21]);
+        seed_bytes.copy_from_slice(&body[offset + 12..offset + 20]);
         let seed = u64::from_le_bytes(seed_bytes);
         history.records[index] = RunRecord {
             class,
@@ -1518,6 +1569,65 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
         };
     }
     history.count = history_len;
+    let mut pos = history_end;
+    let renown = u32::from_le_bytes([
+        body[pos],
+        body[pos + 1],
+        body[pos + 2],
+        body[pos + 3],
+    ]);
+    pos += 4;
+    let rank_bits = u16::from_le_bytes([body[pos], body[pos + 1]]);
+    pos += 2;
+    if rank_bits >> (PERK_COUNT * 2) != 0 {
+        return false;
+    }
+    let mut perk_ranks = [0u8; PERK_COUNT];
+    for (index, rank) in perk_ranks.iter_mut().enumerate() {
+        let value = ((rank_bits >> (index * 2)) & 0x03) as u8;
+        let max_rank = PERKS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return false;
+        }
+        *rank = value;
+    }
+    let active_perks = body[pos];
+    pos += 1;
+    if active_perks & !0x1f != 0 {
+        return false;
+    }
+    for (index, rank) in perk_ranks.iter().enumerate() {
+        if active_perks & (1 << index) != 0 && *rank == 0 {
+            return false;
+        }
+    }
+    let mut challenge_records = [ChallengeRecord::default(); CHALLENGE_COUNT];
+    for record in challenge_records.iter_mut() {
+        let mut seed_bytes = [0u8; 8];
+        seed_bytes.copy_from_slice(&body[pos..pos + 8]);
+        pos += 8;
+        let best_depth = body[pos] as u32;
+        let best_level = body[pos + 1] as u32;
+        let best_turns = u32::from_le_bytes([
+            body[pos + 2],
+            body[pos + 3],
+            body[pos + 4],
+            body[pos + 5],
+        ]);
+        let completed = match body[pos + 6] {
+            0 => false,
+            1 => true,
+            _ => return false,
+        };
+        pos += 7;
+        *record = ChallengeRecord {
+            seed: u64::from_le_bytes(seed_bytes),
+            best_depth,
+            best_level,
+            best_turns,
+            completed,
+        };
+    }
     options.font = font;
     options.graphical_tiles = body[1] != 0;
     options.color = body[2] != 0;
@@ -1529,13 +1639,17 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     options.debug_open = false;
     options.history_open = false;
     options.run_history = history;
+    options.renown = renown;
+    options.perk_ranks = perk_ranks;
+    options.active_perks = active_perks;
+    options.challenge_records = challenge_records;
     true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dungeon::GearSlot;
+    use crate::dungeon::{FEATURED_CHALLENGES, GearSlot, PERK_HEIRLOOM, PERK_SECOND_WIND};
 
     #[test]
     fn round_trip_preserves_world() {
@@ -1776,6 +1890,55 @@ mod tests {
         assert_eq!(loaded.run_history, options.run_history);
         assert!(!loaded.history_open);
         assert!(!decode_options(&bytes[..bytes.len() - 1], &mut loaded));
+    }
+
+    #[test]
+    fn options_round_trip_preserves_legacy_renown_perks_and_challenges() {
+        let mut options = DisplayOptions::default();
+        options.autopickup = AutoPickup::from_text(b"!$%^&*()");
+        for index in 0..25u64 {
+            options.run_history.push(RunRecord {
+                class: CharacterClass::Druid,
+                path: None,
+                level: 9,
+                depth: 8,
+                turns: 500 + index,
+                gold: 77,
+                cause: 2,
+                seed: index + 1,
+            });
+        }
+        options.renown = 1234;
+        options.perk_ranks = [3, 1, 0, 1, 1];
+        options.active_perks = (1 << PERK_HEIRLOOM) | (1 << PERK_SECOND_WIND);
+        options.challenge_records[0] = ChallengeRecord {
+            seed: FEATURED_CHALLENGES[0].1,
+            best_depth: 10,
+            best_level: 12,
+            best_turns: 5432,
+            completed: true,
+        };
+        options.challenge_records[3] = ChallengeRecord {
+            seed: FEATURED_CHALLENGES[3].1,
+            best_depth: 4,
+            best_level: 5,
+            best_turns: 321,
+            completed: false,
+        };
+        let bytes = encode_options(&options);
+        assert!(
+            bytes.len() <= 496,
+            "options blob must fit one kernel sector ({} bytes)",
+            bytes.len()
+        );
+        let mut loaded = DisplayOptions::default();
+        assert!(decode_options(&bytes, &mut loaded));
+        assert_eq!(loaded.renown, 1234);
+        assert_eq!(loaded.perk_ranks, options.perk_ranks);
+        assert_eq!(loaded.active_perks, options.active_perks);
+        assert_eq!(loaded.challenge_records, options.challenge_records);
+        assert_eq!(loaded.run_history, options.run_history);
+        assert_eq!(loaded.autopickup, options.autopickup);
     }
 
     #[test]

@@ -949,7 +949,42 @@ impl DungeonState {
         ctx.reset_style();
         ctx.print("      Wisdom fuels nature magic and shapeshifting.\n\n");
         ctx.set_sgr(90);
-        ctx.print(" Press W, R, P, C, Z, A, M, or D to begin.");
+        ctx.print(" Press W, R, P, C, Z, A, M, or D to begin.\n");
+        ctx.reset_style();
+        ctx.set_sgr(93);
+        write!(
+            ctx,
+            " Renown: {}   K - Perks   E - Enter seed\n",
+            self.options.renown
+        );
+        ctx.reset_style();
+        if let Some(buf) = &self.seed_input {
+            ctx.set_sgr(96);
+            write!(
+                ctx,
+                " Seed: {}_  (decimal or 0x hex, Enter to start, Esc cancels)\n",
+                core::str::from_utf8(buf).unwrap_or("")
+            );
+            ctx.reset_style();
+        } else if self.challenge_seed != 0 {
+            ctx.set_sgr(96);
+            write!(ctx, " Seed: 0x{:016x}\n", self.challenge_seed);
+            ctx.reset_style();
+        }
+        ctx.set_sgr(90);
+        for (index, &(name, seed)) in FEATURED_CHALLENGES.iter().enumerate() {
+            let record = self.options.challenge_records[index];
+            write!(
+                ctx,
+                " {} {} (0x{:08x}) best D{} L{} T{}\n",
+                index + 1,
+                name,
+                seed as u32,
+                record.best_depth,
+                record.best_level,
+                record.best_turns
+            );
+        }
         ctx.reset_style();
     }
 
@@ -993,9 +1028,26 @@ impl DungeonState {
             );
             write!(
                 ctx,
-                " Seed 0x{:016x}   Deepest depth {}\n\n",
+                " Seed 0x{:016x}   Deepest depth {}\n",
                 self.seed, self.deepest_depth
             );
+            if self.challenge_seed != 0 {
+                if let Some(index) = FEATURED_CHALLENGES
+                    .iter()
+                    .position(|&(_, seed)| seed == self.challenge_seed)
+                {
+                    let record = self.options.challenge_records[index];
+                    write!(
+                        ctx,
+                        " Challenge: {} best D{} L{} T{}\n",
+                        FEATURED_CHALLENGES[index].0,
+                        record.best_depth,
+                        record.best_level,
+                        record.best_turns
+                    );
+                }
+            }
+            ctx.put_char(b'\n');
         } else {
             write!(
                 ctx,
