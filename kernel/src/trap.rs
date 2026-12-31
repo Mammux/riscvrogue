@@ -1,6 +1,6 @@
 //! Supervisor trap entry and dispatch.
 //!
-//! Only timer interrupts are handled today. Synchronous exceptions and
+//! Timer, UART and keyboard interrupts are handled. Synchronous exceptions and
 //! unexpected interrupts produce a diagnostic and stop the machine.
 
 use core::arch::global_asm;
@@ -8,7 +8,7 @@ use core::arch::global_asm;
 use crate::console::SbiConsole;
 use crate::sbi;
 use crate::timer;
-use crate::{fdt, plic, uart};
+use crate::{fdt, gfx_console, plic, uart};
 
 const INTERRUPT_BIT: usize = 1 << (usize::BITS as usize - 1);
 const SUPERVISOR_TIMER_INTERRUPT: usize = 5;
@@ -107,6 +107,24 @@ pub fn init() {
     }
 }
 
+/// Run `f` with supervisor interrupts masked on this hart, then restore the
+/// previous state. Use it around any lock that an interrupt handler also takes:
+/// there is only one hart, so a handler waiting for the interrupted code to
+/// release the lock would wait forever.
+pub fn without_interrupts<T>(f: impl FnOnce() -> T) -> T {
+    const SSTATUS_SIE: usize = 1 << 1;
+    let previous: usize;
+    // No `nomem`: the compiler must not move memory accesses across these.
+    unsafe {
+        core::arch::asm!("csrrc {}, sstatus, {}", out(reg) previous, in(reg) SSTATUS_SIE, options(nostack));
+    }
+    let result = f();
+    unsafe {
+        core::arch::asm!("csrs sstatus, {}", in(reg) previous & SSTATUS_SIE, options(nostack));
+    }
+    result
+}
+
 #[no_mangle]
 extern "C" fn rust_trap_handler(cause: usize, sepc: usize, tval: usize) -> usize {
     if cause & INTERRUPT_BIT != 0 {
@@ -123,6 +141,8 @@ extern "C" fn rust_trap_handler(cause: usize, sepc: usize, tval: usize) -> usize
                 }
                 if irq == fdt::platform().uart_irq {
                     uart::handle_interrupt();
+                } else {
+                    gfx_console::handle_interrupt(irq);
                 }
                 plic::complete(irq);
             }

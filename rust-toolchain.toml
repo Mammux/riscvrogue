@@ -1,11 +1,7 @@
 [toolchain]
-# Pin to a recent nightly so that we can use unstable features
-# that are convenient for bare-metal development (e.g. inline asm
-# in const contexts, naked functions, custom test frameworks, ...).
-#
-# If you prefer stable Rust, most of this project works there too;
-# just remove the `#![feature(...)]` attributes from `kernel/src/main.rs`
-# that are marked as "nightly only".
-channel = "nightly"
+# `build-std` (see .cargo/config.toml) needs a nightly compiler. The date is
+# fixed so that a new nightly cannot break the build. To update it, change the
+# date and run both test scripts.
+channel = "nightly-2026-12-30"
 components = ["rust-src", "rustfmt", "clippy", "llvm-tools-preview"]
 targets = ["riscv64gc-unknown-none-elf"]

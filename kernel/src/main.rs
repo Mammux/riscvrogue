@@ -5,13 +5,12 @@
 //!
 //! 1. Provides its own `_start` that sets up a stack, zeroes `.bss`
 //!    and initialises the heap.
-//! 2. Uses the SBI legacy console extension for character I/O so we
-//!    do not need to program the 16550 UART directly yet.
+//! 2. Sets up traps, memory and devices. Early messages go through the
+//!    SBI console, later ones directly to the UART.
 //! 3. Hands control to the `game` crate which implements the actual
 //!    roguelike on top of the tiny `Console` abstraction.
 //!
-//! The code is deliberately dependency-light and single-hart for now;
-//! SMP, traps, timers and paging will be layered on later.
+//! The code is deliberately dependency-light and single-hart.
 
 #![no_std]
 #![no_main]
@@ -31,11 +30,14 @@ mod fdt;
 mod gfx_console;
 mod paging;
 mod plic;
+#[cfg(feature = "rvemu")]
+mod rvemu_boot;
 mod sbi;
 mod storage;
 mod timer;
 mod trap;
 mod uart;
+mod virtio;
 
 use console::SbiConsole;
 use game::io::Console;
@@ -124,9 +126,13 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     }
 
     let mut sbi_console = SbiConsole::new();
+    // Install the trap vector first so that a fault during boot is reported.
+    trap::init();
+    // Read the device tree while the boot page table still maps the first
+    // 1 GiB of RAM: the frame allocator and final mappings depend on it.
+    let platform = fdt::probe(dtb);
     paging::init_frames(dtb);
     let mapped = paging::init();
-    let platform = fdt::probe(dtb);
     timer::set_frequency(platform.timebase_hz);
     timer::init();
 
@@ -149,6 +155,7 @@ pub extern "C" fn kmain(hartid: usize, dtb: usize) -> ! {
     let dungeon_seed = boot_seed(hartid, dtb);
     cprintln!(&mut sbi_console, "[riscvrogue]   seed   = {:#x}", dungeon_seed);
 
+    plic::init();
     uart::init();
     let mut uart_console = uart::UartConsole::new();
     cprintln!(&mut uart_console, "[riscvrogue] UART console online");

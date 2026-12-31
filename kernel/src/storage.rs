@@ -5,25 +5,14 @@
 //! Writes always target the older slot, so a torn write leaves the previous
 //! save selectable on the next boot.
 
-use core::ptr::NonNull;
-use core::sync::atomic::{AtomicUsize, Ordering};
-
 use alloc::vec;
 use alloc::vec::Vec;
 use spin::Mutex;
 use virtio_drivers::device::blk::VirtIOBlk;
-use virtio_drivers::transport::mmio::{MmioTransport, VirtIOHeader};
-use virtio_drivers::transport::{DeviceType, Transport};
-use virtio_drivers::{BufferDirection, Hal, PhysAddr, PAGE_SIZE};
+use virtio_drivers::transport::DeviceType;
+use virtio_drivers::transport::mmio::MmioTransport;
 
-use crate::paging::KERNEL_OFFSET;
-
-const MMIO_BASE: usize = 0x1000_1000;
-const MMIO_STEP: usize = 0x1000;
-const MMIO_COUNT: usize = 8;
-const MMIO_SIZE: usize = 0x1000;
-const VIRTIO_MAGIC: u32 = 0x7472_6976;
-const DEVICE_ID_BLOCK: u32 = 2;
+use crate::virtio::{self, KernelHal};
 
 const SECTOR: usize = 512;
 const OPTIONS_SECTOR: usize = 8;
@@ -39,43 +28,7 @@ const SLOT_SECTORS: usize = 64;
 const SLOT_PAYLOAD_MAX: usize = (SLOT_SECTORS - 1) * SECTOR;
 const SLOT_MAGIC: &[u8; 8] = b"RSVSLOT1";
 
-const DMA_POOL_SIZE: usize = 256 * 1024;
-
-#[repr(align(4096))]
-struct DmaPool([u8; DMA_POOL_SIZE]);
-static DMA_NEXT: AtomicUsize = AtomicUsize::new(0);
-static mut DMA_POOL: DmaPool = DmaPool([0; DMA_POOL_SIZE]);
-
-struct StorageHal;
-
-unsafe impl Hal for StorageHal {
-    fn dma_alloc(pages: usize, _direction: BufferDirection) -> (PhysAddr, NonNull<u8>) {
-        let bytes = pages * PAGE_SIZE;
-        let start = DMA_NEXT.fetch_add(bytes, Ordering::SeqCst);
-        assert!(start + bytes <= DMA_POOL_SIZE, "storage DMA pool exhausted");
-        let ptr = unsafe { core::ptr::addr_of_mut!(DMA_POOL.0).cast::<u8>().add(start) };
-        unsafe { core::ptr::write_bytes(ptr, 0, bytes) };
-        let vaddr = NonNull::new(ptr).expect("dma pointer is null");
-        let paddr = (vaddr.as_ptr() as usize - KERNEL_OFFSET) as u64;
-        (paddr, vaddr)
-    }
-
-    unsafe fn dma_dealloc(_paddr: PhysAddr, _vaddr: NonNull<u8>, _pages: usize) -> i32 {
-        0
-    }
-
-    unsafe fn mmio_phys_to_virt(paddr: PhysAddr, _size: usize) -> NonNull<u8> {
-        NonNull::new(paddr as *mut u8).expect("mmio address is null")
-    }
-
-    unsafe fn share(buffer: NonNull<[u8]>, _direction: BufferDirection) -> PhysAddr {
-        (buffer.as_ptr() as *mut u8 as usize - KERNEL_OFFSET) as u64
-    }
-
-    unsafe fn unshare(_paddr: PhysAddr, _buffer: NonNull<[u8]>, _direction: BufferDirection) {}
-}
-
-type BlockDevice = VirtIOBlk<StorageHal, MmioTransport<'static>>;
+type BlockDevice = VirtIOBlk<KernelHal, MmioTransport<'static>>;
 
 struct Storage {
     device: Option<BlockDevice>,
@@ -85,33 +38,13 @@ unsafe impl Send for Storage {}
 
 static STORAGE: Mutex<Storage> = Mutex::new(Storage { device: None });
 
-fn find_block_transport() -> Option<MmioTransport<'static>> {
-    for index in 0..MMIO_COUNT {
-        let base = MMIO_BASE + index * MMIO_STEP;
-        let magic = unsafe { (base as *const u32).read_volatile() };
-        if magic != VIRTIO_MAGIC {
-            continue;
-        }
-        let device_id = unsafe { ((base + 0x008) as *const u32).read_volatile() };
-        if device_id != DEVICE_ID_BLOCK {
-            continue;
-        }
-        let header = NonNull::new(base as *mut VirtIOHeader)?;
-        let transport = unsafe { MmioTransport::new(header, MMIO_SIZE) }.ok()?;
-        if transport.device_type() == DeviceType::Block {
-            return Some(transport);
-        }
-    }
-    None
-}
-
 /// Probe for a VirtIO block device. Absence is not an error: the game runs
 /// without persistence, it simply reports that saving is unavailable.
 pub fn init() -> bool {
-    let Some(transport) = find_block_transport() else {
+    let Some((transport, _)) = virtio::find_device(DeviceType::Block) else {
         return false;
     };
-    match VirtIOBlk::<StorageHal, _>::new(transport) {
+    match VirtIOBlk::<KernelHal, _>::new(transport) {
         Ok(device) => {
             STORAGE.lock().device = Some(device);
             true
@@ -119,7 +52,6 @@ pub fn init() -> bool {
         Err(_) => false,
     }
 }
-
 
 fn checksum(bytes: &[u8]) -> u32 {
     let mut hash = 0x811c_9dc5u32;
@@ -220,6 +152,18 @@ pub fn store_save(bytes: &[u8]) -> bool {
     header_sector[16..20].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
     header_sector[20..24].copy_from_slice(&checksum(bytes).to_le_bytes());
     device.write_blocks(target, &header_sector).is_ok()
+}
+
+/// Invalidate both save slots so a loaded save cannot be reloaded again.
+pub fn delete_save() -> bool {
+    let mut storage = STORAGE.lock();
+    let Some(device) = storage.device.as_mut() else {
+        return false;
+    };
+    let zero = [0u8; SECTOR];
+    let a = device.write_blocks(SLOT_A_SECTOR, &zero).is_ok();
+    let b = device.write_blocks(SLOT_B_SECTOR, &zero).is_ok();
+    a && b
 }
 
 /// Store the options blob in its own single-sector record, separate from

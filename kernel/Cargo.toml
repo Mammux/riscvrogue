@@ -37,3 +37,5 @@ game = { path = "../game" }
 
 [features]
 default = []
+# Build the image with a tiny M-mode SBI shim at 0x80000000 for rvemu.
+rvemu = []

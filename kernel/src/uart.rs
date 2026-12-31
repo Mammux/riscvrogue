@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use spin::Mutex;
 
-use crate::{fdt, plic, timer};
+use crate::{fdt, plic, timer, trap};
 
 const REG_RBR: usize = 0;
 const REG_THR: usize = 0;
@@ -33,6 +33,8 @@ struct Ring {
     tail: usize,
 }
 
+/// Shared with the receive interrupt: outside the handler, only lock this
+/// inside `trap::without_interrupts`.
 static RX: Mutex<Ring> = Mutex::new(Ring {
     bytes: [0; 128],
     head: 0,
@@ -75,10 +77,7 @@ pub fn init() {
         write_reg(REG_IER, 0x01); // received-data-available interrupt
     }
 
-    plic::init();
-    if p.uart_irq != 0 {
-        plic::enable_irq(p.uart_irq as u32);
-    }
+    plic::enable_irq(p.uart_irq);
 }
 
 pub fn write_byte(byte: u8) {
@@ -128,18 +127,22 @@ pub fn handle_interrupt() {
 }
 
 pub fn poll_byte() -> Option<u8> {
-    let mut rx = RX.lock();
-    if rx.head == rx.tail {
-        return None;
-    }
-    let byte = rx.bytes[rx.head];
-    rx.head = (rx.head + 1) % rx.bytes.len();
-    Some(byte)
+    trap::without_interrupts(|| {
+        let mut rx = RX.lock();
+        if rx.head == rx.tail {
+            return None;
+        }
+        let byte = rx.bytes[rx.head];
+        rx.head = (rx.head + 1) % rx.bytes.len();
+        Some(byte)
+    })
 }
 
 pub fn has_input() -> bool {
-    let rx = RX.lock();
-    rx.head != rx.tail
+    trap::without_interrupts(|| {
+        let rx = RX.lock();
+        rx.head != rx.tail
+    })
 }
 
 /// Direct UART console used once the driver is online and as the graphical
@@ -154,7 +157,17 @@ impl UartConsole {
 
 impl game::io::Console for UartConsole {
     fn write_byte(&mut self, byte: u8) {
-        write_byte(byte);
+        if byte >= 0x80 {
+            // The game's screen uses CP437 bytes. Terminals (and the browser
+            // console) expect UTF-8, so expand the glyph before sending it.
+            let mut buf = [0u8; 4];
+            let encoded = crate::console::cp437_char(byte).encode_utf8(&mut buf);
+            for &part in encoded.as_bytes() {
+                write_byte(part);
+            }
+        } else {
+            write_byte(byte);
+        }
     }
 
     fn poll_byte(&mut self) -> Option<u8> {
@@ -174,7 +187,7 @@ impl game::io::Console for UartConsole {
     }
 
     fn wait_until(&mut self, deadline_ms: Option<u64>) {
-        timer::wait_until_ms(deadline_ms.unwrap_or(u64::MAX));
+        timer::wait_for_interrupt(deadline_ms, has_input);
     }
 
     fn save_slot(&mut self, bytes: &[u8]) -> bool {
@@ -183,6 +196,10 @@ impl game::io::Console for UartConsole {
 
     fn load_slot(&mut self) -> Option<alloc::vec::Vec<u8>> {
         crate::storage::load_save()
+    }
+
+    fn delete_slot(&mut self) -> bool {
+        crate::storage::delete_save()
     }
 
     fn save_options(&mut self, bytes: &[u8]) -> bool {

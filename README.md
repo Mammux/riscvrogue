@@ -14,8 +14,8 @@ the device tree and isolates board-specific addresses behind drivers.
 ## What is implemented
 
 - **Runtime:** trap entry/exit, timer interrupts through the SBI timer
-  extension, a monotonic millisecond clock, and a non-blocking game loop with
-  idle `wfi` waits. Secondary harts are parked before touching shared state.
+  extension, a monotonic millisecond clock, and a game loop that sleeps with
+  `wfi` until a key or deadline interrupts it. Secondary harts are parked before touching shared state.
 - **Device tree:** a bounded FDT parser discovers RAM, timebase frequency,
   PLIC/UART addresses, and UART interrupt routing.
 - **Console and input:** NS16550 UART output plus interrupt-driven receive via
@@ -23,23 +23,24 @@ the device tree and isolates board-specific addresses behind drivers.
   UART is the fallback console. The kernel renders a fixed logical canvas
   (640x400 for 8x8 fonts, 720x560 for the 80x40 9x14 layout) and uniformly
   scales it inside the guest into a scanout sized to the host physical
-  display, preserving aspect ratio with letterboxing. Input bytes and key
+  display, preserving aspect ratio with letterboxing. The game sends only the
+  characters that changed, and only their rows are drawn again. Input bytes and key
   events feed the same console interface.
 - **Memory:** physical frame allocation from discovered RAM, a higher-half
   kernel (`0xffffffff80200000`, loaded at `0x80200000`), Sv39 page tables with
   W^X kernel mappings, non-executable data/heap, and guard pages around the
-  kernel stack. Device DMA uses the low identity map.
+  kernel stack. Device DMA uses frames in the low identity map.
 - **Game:** seeded procedural dungeons, field-of-view and explored tiles,
   turn-based monster AI, multiple monster kinds, items, gold, healing
   potions, level-scaled randomized gear (specific materials and types),
   jewelry and magic items, loot for head/ear/ring/hand/armor/glove/trouser/
   boot slots, turn-based equipment swapping, goblin drops, stronger
-  monsters and new monster types at depth, stairs, options, and a versioned
-  checksummed save codec.
+  monsters and new monster types at depth, optional multi-floor threads,
+  stairs, options, and a versioned checksummed save codec.
 - **Storage:** a VirtIO block driver with two alternating raw save slots,
   sequence numbers, and checksums. No filesystem is required.
 - **Tests:** host unit tests for game rules and save encoding, plus a headless
-  QEMU boot-and-quit smoke test.
+  QEMU test that saves a game, boots again and loads it.
 
 ## Non-goals (for now)
 
@@ -47,6 +48,13 @@ the device tree and isolates board-specific addresses behind drivers.
   linked into the kernel; it does not have a separate address space.
 - Loading ELF binaries from disk.
 - A general-purpose filesystem, networking, or POSIX layer.
+
+## Porting to Stage
+
+[Porting Rogue to Stage](docs/port-to-stage.md) scopes moving the `game`
+crate to the Stage actor microkernel as a user-mode window application,
+leaving Rogue's kernel behind. It covers the target design, the resource
+and loader limits that must change in Stage, and a phased work plan.
 
 ## Repository layout
 
@@ -58,16 +66,30 @@ riscvrogue/
 ├── .github/workflows/ci.yml
 ├── scripts/
 │   ├── test-host.sh        # host-side game/save tests
-│   └── smoke-qemu.sh       # headless boot + quit check
+│   ├── smoke-qemu.sh       # headless boot, save, and load check
+│   ├── run-qemu.sh         # opens the game in a window
+│   ├── run-rvemu.sh        # terminal run through the rvemu emulator
+│   ├── smoke-rvemu.sh      # headless rvemu save/load check
+│   ├── build-rvemu-web.sh  # builds the WASM wrapper and kernel for the web
+│   ├── serve-rvemu-web.sh  # serves web/ locally
+│   └── rvemu.patch         # fixes applied to the pinned rvemu checkout
+├── web/
+│   ├── index.html          # browser terminal page
+│   ├── app.js              # rvemu WASM driver + xterm.js integration
+│   ├── rvemu-web/lib.rs    # no-bindgen WASM wrapper around rvemu core
+│   └── vendor/             # xterm.js + xterm-addon-fit (same as rvemu.app)
 ├── kernel/
 │   ├── linker.ld           # high-half VMA, low physical load addresses
+│   ├── linker-rvemu.ld     # adds the M-mode SBI shim at 0x80000000
 │   └── src/
 │       ├── main.rs         # boot paging stub + kmain + panic handler
+│       ├── rvemu_boot.rs   # minimal M-mode SBI shim for rvemu
 │       ├── fdt.rs          # device-tree discovery
 │       ├── trap.rs         # trap entry/dispatch
 │       ├── timer.rs        # SBI timer + `time` CSR clock
 │       ├── plic.rs         # PLIC S-mode context
 │       ├── uart.rs         # interrupt-driven NS16550 driver
+│       ├── virtio.rs       # DMA memory and device lookup for VirtIO
 │       ├── gfx_console.rs  # VirtIO GPU + keyboard framebuffer console
 │       ├── storage.rs      # VirtIO block + two-slot save store
 │       ├── paging.rs       # frame allocator + Sv39 W^X mappings
@@ -76,20 +98,21 @@ riscvrogue/
 └── game/
     ├── src/
     │   ├── lib.rs
-    │   ├── engine.rs       # BTerm, GameState, event/deadline loop
-    │   ├── dungeon.rs      # world, turns, combat, items, levels
+    │   ├── engine.rs       # BTerm screen, GameState, event/deadline loop
+    │   ├── dungeon.rs      # game state, turns, commands
+    │   ├── dungeon/        # items, spells, monsters, levels, screens, ...
+    │   ├── plotlines.rs    # optional multi-floor threads
     │   ├── save.rs         # versioned checksummed save codec
     │   ├── rng.rs          # serializable deterministic RNG
     │   ├── input.rs
-    │   ├── io.rs           # Console trait and output macros
-    │   └── map.rs
+    │   └── io.rs           # Console trait and output macros
     └── Cargo.toml
 ```
 
 ## Building and running
 
-Prerequisites: a recent Rust nightly (pinned by `rust-toolchain.toml`) and
-`qemu-system-riscv64`.
+Prerequisites: `rustup`, which installs the nightly compiler that
+`rust-toolchain.toml` names, and `qemu-system-riscv64`.
 
 ```sh
 cargo build -p kernel
@@ -97,25 +120,60 @@ cargo run -p kernel
 ```
 
 The default QEMU runner opens a normal graphical window with VirtIO GPU and
-VirtIO keyboard. It detects the host physical display resolution (macOS
-`system_profiler`, overridable with `RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
+VirtIO keyboard on macOS and Linux. It detects the host physical display
+resolution (with `system_profiler` or `xrandr`, overridable with
+`RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
 passes it to the VirtIO GPU as its preferred EDID mode. The guest queries that
 mode, uses it as the emulated screen resolution, and scales its logical text
 canvas internally with aspect-preserving letterboxing instead of relying on
 QEMU full-screen stretching. Without those devices the kernel falls back to
 the UART console on the serial port.
 
+The runner uses the first of QEMU's `cocoa`, `gtk` and `sdl` windows that is
+available; set `RISCVROGUE_DISPLAY` to choose another. With
+`RISCVROGUE_DISPLAY=none`, or on Linux without a graphical session, the game
+runs in the terminal. `Ctrl-L` paints the whole screen again there.
+
 ### Persistent saves
 
 `cargo run -p kernel` uses `scripts/run-qemu.sh`, which creates an 8 MiB raw
 disk at `target/riscvrogue-disk.img` on first run and attaches it as a VirtIO
-block device. Press `S` to save and `L` to load; saves survive reboot. Delete
-that image to reset the save slots.
+block device. Press `S` to save; the game confirms the save and asks you to
+press Space to quit. On the next launch it asks whether to reload the saved
+game; reloading deletes the save so it cannot be loaded twice. `L` can still
+load a save manually, and also deletes it once loaded. Saves survive reboot;
+delete the image to reset the save slots.
 
 The kernel writes the smaller sequence-number slot and commits its header
 after the payload. On boot it chooses the newest slot whose checksum matches.
 When launching QEMU manually without a block device, `S` reports that storage
 is unavailable.
+
+### rvemu
+
+[rvemu](https://github.com/d0iasm/rvemu) can also run the game on its UART
+console, without graphics:
+
+```sh
+./scripts/run-rvemu.sh        # terminal session; first run clones/builds patched rvemu
+./scripts/smoke-rvemu.sh      # headless boot, save, quit, reboot, load, quit check
+./scripts/serve-rvemu-web.sh  # build and serve the browser version on :8000
+```
+
+The runner builds a flat rvemu image with the kernel's `rvemu` feature, which
+adds a small M-mode SBI shim and generates `target/riscvrogue-rvemu.bin`; it
+clones rvemu into `target/rvemu` and applies `scripts/rvemu.patch` for its
+legacy VirtIO-block and interrupt quirks. Set `RVEMU_CLI` to use an already
+patched binary. The game uses the terminal UI (no VirtIO GPU/keyboard under
+rvemu) and shares `target/riscvrogue-disk.img` with the QEMU runner. Quit with
+`#quit` then `y` so the patched CLI writes the disk image back.
+
+The browser version uses the same kernel image via a small WASM wrapper and
+xterm.js (the terminal library used by rvemu.app, vendored locally under
+`web/vendor/`). Open the URL printed by `serve-rvemu-web.sh`; saves persist in
+browser `localStorage`. Terminal glyphs are emitted as UTF-8 and arrow keys work
+in both the terminal and browser versions. Details and known limitations are in
+[docs/rvemu.md](docs/rvemu.md).
 
 ## Controls
 
@@ -128,7 +186,8 @@ features implemented by the game:
   until a wall, door, or tunnel opening. In tunnels it follows corridors
   around corners and stops at a junction with multiple cardinal exits,
   when arriving at a door from the tunnel side, when arriving on stairs down,
-  before a monster, or when a monster comes into view. Leaving a room through
+  before a monster, or, in rooms and tunnels alike, when a monster is in view.
+  Leaving a room through
   its door continues running along the tunnel beyond; other room exits do not
   stop a straight run across the room. Terrain passed during the run is
   revealed normally. Autorun aborts as soon as a new hunger stage is reached
@@ -146,9 +205,15 @@ features implemented by the game:
 - `i`: toggle the inventory/equipment overlay on the right side. Gear and
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
-  item (or the last potion in the stack) is dropped.
-- `w` or `W`, then an item letter: equip carried gear.
-- `T`, then an equipment letter: unequip gear.
+  item (or the last potion in the stack) is dropped. Money is listed with the
+  special inventory letter `$` (for example `$ - 120 gold`).
+- `w` or `W`, then an item letter: equip carried gear. While choosing, the
+  inventory overlay grays out items that cannot be equipped. Wearing or
+  removing armor takes two turns; other gear takes one.
+- `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
+- `a`, then an item letter: apply a usable item. Currently this applies the
+  single-use **Whetstone of Tudwal Tudglyd** to your wielded weapon, raising
+  its enchantment by 2 (up to +5) with no risk of breaking the weapon.
 - `e`, then a food letter: eat one food item from that stack. While choosing,
   the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
@@ -164,12 +229,16 @@ features implemented by the game:
   direction for Magic Missile or `i` for Identify; Paladins and Clerics choose
   `h` for Heal; Clerics choose `d` for Cure Disease or `p` for Cure Poison;
   Clerics (level 3+) and Paladins (level 5+) choose `s` then a direction for
-  Smite. `Esc` cancels spell and target prompts. Whenever an Identify target is
-  requested, the inventory overlay opens and lists all carried and equipped
-  items with their letters.
+  Smite. Press `?` at the cast prompt to open a spell-description overlay
+  listing your class and path spells, their costs and unlock levels; `?` or
+  `Esc` closes it back to the cast prompt. `Esc` cancels spell and target
+  prompts. Whenever an Identify target is requested, the inventory overlay
+  opens and lists all carried and equipped items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
-  food item from its stack. Potions, scrolls, and food stack by type, each with
-  its own sticky inventory letter.
+  food item from its stack. While choosing, the inventory overlay grays out
+  equipped items. Choose `$` to drop money: enter the number of coins to drop
+  and press Enter (backspace edits the amount, Esc cancels). Potions, scrolls,
+  and food stack by type, each with its own sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items, hidden doors, and
   hidden traps, and attempt to disarm revealed traps.
   Searching consumes one turn.
@@ -188,7 +257,10 @@ features implemented by the game:
 - `#train`: choose a skill (`m`, `r`, `a`, or `s`) to raise with one skill point.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
-- `S` / `L`: save / load through the platform save slot.
+- `S`: save through the platform save slot, then press Space to quit.
+- `L`: load the saved game manually; reloading deletes the save. On startup,
+  if a save exists you are asked whether to reload it (`y`) or start a new
+  game (`n`).
 - `O`: show the options overlay on the right side (`F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
@@ -275,7 +347,8 @@ Rooms are generated either lit or dark. Lit room floor squares are revealed as
 soon as the player has line of sight to them, regardless of distance. Dark
 room squares, corridors, and caves require line of sight and must also be
 within the player's light radius. Walls bordering a visible floor square are
-revealed normally.
+revealed normally. Explored terrain and items stay on the map, but monsters are
+only drawn while they are in view.
 
 Some magical weapons also shed their own light: a radiant mace adds 1 square to
 the bearer's light radius, and burning weapons held by the player or lying on
@@ -285,10 +358,11 @@ items and creatures have a 2-square radius. These lights still respect walls.
 
 ## Encumbrance
 
-Every item has a weight. Carried inventory, equipped/worn gear, potions (each
-potion in a stack counts), and gold (100 coins per unit, rounding partial
-hundreds up) all contribute to the player's total carried weight. Maximum
-weight without penalty is `STR × 2`.
+Most items have weight; jewelry is weightless. Carried inventory,
+equipped/worn gear, potions (each potion in a stack counts), and gold (100
+coins per unit, rounding partial hundreds up) all contribute to the player's
+total carried weight. Maximum weight without penalty is
+`floor(STR × 2 × 1.1) + (level - 1)`.
 
 Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
 overweight, with an additional 0.1 for each full additional multiple of the
@@ -303,7 +377,7 @@ yellow at 50% or below and red at 25% or below:
 
 | Attribute | Game effect |
 | --- | --- |
-| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`STR × 2`); magic items and gloves can add to STR. |
+| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`floor(STR × 2 × 1.1) + (level - 1)`); magic items and gloves can add to STR. |
 | Dexterity (DEX) | Adds the D&D ability modifier (`floor((DEX-10)/2)`): 8–9 gives −1, 10–11 gives 0, 12–13 gives +1, and so on. The positive bonus is capped by armor weight. |
 | Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
 | Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
@@ -420,9 +494,10 @@ typed AC modifier and soak value.
 
 Any weapon or non-jewelry armor can spawn magical, with an enhancement from
 `+1` to `+5`. Jewelry never receives a random enhancement; its one listed
-effect is its identity. Found weapons, armor, and jewelry start unidentified:
-their generic enhancement is hidden and they show only their base name (for
-example `rapier`). Obvious magical abilities are never hidden, so a
+effect is its identity. Weapons and armor dropped by monsters are already
+identified. Gear found on the floor or in chests starts unidentified: its
+generic enhancement is hidden and it shows only its base name (for example
+`rapier`). Obvious magical abilities are never hidden, so a
 `flaming longsword` still shows that name. Using an Identify scroll on one
 item reveals its enhancement, showing `rapier +2` for magical gear or
 `longsword +0` for a mundane item, so unidentified items are never confused
@@ -473,9 +548,9 @@ consumed if you are not affected).
 ## Scrolls and spells
 
 Spell scrolls are consumable items (`?`) found as rare floor loot and monster
-drops. Identify scrolls are the most common; Enchant Armor and Enchant Weapon
-scrolls are uncommon, while Destroy Armor and Destroy Weapon scrolls are rarer
-still. Scrolls of the same spell stack like potions in a single inventory slot
+drops. Identify scrolls are the most common (and drop slightly more often than
+before); Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
+Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell stack like potions in a single inventory slot
 with a sticky letter.
 
 At the start of each new game, the five scroll spells are assigned distinct
@@ -563,14 +638,14 @@ loot or monster drops on deeper levels:
 - **Aegis of Dawn** — a tower shield +2 with the tower shield's piercing
   resistance and bludgeoning weakness.
 - **Wyrmscale** — scale mail +3 with the scale mail's typed defenses.
-- **Excalibur** — a steel longsword +3 dealing holy damage (British legend).
-- **Gungnir** — a spear +3 with piercing damage (Norse myth).
-- **Mjolnir** — a warhammer +3 dealing radiant storm damage (Norse myth).
-- **Kusanagi** — a steel longsword +3 dealing slashing damage (Japanese myth).
-- **Gae Bolg** — a spear +3 with piercing damage (Irish myth).
-- **Nandaka** — a holy blade +3 dealing holy damage (Hindu tradition).
-- **Sekhem** — a battleaxe +3 dealing radiant damage (ancient Egypt).
-- **Macuahuitl** — a battleaxe +3 dealing slashing damage (Mesoamerica).
+- **Excalibur** — a steel longsword +3 dealing holy damage.
+- **Gungnir** — a spear +3 with piercing damage.
+- **Mjolnir** — a warhammer +3 dealing radiant storm damage.
+- **Kusanagi** — a steel longsword +3 dealing slashing damage.
+- **Gae Bolg** — a spear +3 with piercing damage.
+- **Nandaka** — a holy blade +3 dealing holy damage.
+- **Sekhem** — a battleaxe +3 dealing radiant damage.
+- **Macuahuitl** — a battleaxe +3 dealing slashing damage.
 - **Voidcaller** — a runed longsword +4 dealing necrotic damage (depth 9+).
 - **Thunderchild** — a warhammer +4 dealing lightning damage (depth 9+).
 - **Sylvan Fang** — a longbow +4 with piercing damage (depth 9+).
@@ -600,8 +675,11 @@ item archetype with category-appropriate mechanics:
   and gemstones map to matching equipment slots and may add attribute bonuses,
   light radius, or speed.
 - Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
-  to healing, poison-curing, or disease-curing potions. Their names and lore
-  are preserved when picked up, dropped, and examined.
+  to healing, poison-curing, or disease-curing potions. The Whetstone of
+  Tudwal Tudglyd is a single-use tool applied with `a` to raise a wielded
+  weapon's enchantment by 2 (to a maximum of +5) without any risk of breaking
+  it. Mythical item names and lore are preserved when picked up, dropped, and
+  examined.
 - Objects such as ships, bridges, books, instruments, and world trees are
   represented by appropriate relic gear that grants related stats or effects.
 
@@ -650,6 +728,68 @@ Some levels are also themed for a specific monster type:
   spiders and scattered prey remains.
 
 Themed rooms and levels are generated deterministically from the level seed.
+
+## Threads
+
+Threads are optional stories that run downward across several floors. Each
+run selects **two of the three** threads from its seed. Sites are scheduled on
+normal dungeon floors whenever enough exist; a goblin camp or spider hollow is
+used only as a last-resort fallback when there are too few normal floors for a
+thread. Missing a site simply ends that thread; nothing about the stairs or
+the rest of the run depends on it. Discovered threads appear under `?` Help
+and in the end-of-run summary, and their sites are marked in amber.
+
+### The Last Survey
+
+- **The survey camp** (`^`, depth 1–3) — step onto it to take the unfinished
+  chart and start the thread.
+- **The missing cairn** (`&`, later floor) — step onto it and choose `k` to
+  take the surveyor's kit (a healing potion), or `b` to copy the bearings
+  (marks this floor's stairs on the automap immediately). Esc cancels the
+  prompt and leaves the cairn in place. Whichever you choose, the next site is
+  the blank spot.
+- **The blank spot** (`?`, further down) — **The Unmapped**, a named rakshasa,
+  guards it. Defeat it to complete the thread.
+- **Boon: The Completed Chart** — after completion, the stairs on every newly
+  entered floor start marked on the automap. Room contents are not revealed.
+
+### The Unpaid Toll
+
+- **The wrecked wagon** (`x`, depth 2–4) — step onto it and read the waybill
+  to start the thread. It names Nib's counting house.
+- **The toll house** (`$`, later floor) — step onto it and choose `p` to pay
+  60 gold for a stamped receipt, or `r` to tear up the demand. Refusing sends
+  two hobgoblin bailiffs at you. Esc steps away and leaves the choice open;
+  if you cannot afford the toll, you can still refuse. Paying removes the
+  bailiffs from the final fight, but not Nib himself.
+- **The counting house** (`$`, further down) — **Nib the Tallyman**, a named
+  bugbear, always fights. He is alone if you paid; if you refused, two
+  hobgoblin clerks fight beside him. Defeating Nib completes the thread.
+- **Boon: Paid in Full** — gold picked up from floor piles and chests is
+  increased by 20%, rounded up.
+
+### The Empty Seat
+
+- **The laid table** (`=`, depth 4–5) — step onto it and take the place card
+  bearing your name. This is the first proof of invitation and starts the
+  thread. One more proof is needed to be admitted at the head of the table.
+- **The larder** (`!`, depth 5–6) — **The Cook**, a named ogre, guards the key.
+  Defeating him gives the second proof. The larder marker is not a prompt.
+- **The cellar** (`"`, depth 6–7) — step onto it and choose `d` to drink the
+  Steward's toast (a short blessing and the second proof) or `t` to take the
+  bottle (also the second proof, but it wakes **The Steward**, a named wraith).
+  Esc leaves the choice open. You still get the second proof even if you pass
+  up the fight with the Steward.
+- **The head of the table** (`=`, further down) — appears only if you have the
+  place card and at least one additional proof. **The Host**, a named
+  jiangshi, fights there. With exactly two proofs, two skeleton diners rise
+  with him; with all three proofs (both larder and cellar), they stay seated
+  and the Host fights alone. Defeating the Host completes the thread.
+- **Boon: The Empty Seat** — the first lethal damage of the run leaves you at
+  1 HP instead, once. The boon is consumed on use.
+
+Thread progress, choices, larder/cellar proofs, schedules, and any active site
+on the current floor are stored in the save. The save format version is 38.
 
 ## Monsters
 
@@ -924,14 +1064,16 @@ every `clamp(60 / WIS, 2, 15)` turns, Bards regain 1 mana every
 faster. Non-casting classes have no mana pool.
 
 Press `c` to cast a class spell. Spells with a listed level requirement are
-hidden from the cast prompt until that class level is reached.
+hidden from the cast prompt until that class level is reached. Pressing `?`
+at the cast prompt opens an overlay describing all of your class and path
+spells, including their costs, effects, and unlock levels.
 
 ### Wizard spells
 
 - **Magic Missile** (`c`, `m`, then a direction; level 1+) costs 3 mana. It
   automatically hits the first visible monster along that direction (walls
   block it) for `1d4 + wizard level + INT / 4` damage. It bypasses armor soak and
-  damage-type resistances. A killing Magic Missile uses the normal XP, loot,
+  damage-type resistances, and passes your allies. A killing Magic Missile uses the normal XP, loot,
   and monster-drop path.
 - **Identify** (`c`, then `i`; level 1+) costs 4 mana and uses the same target
   prompt as an Identify scroll, revealing an unidentified scroll or one
@@ -1011,12 +1153,33 @@ so a buff protects the caster during the turn it is cast. The debug overlay
 
 ## Gods and prayer
 
-Every character follows one of two patron gods, assigned at character creation
-from the run seed:
+Every character follows one of twelve patron gods, assigned at character
+creation from the run seed. Ten are drawn from human mythology, each with a
+different prayer boon:
 
 - **Dawnmother** — `#pray` restores half your maximum health (at least 12 HP),
   cures poison and disease, and grants Bless for 5 turns.
 - **Duskfather** — `#pray` grants Shield and Bless for 6 turns.
+- **Zeus** (Greek) — calls lightning down on visible foes within 5 squares
+  for `2d8 + level` lightning damage.
+- **Odin** (Norse) — restores all mana, grants Light for 20 turns, and grants
+  Bless for 6 turns.
+- **Ra** (Egyptian) — heals 30% of maximum HP (at least 8), cures poison and
+  disease, and grants Light for 20 turns.
+- **Ishtar** (Mesopotamian) — dazes hostile foes within 4 squares for 2 turns
+  and grants Bless for 5 turns.
+- **Hanuman** (Hindu) — grants Bless for 10 turns and Shield for 6 turns.
+- **Amaterasu** (Japanese) — heals 25% of maximum HP (at least 8), grants
+  Light for 30 turns, and grants Bless for 6 turns.
+- **Quetzalcoatl** (Aztec) — heals 25% of maximum HP (at least 8), cures
+  poison and disease, and restores all mana.
+- **Shango** (Yoruba) — strikes visible foes within 3 squares for
+  `2d6 + level / 2` lightning damage, stuns survivors for 1 turn, and grants
+  Bless for 5 turns.
+- **Brigid** (Celtic) — heals 30% of maximum HP (at least 10), cures poison
+  and disease, and fully sates hunger.
+- **Maui** (Polynesian) — heals 20% of maximum HP (at least 8), fully sates
+  hunger, and grants Bless for 6 turns.
 
 `#pray` is an extended command and consumes a turn. After a successful prayer,
 there is a 30% chance your god also addresses your most pressing problem:
@@ -1025,7 +1188,36 @@ fully healing low health. Your god then falls silent for a long random cooldown
 of 350–650 turns (500 ± 150), reduced slightly by half your Wisdom. Calling on
 your god too early adds 100 turns of penance to the remaining cooldown. The
 remaining cooldown is tracked in the save file and shown in the debug overlay
-(`D`) along with your patron and prayer effect.
+(`D`) along with your patron and prayer effect. Every character also tracks
+their standing with their patron god, beginning at 0. Calling on your god too
+early reduces standing by 5 (and can drive it negative); standing is persisted
+in saves and shown in the debug overlay.
+
+### Weapon blessings
+
+Rarely (1% of generated melee weapons), a weapon carries a divine blessing from
+one specific god. Blessed weapons display the god in their name (for example,
+`iron longsword of Zeus`), and examining one describes its effect. Each god
+grants a small weapon-specific advantage:
+
+| God | Weapon blessing |
+| --- | --- |
+| Dawnmother | `+2` damage against undead |
+| Duskfather | `+2` damage against sleeping foes |
+| Zeus | `+1` to hit |
+| Odin | `+3` damage on critical hits |
+| Ra | sheds light radius `+2` while wielded |
+| Ishtar | `+2` damage against uninjured foes |
+| Hanuman | `+2` damage against ogres and trolls |
+| Amaterasu | `+1` AC while wielded |
+| Quetzalcoatl | kills restore `1` mana |
+| Shango | critical hits stun for `1` turn |
+| Brigid | kills restore `2` HP |
+| Maui | `+2` damage while below half HP |
+
+There is also a 2% chance that a successful `#pray` blesses an eligible
+unblessed melee weapon you are wielding with your patron god's blessing.
+Blessings persist through pickup, dropping, and saving.
 
 ## Class paths (level 10)
 
@@ -1075,7 +1267,8 @@ non-spellcasters use a short shared cooldown instead of mana).
 - **Necromancer**: Soul Harvest restores 1 mana on kills; Grave Resilience
   halves incoming necrotic and poison damage. `c c` + direction Curse weakens
   and marks a target; `c a` Bone Armor grants `+3 AC` for 6 turns; `c r`
-  Animate Dead raises a nearby corpse as a temporary undead ally.
+  Animate Dead raises a nearby corpse as a temporary undead ally, unless
+  something is standing on it.
 - **Bishop**: Heal costs 3 mana, restores `+4` HP, and cures poison/disease;
   Radiant Aura adds `+2` light radius and reduces undead accuracy. `c m` Mass
   Heal restores `20 + WIS/2` HP and cures ailments for 7 mana; `c y`

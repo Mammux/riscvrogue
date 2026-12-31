@@ -8,17 +8,17 @@ target = "riscv64gc-unknown-none-elf"
 
 # Linker and runner configuration for the kernel.
 #
-# - `-C link-arg=-Tkernel/linker.ld` tells the linker to use our custom
-#   linker script that matches the QEMU `virt` machine's memory map.
+# - `kernel/build.rs` selects `kernel/linker.ld` (QEMU `virt` memory map) or
+#   `kernel/linker-rvemu.ld` (adds the M-mode shim for rvemu) based on the
+#   `rvemu` feature.
 # - `runner` lets `cargo run -p kernel` launch QEMU directly.
 [target.riscv64gc-unknown-none-elf]
 rustflags = [
-    "-C", "link-arg=-Tkernel/linker.ld",
     "-C", "force-frame-pointers=yes",
 ]
 #
 # The runner script creates a persistent disk image on first use, launches
-# QEMU in a normal Cocoa window with the physical display resolution exposed
+# QEMU in a normal window on macOS or Linux with the physical display resolution exposed
 # through VirtIO GPU EDID, and attaches VirtIO GPU, keyboard, and block
 # devices. The kernel scales its logical console canvas inside the guest.
 # Serial output + monitor stay on stdio.

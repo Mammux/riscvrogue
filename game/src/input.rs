@@ -7,16 +7,30 @@ pub enum GameKey {
     Unknown,
 }
 
+pub fn char_direction(byte: u8) -> Option<(i32, i32)> {
+    match byte {
+        b'h' | b'4' => Some((-1, 0)),
+        b'l' | b'6' => Some((1, 0)),
+        b'k' | b'8' => Some((0, -1)),
+        b'j' | b'2' => Some((0, 1)),
+        b'y' | b'7' => Some((-1, -1)),
+        b'u' | b'9' => Some((1, -1)),
+        b'b' | b'1' => Some((-1, 1)),
+        b'n' | b'3' => Some((1, 1)),
+        _ => None,
+    }
+}
+
 pub fn decode_key(byte: u8) -> GameKey {
     match byte {
-        b'h' | b'4' => GameKey::Move { dx: -1, dy: 0 },
-        b'l' | b'6' => GameKey::Move { dx: 1, dy: 0 },
-        b'k' | b'8' => GameKey::Move { dx: 0, dy: -1 },
-        b'j' | b'2' => GameKey::Move { dx: 0, dy: 1 },
-        b'y' | b'7' => GameKey::Move { dx: -1, dy: -1 },
-        b'u' | b'9' => GameKey::Move { dx: 1, dy: -1 },
-        b'b' | b'1' => GameKey::Move { dx: -1, dy: 1 },
-        b'n' | b'3' => GameKey::Move { dx: 1, dy: 1 },
+        b'h' => GameKey::Move { dx: -1, dy: 0 },
+        b'l' => GameKey::Move { dx: 1, dy: 0 },
+        b'k' => GameKey::Move { dx: 0, dy: -1 },
+        b'j' => GameKey::Move { dx: 0, dy: 1 },
+        b'y' => GameKey::Move { dx: -1, dy: -1 },
+        b'u' => GameKey::Move { dx: 1, dy: -1 },
+        b'b' => GameKey::Move { dx: -1, dy: 1 },
+        b'n' => GameKey::Move { dx: 1, dy: 1 },
         // Shifted arrow keys from the graphical driver.
         0x11 => GameKey::Run { dx: -1, dy: 0 },
         0x12 => GameKey::Run { dx: 1, dy: 0 },
@@ -37,9 +51,47 @@ pub fn decode_key(byte: u8) -> GameKey {
     }
 }
 
+/// Decode an ANSI arrow-key escape sequence from a serial or browser terminal.
+///
+/// Accepts both CSI (`ESC [`) and SS3 (`ESC O`) cursor keys, and the
+/// `ESC [ 1 ; 2 X` form terminals send for Shift+Arrow.
+pub fn decode_escape(sequence: &[u8]) -> Option<GameKey> {
+    let body = if sequence.starts_with(&[0x1b, b'[']) || sequence.starts_with(&[0x1b, b'O']) {
+        &sequence[2..]
+    } else {
+        return None;
+    };
+    let (modifier, arrow) = match body {
+        [arrow] => (1u8, *arrow),
+        [b'1', b';', modifier, arrow] if modifier.is_ascii_digit() => (*modifier - b'0', *arrow),
+        _ => return None,
+    };
+    let run = modifier == 2;
+    let byte = match arrow {
+        b'A' => if run { 0x13 } else { b'k' },
+        b'B' => if run { 0x14 } else { b'j' },
+        b'C' => if run { 0x12 } else { b'l' },
+        b'D' => if run { 0x11 } else { b'h' },
+        _ => return None,
+    };
+    Some(decode_key(byte))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_escape_sequences_map_to_movement_and_runs() {
+        assert!(matches!(decode_escape(b"\x1b[A"), Some(GameKey::Move { dx: 0, dy: -1 })));
+        assert!(matches!(decode_escape(b"\x1b[B"), Some(GameKey::Move { dx: 0, dy: 1 })));
+        assert!(matches!(decode_escape(b"\x1b[C"), Some(GameKey::Move { dx: 1, dy: 0 })));
+        assert!(matches!(decode_escape(b"\x1b[D"), Some(GameKey::Move { dx: -1, dy: 0 })));
+        assert!(matches!(decode_escape(b"\x1bOA"), Some(GameKey::Move { dx: 0, dy: -1 })));
+        assert!(matches!(decode_escape(b"\x1b[1;2C"), Some(GameKey::Run { dx: 1, dy: 0 })));
+        assert!(matches!(decode_escape(b"\x1b[1;2D"), Some(GameKey::Run { dx: -1, dy: 0 })));
+        assert!(decode_escape(b"\x1b[Z").is_none());
+    }
 
     #[test]
     fn roguelike_commands_are_not_reserved_or_aliased() {
@@ -47,6 +99,10 @@ mod tests {
         assert!(matches!(decode_key(b'o'), GameKey::Char(b'o')));
         assert!(matches!(decode_key(b'O'), GameKey::Options));
         assert!(matches!(decode_key(b'y'), GameKey::Move { dx: -1, dy: -1 }));
+        assert!(matches!(decode_key(b'1'), GameKey::Char(b'1')));
+        assert_eq!(char_direction(b'1'), Some((-1, 1)));
+        assert_eq!(char_direction(b'6'), Some((1, 0)));
+        assert_eq!(char_direction(b'5'), None);
         assert!(matches!(decode_key(0x03), GameKey::Quit));
         assert!(matches!(decode_key(0x12), GameKey::Run { dx: 1, dy: 0 }));
     }

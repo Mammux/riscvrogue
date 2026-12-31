@@ -54,6 +54,11 @@ pub trait Console {
         None
     }
 
+    /// Delete any stored save slots, if storage is available.
+    fn delete_slot(&mut self) -> bool {
+        false
+    }
+
     /// Persist the small options blob independently from game saves.
     fn save_options(&mut self, _bytes: &[u8]) -> bool {
         false
