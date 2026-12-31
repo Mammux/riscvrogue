@@ -160,6 +160,9 @@ features implemented by the game:
   inventory overlay grays out items that cannot be equipped. Wearing or
   removing armor takes two turns; other gear takes one.
 - `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
+- `a`, then an item letter: apply a usable item. Currently this applies the
+  single-use **Whetstone of Tudwal Tudglyd** to your wielded weapon, raising
+  its enchantment by 2 (up to +5) with no risk of breaking the weapon.
 - `e`, then a food letter: eat one food item from that stack. While choosing,
   the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
@@ -593,8 +596,11 @@ item archetype with category-appropriate mechanics:
   and gemstones map to matching equipment slots and may add attribute bonuses,
   light radius, or speed.
 - Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
-  to healing, poison-curing, or disease-curing potions. Their names and lore
-  are preserved when picked up, dropped, and examined.
+  to healing, poison-curing, or disease-curing potions. The Whetstone of
+  Tudwal Tudglyd is a single-use tool applied with `a` to raise a wielded
+  weapon's enchantment by 2 (to a maximum of +5) without any risk of breaking
+  it. Mythical item names and lore are preserved when picked up, dropped, and
+  examined.
 - Objects such as ships, bridges, books, instruments, and world trees are
   represented by appropriate relic gear that grants related stats or effects.
 

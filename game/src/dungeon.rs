@@ -2010,6 +2010,14 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
     },
 ];
 
+const WHETSTONE_MYTH_NAME: &str = "Whetstone of Tudwal Tudglyd";
+
+fn is_whetstone_myth(id: u16) -> bool {
+    myth_def(id)
+        .map(|def| def.name == WHETSTONE_MYTH_NAME)
+        .unwrap_or(false)
+}
+
 fn myth_def(id: u16) -> Option<&'static MythItemDef> {
     if id == 0 {
         None
@@ -2805,6 +2813,7 @@ pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
     Drop,
+    Apply,
     Quaff,
     ReadScroll,
     IdentifyTarget,
@@ -4282,6 +4291,11 @@ impl DungeonState {
                     self.set_message("No carried item with that letter.");
                 }
             }
+            ItemPrompt::Apply => {
+                if self.apply_carried_item(letter) {
+                    self.end_turn();
+                }
+            }
             ItemPrompt::Quaff => {
                 if self.quaff_potion(letter) {
                     self.end_turn();
@@ -4789,6 +4803,13 @@ impl DungeonState {
         {
             let effect = Self::consumable_effect_text(stack.kind);
             if let Some(def) = myth_def(stack.myth_id) {
+                if is_whetstone_myth(stack.myth_id) {
+                    return Some(alloc::format!(
+                        "{} It is the {}. Apply it with a.",
+                        def.description,
+                        def.name
+                    ));
+                }
                 return Some(alloc::format!("{} The {} {}.", def.description, def.name, effect));
             }
             return Some(alloc::format!("{}: each {}.", stack.name(), effect));
@@ -8687,6 +8708,77 @@ impl DungeonState {
         self.record_debug(alloc::format!("Destroy armor destroyed the worn {}.", item_name));
     }
 
+    fn whetstone_weapon_slot(&self) -> Option<usize> {
+        let right = GearSlot::RightHand.index();
+        let left = GearSlot::LeftHand.index();
+        for slot in [right, left] {
+            if self.equipment[slot]
+                .map(|gear| gear.kind.is_weapon() && !gear.kind.is_ranged_weapon())
+                .unwrap_or(false)
+            {
+                return Some(slot);
+            }
+        }
+        for slot in [right, left] {
+            if self.equipment[slot]
+                .map(|gear| gear.kind.is_weapon())
+                .unwrap_or(false)
+            {
+                return Some(slot);
+            }
+        }
+        None
+    }
+
+    fn apply_carried_item(&mut self, letter: u8) -> bool {
+        let Some(index) = self.potion_stack_for_letter(letter) else {
+            self.set_message("That item cannot be applied.");
+            return false;
+        };
+        let myth_id = self.potion_stacks[index].myth_id;
+        if !is_whetstone_myth(myth_id) {
+            self.set_message("That item cannot be applied.");
+            return false;
+        }
+        let Some(slot) = self.whetstone_weapon_slot() else {
+            self.set_message("You must wield a weapon to apply the whetstone.");
+            return false;
+        };
+        let Some(gear) = self.equipment.get(slot).copied().flatten() else {
+            self.set_message("You must wield a weapon to apply the whetstone.");
+            return false;
+        };
+        if gear.bonus >= 5 {
+            self.set_message("That weapon is already enchanted to +5.");
+            return false;
+        }
+        let old_name = gear.name_with_article();
+        let new_bonus = (gear.bonus.saturating_add(2)).min(5);
+        let mut updated = gear;
+        updated.bonus = new_bonus;
+        updated.bonus_known = true;
+        self.equipment[slot] = Some(updated);
+        self.potion_stacks[index].count -= 1;
+        if self.potion_stacks[index].count == 0 {
+            self.potion_stacks.remove(index);
+        }
+        let def = myth_def(myth_id).unwrap();
+        let msg = alloc::format!(
+            "You apply the {} to {}. Its enchantment becomes +{}; the whetstone crumbles away.",
+            def.name,
+            old_name,
+            new_bonus
+        );
+        self.set_message(&msg);
+        self.record_debug(alloc::format!(
+            "Player applied {} to {} (new bonus +{}), consuming it.",
+            def.name,
+            old_name,
+            new_bonus
+        ));
+        true
+    }
+
     fn cast_enchant_weapon(&mut self) {
         let candidates = self.equipped_weapon_slots();
         let Some(slot) = self.pick_worn_armor_slot(&candidates) else {
@@ -8762,6 +8854,10 @@ impl DungeonState {
             return false;
         };
         let kind = self.potion_stacks[index].kind;
+        if is_whetstone_myth(self.potion_stacks[index].myth_id) {
+            self.set_message("That is a whetstone; apply it with a.");
+            return false;
+        }
         self.potion_stacks[index].count -= 1;
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
@@ -10339,6 +10435,7 @@ impl DungeonState {
         let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
         let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
         let muting_drop = matches!(self.item_prompt, Some(ItemPrompt::Drop));
+        let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
         let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
         if self.options.help_open {
@@ -10352,6 +10449,7 @@ impl DungeonState {
                 "Inventory: i",
                 "Equip: w then letter",
                 "Unequip: T then letter",
+                "Apply: a then item",
                 "Eat: e then letter",
                 "Fire: f then direction",
                 "Drop: d then item/$",
@@ -10444,6 +10542,7 @@ impl DungeonState {
             let money_muted = muting_eat
                 || muting_quaff
                 || muting_equip
+                || muting_apply
                 || muting_identify
                 || (muting_drop && self.money == 0);
             let money_text = alloc::format!("$ - {} gold", self.money);
@@ -10464,11 +10563,16 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
+                    let whetstone = is_whetstone_myth(stack.myth_id);
                     item_line(
                         ctx,
                         row,
                         &text,
-                        muting_eat || muting_equip || muting_identify,
+                        muting_eat
+                            || muting_equip
+                            || muting_identify
+                            || (muting_quaff && whetstone)
+                            || (muting_apply && !whetstone),
                     );
                     row += 1;
                 }
@@ -10489,6 +10593,7 @@ impl DungeonState {
                         muting_eat
                             || muting_quaff
                             || muting_equip
+                            || muting_apply
                             || (muting_identify && self.is_scroll_identified(stack.kind)),
                     );
                     row += 1;
@@ -10503,7 +10608,7 @@ impl DungeonState {
                         ctx,
                         row,
                         &text,
-                        muting_quaff || muting_equip || muting_identify,
+                        muting_quaff || muting_equip || muting_apply || muting_identify,
                     );
                     row += 1;
                 }
@@ -10515,6 +10620,7 @@ impl DungeonState {
                         &text,
                         muting_eat
                             || muting_quaff
+                            || muting_apply
                             || (muting_equip && !gear.kind.is_gear())
                             || (muting_identify && !gear.needs_identification()),
                     );
@@ -10548,6 +10654,7 @@ impl DungeonState {
                         || muting_quaff
                         || muting_equip
                         || muting_drop
+                        || muting_apply
                         || (muting_identify && !gear.needs_identification()),
                 );
                 row += 1;
@@ -10561,6 +10668,7 @@ impl DungeonState {
                         ItemPrompt::Equip => "Equip which item? [a-z]",
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
                         ItemPrompt::Drop => "Drop which item? [a-z or $]",
+                        ItemPrompt::Apply => "Apply which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
@@ -14039,6 +14147,11 @@ impl GameState for DungeonState {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Unequip);
                         self.replace_message("Unequip which equipped item? [a-z]");
+                    }
+                    GameKey::Char(b'a') => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Apply);
+                        self.replace_message("Apply which item? [a-z]");
                     }
                     GameKey::Char(b'q') => {
                         self.options.inventory_open = true;
@@ -22543,6 +22656,95 @@ mod tests {
             .find(|def| def.name == "Keresaspa's bow")
             .unwrap();
         assert_eq!(keresaspa.base, ItemKind::Bow);
+        let whetstone = MYTH_ITEMS
+            .iter()
+            .find(|def| def.name == WHETSTONE_MYTH_NAME)
+            .unwrap();
+        assert_eq!(whetstone.base, ItemKind::Potion);
+        assert!(!whetstone.food);
+        assert_eq!(whetstone.bonus, 0);
+    }
+
+    #[test]
+    fn whetstone_applies_once_for_plus_two_up_to_five_without_breaking() {
+        let whetstone_id = MYTH_ITEMS
+            .iter()
+            .position(|def| def.name == WHETSTONE_MYTH_NAME)
+            .unwrap() as u16
+            + 1;
+        let make_state = |bonus: u8, weapon: bool| {
+            let mut state = DungeonState::new_with_seed(389);
+            state.select_class(CharacterClass::Warrior);
+            state.monsters.clear();
+            state.inventory.clear();
+            state.potion_stacks.clear();
+            state.scroll_stacks.clear();
+            state.food_stacks.clear();
+            state.equipment = [None; SLOT_COUNT];
+            state.potion_stacks.push(PotionStack {
+                kind: ItemKind::Potion,
+                count: 1,
+                letter: b'a',
+                myth_id: whetstone_id,
+            });
+            if weapon {
+                let mut sword = Gear::with_bonus(ItemKind::IronLongsword, bonus);
+                sword.letter = b'b';
+                state.equipment[GearSlot::RightHand.index()] = Some(sword);
+            }
+            state
+        };
+
+        let mut state = make_state(3, true);
+        let turn_before = state.turn;
+        tick_keys(&mut state, b"a");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::Apply)));
+        tick_keys(&mut state, b"a");
+        assert!(state.potion_stacks.is_empty());
+        assert_eq!(
+            state.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+            5
+        );
+        assert!(state.equipment[GearSlot::RightHand.index()].unwrap().bonus_known);
+        assert_eq!(state.turn, turn_before + 1);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Whetstone") && msg.contains("+5"), "{msg}");
+
+        // The cap is +5: a +4 weapon rises only one point, and +5 refuses.
+        let mut capped = make_state(4, true);
+        assert!(capped.apply_carried_item(b'a'));
+        assert_eq!(
+            capped.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+            5
+        );
+        assert!(capped.potion_stacks.is_empty());
+
+        let mut at_max = make_state(5, true);
+        assert!(!at_max.apply_carried_item(b'a'));
+        assert_eq!(
+            at_max.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+            5
+        );
+        assert_eq!(at_max.potion_stacks.len(), 1);
+        let msg = core::str::from_utf8(at_max.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("already enchanted to +5"), "{msg}");
+
+        // No wielded weapon leaves the whetstone unused.
+        let mut unarmed = make_state(0, false);
+        assert!(!unarmed.apply_carried_item(b'a'));
+        assert_eq!(unarmed.potion_stacks.len(), 1);
+        let msg = core::str::from_utf8(unarmed.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("must wield a weapon"), "{msg}");
+
+        // It cannot be quaffed, and examining it explains how to use it.
+        let mut examined = make_state(0, false);
+        assert!(!examined.quaff_potion(b'a'));
+        assert_eq!(examined.potion_stacks.len(), 1);
+        let msg = core::str::from_utf8(examined.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("apply it with a"), "{msg}");
+        let text = examined.examine_item(b'a').unwrap();
+        assert!(text.contains("Whetstone of Tudwal Tudglyd"), "{text}");
+        assert!(text.contains("Apply it with a"), "{text}");
     }
 
     #[test]
