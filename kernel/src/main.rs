@@ -30,6 +30,8 @@ mod fdt;
 mod gfx_console;
 mod paging;
 mod plic;
+#[cfg(feature = "rvemu")]
+mod rvemu_boot;
 mod sbi;
 mod storage;
 mod timer;

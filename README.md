@@ -67,11 +67,16 @@ riscvrogue/
 ├── scripts/
 │   ├── test-host.sh        # host-side game/save tests
 │   ├── smoke-qemu.sh       # headless boot, save, and load check
-│   └── run-qemu.sh         # opens the game in a window
+│   ├── run-qemu.sh         # opens the game in a window
+│   ├── run-rvemu.sh        # terminal run through the rvemu emulator
+│   ├── smoke-rvemu.sh      # headless rvemu save/load check
+│   └── rvemu.patch         # fixes applied to the pinned rvemu checkout
 ├── kernel/
 │   ├── linker.ld           # high-half VMA, low physical load addresses
+│   ├── linker-rvemu.ld     # adds the M-mode SBI shim at 0x80000000
 │   └── src/
 │       ├── main.rs         # boot paging stub + kmain + panic handler
+│       ├── rvemu_boot.rs   # minimal M-mode SBI shim for rvemu
 │       ├── fdt.rs          # device-tree discovery
 │       ├── trap.rs         # trap entry/dispatch
 │       ├── timer.rs        # SBI timer + `time` CSR clock
@@ -133,6 +138,25 @@ The kernel writes the smaller sequence-number slot and commits its header
 after the payload. On boot it chooses the newest slot whose checksum matches.
 When launching QEMU manually without a block device, `S` reports that storage
 is unavailable.
+
+### rvemu
+
+[rvemu](https://github.com/d0iasm/rvemu) can also run the game on its UART
+console, without graphics:
+
+```sh
+./scripts/run-rvemu.sh     # terminal session; first run clones/builds patched rvemu
+./scripts/smoke-rvemu.sh   # headless boot, save, quit, reboot, load, quit check
+```
+
+The runner builds a flat rvemu image with the kernel's `rvemu` feature, which
+adds a small M-mode SBI shim and generates `target/riscvrogue-rvemu.bin`; it
+clones rvemu into `target/rvemu` and applies `scripts/rvemu.patch` for its
+legacy VirtIO-block and interrupt quirks. Set `RVEMU_CLI` to use an already
+patched binary. The game uses the terminal UI (no VirtIO GPU/keyboard under
+rvemu) and shares `target/riscvrogue-disk.img` with the QEMU runner. Quit with
+`#quit` then `y` so the patched CLI writes the disk image back; details and
+known limitations are in [docs/rvemu.md](docs/rvemu.md).
 
 ## Controls
 
