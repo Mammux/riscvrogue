@@ -16,6 +16,7 @@ mod classes;
 mod combat;
 mod inventory;
 mod items;
+mod jars;
 mod levels;
 mod lore;
 mod monster_turn;
@@ -36,6 +37,7 @@ pub(crate) use self::boons::*;
 pub(crate) use self::classes::*;
 pub(crate) use self::combat::*;
 pub(crate) use self::items::*;
+pub(crate) use self::jars::*;
 use self::levels::*;
 pub(crate) use self::monsters::*;
 pub(crate) use self::options::*;
@@ -96,6 +98,11 @@ pub(crate) enum ItemPrompt {
     ShopMenu,
     ShopSell,
     Train,
+    Brew,
+    PutJar,
+    PutJarItem(u8),
+    GetJar,
+    GetJarItem(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -395,6 +402,7 @@ pub struct DungeonState {
     pub(crate) scrolls_identified: u8,
     pub(crate) scroll_labels: [u8; 5],
     pub(crate) food_stacks: Vec<FoodStack>,
+    pub(crate) jars: Vec<Jar>,
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
@@ -441,6 +449,7 @@ pub struct DungeonState {
     pub(crate) notes: Vec<Note>,
     pub(crate) note_edit: Option<(usize, usize, Vec<u8>)>,
     pub(crate) travel_choices: Option<Vec<TravelChoice>>,
+    pub(crate) house_door_slam_shown: bool,
 }
 
 impl DungeonState {
@@ -538,6 +547,7 @@ impl DungeonState {
             scrolls_identified: 0,
             scroll_labels,
             food_stacks: Vec::new(),
+            jars: Vec::new(),
             satiety: MAX_SATIETY,
             poisoned_turns: 0,
             diseased: false,
@@ -584,6 +594,7 @@ impl DungeonState {
             notes: Vec::new(),
             note_edit: None,
             travel_choices: None,
+            house_door_slam_shown: false,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1059,6 +1070,9 @@ impl DungeonState {
             }
             return false;
         }
+        if item.kind.is_jar() {
+            return self.add_jar_from_item(&item).is_ok();
+        }
         let Some(mut gear) = item.gear() else {
             return false;
         };
@@ -1456,6 +1470,68 @@ impl DungeonState {
         };
         let letter = ch.to_ascii_lowercase();
         match prompt {
+            ItemPrompt::Brew => {
+                if ch == 0x1b {
+                    self.set_message("Cancelled.");
+                    return;
+                }
+                let choices = self.brewable_recipes();
+                if !(b'a'..=b'z').contains(&letter) {
+                    self.item_prompt = Some(ItemPrompt::Brew);
+                    self.replace_message("Brew which recipe? [a-z, Esc cancels]");
+                    return;
+                }
+                let slot = (letter - b'a') as usize;
+                if let Some(&recipe_index) = choices.get(slot) {
+                    if self.brew_recipe(recipe_index) {
+                        self.end_turn();
+                    } else {
+                        self.item_prompt = Some(ItemPrompt::Brew);
+                    }
+                } else {
+                    self.item_prompt = Some(ItemPrompt::Brew);
+                    self.set_message("No such recipe.");
+                }
+            }
+            ItemPrompt::PutJar => {
+                if let Some(jar_index) = self.jar_index_for_letter(letter) {
+                    let jar_letter = self.jars[jar_index].letter;
+                    self.item_prompt = Some(ItemPrompt::PutJarItem(jar_letter));
+                    self.replace_message("Put which item? [a-z]");
+                } else {
+                    self.set_message("No jar with that letter.");
+                    self.item_prompt = Some(ItemPrompt::PutJar);
+                }
+            }
+            ItemPrompt::PutJarItem(jar_letter) => {
+                if self.put_item_in_jar(jar_letter, letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::PutJarItem(jar_letter));
+                }
+            }
+            ItemPrompt::GetJar => {
+                if let Some(jar_index) = self.jar_index_for_letter(letter) {
+                    let jar_letter = self.jars[jar_index].letter;
+                    if self.jars[jar_index].contents.is_empty() {
+                        self.set_message("The jar is empty.");
+                        self.item_prompt = Some(ItemPrompt::GetJar);
+                    } else {
+                        self.item_prompt = Some(ItemPrompt::GetJarItem(jar_letter));
+                        self.replace_message("Take which item? [a-z]");
+                    }
+                } else {
+                    self.set_message("No jar with that letter.");
+                    self.item_prompt = Some(ItemPrompt::GetJar);
+                }
+            }
+            ItemPrompt::GetJarItem(jar_letter) => {
+                if self.get_item_from_jar(jar_letter, letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::GetJarItem(jar_letter));
+                }
+            }
             ItemPrompt::Train => {
                 let skill = match letter {
                     b'm' => Some(Skill::Melee),
@@ -1621,7 +1697,9 @@ impl DungeonState {
                     }
                     return;
                 }
-                let dropped = if self.potion_stack_for_letter(letter).is_some() {
+                let dropped = if self.jar_index_for_letter(letter).is_some() {
+                    self.drop_jar(letter)
+                } else if self.potion_stack_for_letter(letter).is_some() {
                     self.drop_one_potion(letter)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
                     self.drop_one_scroll(letter)
@@ -1803,6 +1881,7 @@ impl DungeonState {
         self.store_current_level();
         self.depth += 1;
         self.deepest_depth = self.deepest_depth.max(self.depth);
+        self.house_door_slam_shown = false;
         let target_index = self.depth.saturating_sub(1) as usize;
         if let Some(snapshot) = self
             .levels
@@ -1882,6 +1961,7 @@ impl DungeonState {
         let companions = self.take_companions();
         self.store_current_level();
         self.depth -= 1;
+        self.house_door_slam_shown = false;
         let target_index = self.depth.saturating_sub(1) as usize;
         if let Some(snapshot) = self
             .levels
@@ -2137,7 +2217,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 18] = [
+        const COMMANDS: [&[u8]; 19] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2156,6 +2236,7 @@ impl DungeonState {
             b"#boons",
             b"#explore",
             b"#note",
+            b"#brew",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2178,6 +2259,10 @@ impl DungeonState {
                     matches += 1;
                     matched = Some(candidate);
                 }
+            }
+            if command.as_slice() == b"#ex" {
+                matched = Some(b"#examine");
+                matches = 1;
             }
             if matches == 0 {
                 self.replace_message("Unknown command.");
@@ -2240,6 +2325,16 @@ impl DungeonState {
                     b"#note" => {
                         self.begin_action();
                         self.start_note_at(self.px, self.py);
+                    }
+                    b"#brew" => {
+                        let choices = self.brewable_recipes();
+                        if choices.is_empty() {
+                            self.replace_message("No brewable recipes.");
+                        } else {
+                            self.options.inventory_open = true;
+                            self.item_prompt = Some(ItemPrompt::Brew);
+                            self.replace_message("Brew which recipe? [a-z, Esc cancels]");
+                        }
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -2587,6 +2682,8 @@ impl DungeonState {
         if self.pray_cooldown > 0 {
             self.pray_cooldown -= 1;
         }
+        self.tick_jars();
+        self.check_house_awareness();
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
             if !self.monsters[index].is_alive() {
@@ -3225,6 +3322,24 @@ impl GameState for DungeonState {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Quaff);
                         self.replace_message("Quaff which potion? [a-z]");
+                    }
+                    GameKey::Char(b'p') => {
+                        if self.jars.is_empty() {
+                            self.set_message("You have no jars.");
+                        } else {
+                            self.options.inventory_open = true;
+                            self.item_prompt = Some(ItemPrompt::PutJar);
+                            self.replace_message("Put an item into which jar? [a-z]");
+                        }
+                    }
+                    GameKey::Char(b'g') => {
+                        if self.jars.is_empty() {
+                            self.set_message("You have no jars.");
+                        } else {
+                            self.options.inventory_open = true;
+                            self.item_prompt = Some(ItemPrompt::GetJar);
+                            self.replace_message("Get an item from which jar? [a-z]");
+                        }
                     }
                     GameKey::Char(b'r') => {
                         self.options.inventory_open = true;

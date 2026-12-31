@@ -279,6 +279,23 @@ features implemented by the game:
   Pathfinding and interrupts match auto-explore, and travel stops on arrival.
   In look mode (`/` or `:`), `t` travels to the cursor tile, and `N` adds a
   note to the cursor tile. Travel refuses unexplored or known-trap targets.
+- `#brew`: open the alchemy prompt and pick a recipe with a letter. Brewing
+  consumes exactly the listed input stacks and takes one turn; Esc cancels
+  without a turn. Recipes include 2 healing potions -> greater healing potion,
+  2 potions of cure poison -> antidote draught (cures poison and disease), and
+  2 food rations -> hearty stew (restores full satiety).
+- `p` / `g`: put one carried stack unit into a jar (`p`, choose jar then item)
+  or take one back out (`g`, choose jar then contents letter). Jars count as a
+  single carried item and have their own sticky inventory letters:
+  Healing jars hold up to 3 healing potions and quaff with `q` to consume all
+  charges at once; Holding jars hold up to 3 potion/scroll/food units with no
+  encumbrance; Synthesis jars hold 2 units and combine them after 20 player
+  turns using the brewing recipes, or leave them unchanged with a message if
+  no recipe matches. A non-empty jar cannot be dropped (`d`); empty it first.
+- Monster houses appear on some depth 5-7 normal floors: a room packed with
+  12-24 sleeping monsters, a notable item, and a chest. Waking one house
+  monster wakes nearby sleepers within 6 tiles and prints "The door slams
+  shut!" once.
 - `#note`: open a one-line note editor (max 40 printable ASCII characters) for
   the player's current tile. Enter saves, Esc cancels, and an empty buffer adds
   nothing. Multiple notes on one tile are allowed; notes persist per level in
@@ -824,7 +841,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 43.
+on the current floor are stored in the save. The save format version is 44.
 
 ## Monsters
 

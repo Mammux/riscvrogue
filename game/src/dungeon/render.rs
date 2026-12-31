@@ -314,6 +314,29 @@ impl DungeonState {
         let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
         let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
+        if matches!(self.item_prompt, Some(ItemPrompt::Brew)) {
+            line(ctx, row, 96, "BREW");
+            row += 1;
+            let choices = self.brewable_recipes();
+            for (index, &recipe_index) in choices.iter().enumerate() {
+                if row > 25 {
+                    break;
+                }
+                let text = alloc::format!(
+                    "{} - {}",
+                    (b'a' + index as u8) as char,
+                    self.recipe_label(recipe_index)
+                );
+                let shown: alloc::string::String = text.chars().take(38).collect();
+                line(ctx, row, 97, &shown);
+                row += 1;
+            }
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 90, "Esc cancel");
+            return;
+        }
         if let Some(choices) = &self.travel_choices {
             line(ctx, row, 96, "TRAVEL");
             row += 1;
@@ -361,7 +384,8 @@ impl DungeonState {
                 "Shop: #shop  Conducts: #conduct",
                 "Recruit: #recruit  Companions: #companions",
                 "Skills: #skills  Train: #train",
-                "Boons: #boons  Prayer drafts boons",
+                "Boons: #boons  Brew: #brew",
+                "Jars: p put   g get",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -474,6 +498,7 @@ impl DungeonState {
                 && self.potion_stacks.is_empty()
                 && self.scroll_stacks.is_empty()
                 && self.food_stacks.is_empty()
+                && self.jars.is_empty()
             {
                 line(ctx, row, 90, "  (none)");
                 row += 1;
@@ -531,6 +556,16 @@ impl DungeonState {
                         row,
                         &text,
                         muting_quaff || muting_equip || muting_apply || muting_identify,
+                    );
+                    row += 1;
+                }
+                if let Some(jar) = self.jars.iter().find(|jar| jar.letter == letter) {
+                    let text = self.jar_display_line(jar);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat || muting_equip || muting_apply || muting_identify,
                     );
                     row += 1;
                 }
@@ -606,6 +641,11 @@ impl DungeonState {
                         ItemPrompt::ShopMenu => "Buy which item? [a-z] s sell",
                         ItemPrompt::ShopSell => "Sell which item? [a-z]",
                         ItemPrompt::Train => "Train which skill? [m/r/a/s]",
+                        ItemPrompt::Brew => "Brew which recipe? [a-z]",
+                        ItemPrompt::PutJar => "Put into which jar? [a-z]",
+                        ItemPrompt::PutJarItem(_) => "Put which item? [a-z]",
+                        ItemPrompt::GetJar => "Get from which jar? [a-z]",
+                        ItemPrompt::GetJarItem(_) => "Take which item? [a-z]",
                     },
                 );
                 row += 1;

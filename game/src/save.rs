@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 43;
+const VERSION: u16 = 44;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -237,6 +237,19 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_u16(&mut payload, stack.count);
         payload.push(stack.letter);
         push_u16(&mut payload, stack.myth_id);
+    }
+    payload.push(state.jars.len() as u8);
+    for jar in &state.jars {
+        payload.push(jar.kind as u8);
+        payload.push(jar.capacity);
+        payload.push(jar.letter);
+        payload.push(jar.timer);
+        payload.push(jar.contents.len() as u8);
+        for stack in &jar.contents {
+            payload.push(stack.kind as u8);
+            push_u16(&mut payload, stack.count);
+            push_u16(&mut payload, stack.myth_id);
+        }
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
@@ -906,6 +919,64 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         food_stacks.push(FoodStack { kind, count, letter, myth_id });
     }
+    let jar_len = r.u8()? as usize;
+    if jar_len > MAX_CARRY {
+        return None;
+    }
+    let mut jars = Vec::with_capacity(jar_len);
+    for _ in 0..jar_len {
+        let kind = JarKind::from_u8(r.u8()?)?;
+        let capacity = r.u8()?;
+        if capacity != kind.capacity() {
+            return None;
+        }
+        let letter = r.u8()?;
+        if !(b'a'..=b'z').contains(&letter)
+            || jars.iter().any(|jar: &Jar| jar.letter == letter)
+        {
+            return None;
+        }
+        let timer = r.u8()?;
+        if timer > 20 {
+            return None;
+        }
+        let content_len = r.u8()? as usize;
+        if content_len > 8 {
+            return None;
+        }
+        let mut contents = Vec::with_capacity(content_len);
+        let mut used = 0u16;
+        for _ in 0..content_len {
+            let stack_kind = ItemKind::from_u8(r.u8()?)?;
+            if !(stack_kind.is_potion() || stack_kind.is_scroll() || stack_kind.is_food()) {
+                return None;
+            }
+            let count = r.u16()?;
+            if count == 0 {
+                return None;
+            }
+            let myth_id = r.u16()?;
+            if myth_id as usize > MYTH_ITEMS.len() {
+                return None;
+            }
+            used = used.saturating_add(count);
+            if used > capacity as u16 {
+                return None;
+            }
+            contents.push(StoredStack {
+                kind: stack_kind,
+                count,
+                myth_id,
+            });
+        }
+        jars.push(Jar {
+            kind,
+            capacity,
+            contents,
+            timer,
+            letter,
+        });
+    }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
     let confused_turns = r.u8()?;
@@ -1090,6 +1161,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         scrolls_identified,
         scroll_labels,
         food_stacks,
+        jars,
         satiety,
         poisoned_turns,
         diseased,
@@ -1132,6 +1204,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         notes,
         note_edit: None,
         travel_choices: None,
+        house_door_slam_shown: false,
     })
 }
 
@@ -1900,6 +1973,69 @@ fn round_trip_preserves_previous_dungeon_levels() {
     assert_eq!(restored.depth, 2);
     assert_eq!(restored.tiles[7 * W + 7], b'%');
     assert!(restored.up_stairs_pos().is_some());
+}
+
+#[test]
+fn round_trip_preserves_jars_contents_and_new_concoctions() {
+    let mut state = DungeonState::new_with_seed(0xb00b);
+    state.potion_stacks.clear();
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::GreaterHealingPotion,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::AntidoteDraught,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.clear();
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::HeartyStew,
+        count: 1,
+        letter: b'e',
+        myth_id: 0,
+    });
+    state.jars.clear();
+    state.jars.push(Jar {
+        kind: JarKind::Healing,
+        capacity: 3,
+        contents: vec![StoredStack {
+            kind: ItemKind::Potion,
+            count: 2,
+            myth_id: 0,
+        }],
+        timer: 0,
+        letter: b'c',
+    });
+    state.jars.push(Jar {
+        kind: JarKind::Synthesis,
+        capacity: 2,
+        contents: vec![
+            StoredStack {
+                kind: ItemKind::Potion,
+                count: 1,
+                myth_id: 0,
+            },
+            StoredStack {
+                kind: ItemKind::Potion,
+                count: 1,
+                myth_id: 0,
+            },
+        ],
+        timer: 17,
+        letter: b'd',
+    });
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("jars survive save");
+    assert_eq!(loaded.jars, state.jars);
+    assert_eq!(loaded.potion_stacks, state.potion_stacks);
+    assert_eq!(loaded.food_stacks, state.food_stacks);
+    assert_eq!(loaded.jars[1].timer, 17);
+    assert!(!loaded.house_door_slam_shown);
+    assert_eq!(encode(&loaded), bytes);
 }
 
 #[test]

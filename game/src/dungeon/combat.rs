@@ -177,6 +177,69 @@ pub(crate) struct ResolvedDamage {
 }
 
 impl DungeonState {
+    pub(super) fn wake_monster(&mut self, index: usize) {
+        if index >= self.monsters.len() {
+            return;
+        }
+        let before = self.monsters[index].sleep_turns;
+        if before == 0 {
+            return;
+        }
+        self.monsters[index].sleep_turns = 0;
+        self.wake_house_members(index, before);
+    }
+
+    pub(super) fn wake_house_members(&mut self, origin: usize, origin_sleep_before: u8) {
+        if origin_sleep_before < 8 || origin >= self.monsters.len() {
+            return;
+        }
+        let (ox, oy) = (self.monsters[origin].x, self.monsters[origin].y);
+        let mut woke = false;
+        for (index, monster) in self.monsters.iter_mut().enumerate() {
+            if index == origin
+                || !monster.is_alive()
+                || monster.friendly
+                || monster.sleep_turns == 0
+            {
+                continue;
+            }
+            if monster.x.abs_diff(ox) <= 6 && monster.y.abs_diff(oy) <= 6 {
+                monster.sleep_turns = 0;
+                woke = true;
+            }
+        }
+        if woke && !self.house_door_slam_shown {
+            self.house_door_slam_shown = true;
+            self.set_message("The door slams shut!");
+            self.record_debug(alloc::string::String::from(
+                "A monster house awoke; nearby sleepers woke and the door slammed shut.",
+            ));
+        }
+    }
+
+    pub(super) fn check_house_awareness(&mut self) {
+        let mut wake: Option<usize> = None;
+        let visibility = self.compute_visibility();
+        for (index, monster) in self.monsters.iter().enumerate() {
+            if !monster.is_alive()
+                || monster.friendly
+                || monster.sleep_turns < 8
+            {
+                continue;
+            }
+            let distance = (monster.x as i32 - self.px as i32)
+                .abs()
+                .max((monster.y as i32 - self.py as i32).abs());
+            if distance <= 4 && visibility[monster.y * W + monster.x] {
+                wake = Some(index);
+                break;
+            }
+        }
+        if let Some(index) = wake {
+            self.wake_monster(index);
+        }
+    }
+
     #[allow(dead_code)]
     pub(super) fn wielded_weapon(&self) -> Option<Gear> {
         self.equipment[GearSlot::RightHand.index()]
@@ -689,7 +752,7 @@ impl DungeonState {
             let damage = base_damage + poison_bonus + curse_bonus + weapon_blessing_damage;
             self.monsters[monster_index].hp -= damage;
             if damage > 0 {
-                self.monsters[monster_index].sleep_turns = 0;
+                self.wake_monster(monster_index);
             }
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
@@ -971,7 +1034,7 @@ impl DungeonState {
         };
         self.monsters[monster_index].hp -= damage;
         if damage > 0 {
-            self.monsters[monster_index].sleep_turns = 0;
+            self.wake_monster(monster_index);
         }
         let dead = self.monsters[monster_index].hp <= 0;
         let mut text = if dead {

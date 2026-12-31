@@ -10267,15 +10267,19 @@ fn auto_explore_moves_to_nearest_frontier_and_reports_when_done() {
     let mut state = open_room(CharacterClass::Warrior);
     auto_travel_test_map(&mut state);
     state.explored = vec![false; W * H];
-    for x in 5..=10 {
+    for x in 4..=10 {
         for y in 9..=11 {
             let index = y * W + x;
-            state.tiles[index] = if y == 10 { TILE_CORRIDOR } else { TILE_WALL };
+            state.tiles[index] = if y == 10 && x >= 5 {
+                TILE_CORRIDOR
+            } else {
+                TILE_WALL
+            };
             state.explored[index] = true;
         }
     }
-    // The unexplored column beyond x=10 is the frontier, while y=9/11 walls
-    // are already known so they do not create earlier frontier tiles.
+    // The unexplored column beyond x=10 is the frontier, while the surrounding
+    // walls are already known so they do not create earlier frontier tiles.
     state.start_auto_explore();
     assert_eq!((state.px, state.py), (10, 10));
     assert_eq!(state.turn, 5);
@@ -10346,8 +10350,8 @@ fn auto_explore_interrupts_on_hostile_hunger_and_damage() {
     for x in 5..=15 {
         hungry.tiles[10 * W + x] = TILE_CORRIDOR;
     }
-    hungry.tiles[16 * W + 10] = TILE_CORRIDOR;
-    hungry.explored[16 * W + 10] = false;
+    hungry.tiles[10 * W + 16] = TILE_CORRIDOR;
+    hungry.explored[10 * W + 16] = false;
     hungry.satiety = HUNGER_HUNGRY_AT + 1;
     hungry.start_auto_explore();
     assert_eq!((hungry.px, hungry.py), (6, 10));
@@ -10359,8 +10363,8 @@ fn auto_explore_interrupts_on_hostile_hunger_and_damage() {
     for x in 5..=15 {
         poisoned.tiles[10 * W + x] = TILE_CORRIDOR;
     }
-    poisoned.tiles[16 * W + 10] = TILE_CORRIDOR;
-    poisoned.explored[16 * W + 10] = false;
+    poisoned.tiles[10 * W + 16] = TILE_CORRIDOR;
+    poisoned.explored[10 * W + 16] = false;
     poisoned.poisoned_turns = 1;
     let hp_before = poisoned.hit_points;
     poisoned.start_auto_explore();
@@ -10486,4 +10490,299 @@ fn level_notes_edit_look_render_save_and_persist_across_levels() {
     assert_eq!(loaded.notes[0].text, b"first floor");
     loaded.descend();
     assert_eq!(loaded.notes[0].text, b"second floor");
+}
+
+#[test]
+fn brewing_consumes_inputs_rejects_invalid_pairs_and_esc_costs_no_turn() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 2,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodRation,
+        count: 2,
+        letter: b'd',
+        myth_id: 0,
+    });
+    let choices = state.brewable_recipes();
+    assert!(choices.contains(&0));
+    assert!(choices.contains(&2));
+    assert!(!choices.contains(&1));
+
+    state.turn = 0;
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.turn, 1);
+    assert!(state.potion_stacks.iter().all(|stack| stack.kind != ItemKind::Potion));
+    let brewed = state
+        .potion_stacks
+        .iter()
+        .find(|stack| stack.kind == ItemKind::GreaterHealingPotion)
+        .expect("greater healing potion");
+    assert_eq!(brewed.count, 1);
+    let brewed_letter = brewed.letter;
+    assert!((b'a'..=b'z').contains(&brewed_letter));
+    assert_ne!(brewed_letter, b'd');
+
+    // Esc cancels a brew prompt without consuming inputs or a turn.
+    let turn_before = state.turn;
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(0x1b));
+    assert_eq!(state.turn, turn_before);
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::FoodRation)
+            .unwrap()
+            .count,
+        2
+    );
+
+    // Brew the rations into hearty stew, preserving the existing letter.
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.turn, turn_before + 1);
+    let stew = state
+        .food_stacks
+        .iter()
+        .find(|stack| stack.kind == ItemKind::HeartyStew)
+        .expect("hearty stew");
+    assert_eq!(stew.count, 1);
+    assert!((b'a'..=b'z').contains(&stew.letter));
+    assert_ne!(stew.letter, brewed_letter);
+
+    // An incomplete pair is rejected without changing anything.
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::CurePoisonPotion,
+        count: 1,
+        letter: b'c',
+        myth_id: 0,
+    });
+    assert!(!state.brewable_recipes().contains(&1));
+    let turn_before = state.turn;
+    assert!(!state.brew_recipe(1));
+    assert_eq!(state.turn, turn_before);
+    assert_eq!(state.potion_stacks.len(), 2);
+    assert_eq!(state.potion_stacks[1].kind, ItemKind::CurePoisonPotion);
+    assert_eq!(state.potion_stacks[1].count, 1);
+}
+
+#[test]
+fn jars_enforce_capacity_round_trip_and_healing_empties_all_charges() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.scroll_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 4,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.jars.push(Jar::new(JarKind::Holding, b'c'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 3);
+    assert!(!state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 3);
+    assert_eq!(state.potion_stacks[0].count, 1);
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 2);
+    assert_eq!(state.potion_stacks[0].count, 2);
+
+    let overlay = screen(|ctx| {
+        state.options.inventory_open = true;
+        state.render_side_panel(ctx);
+    });
+    assert!(overlay.contains("Holding jar [2/3 items]"), "{overlay}");
+
+    // A non-empty jar cannot be dropped.
+    assert!(!state.drop_jar(b'c'));
+    assert_eq!(state.jars.len(), 1);
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert!(state.drop_jar(b'c'));
+    assert!(state.jars.is_empty());
+    assert!(state
+        .items
+        .iter()
+        .any(|item| item.kind == ItemKind::Jar && item.amount == JarKind::Holding as u16));
+
+    // A healing jar applies every stored charge at once.
+    let mut healer = open_room(CharacterClass::Warrior);
+    healer.potion_stacks.clear();
+    healer.jars.clear();
+    healer.inventory.clear();
+    healer.equipment = [None; SLOT_COUNT];
+    healer.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 3,
+        letter: b'a',
+        myth_id: 0,
+    });
+    healer.jars.push(Jar::new(JarKind::Healing, b'c'));
+    assert!(healer.put_item_in_jar(b'c', b'a'));
+    assert!(healer.put_item_in_jar(b'c', b'a'));
+    assert!(healer.put_item_in_jar(b'c', b'a'));
+    healer.hit_points = 1;
+    let hp_before = healer.hit_points;
+    assert!(healer.quaff_potion(b'c'));
+    assert!(healer.hit_points > hp_before);
+    assert!(healer.jars[0].contents.is_empty());
+    assert_eq!(healer.jars[0].used_units(), 0);
+}
+
+#[test]
+fn synthesis_jars_combine_after_twenty_turns_and_failed_pairs_stay_unchanged() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.jars.push(Jar::new(JarKind::Synthesis, b'c'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].timer, 0);
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].timer, SYNTHESIS_TURNS);
+    // Prompts do not advance the turn or the jar timer.
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(0x1b));
+    assert_eq!(state.jars[0].timer, SYNTHESIS_TURNS);
+    for _ in 0..SYNTHESIS_TURNS {
+        state.end_turn();
+    }
+    assert_eq!(state.jars[0].timer, 0);
+    assert_eq!(state.jars[0].contents.len(), 1);
+    assert_eq!(state.jars[0].contents[0].kind, ItemKind::GreaterHealingPotion);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("combines its contents"), "{msg}");
+
+    let mut failed = open_room(CharacterClass::Warrior);
+    failed.potion_stacks.clear();
+    failed.food_stacks.clear();
+    failed.jars.clear();
+    failed.inventory.clear();
+    failed.equipment = [None; SLOT_COUNT];
+    failed.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    failed.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodApple,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    failed.jars.push(Jar::new(JarKind::Synthesis, b'c'));
+    assert!(failed.put_item_in_jar(b'c', b'a'));
+    assert!(failed.put_item_in_jar(b'c', b'b'));
+    for _ in 0..SYNTHESIS_TURNS {
+        failed.end_turn();
+    }
+    assert_eq!(failed.jars[0].contents.len(), 2);
+    assert!(failed
+        .jars[0]
+        .contents
+        .iter()
+        .any(|stack| stack.kind == ItemKind::Potion));
+    assert!(failed
+        .jars[0]
+        .contents
+        .iter()
+        .any(|stack| stack.kind == ItemKind::FoodApple));
+    let msg = core::str::from_utf8(failed.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("cannot combine"), "{msg}");
+}
+
+#[test]
+fn monster_houses_generate_sleeping_and_wake_together() {
+    let mut house = None;
+    for seed in 0..5000u64 {
+        let (tiles, rooms, _, kind, _) = generate_level(seed, 6);
+        if rooms
+            .iter()
+            .any(|room| room.theme == RoomTheme::MonsterHouse)
+        {
+            house = Some((seed, tiles, rooms, kind));
+            break;
+        }
+    }
+    let (seed, tiles, rooms, kind) = house.expect("at least one monster house seed");
+    let again = generate_level(seed, 6);
+    assert_eq!(again.0, tiles);
+    assert_eq!(
+        again.1.iter().map(|room| room.theme).collect::<Vec<_>>(),
+        rooms.iter().map(|room| room.theme).collect::<Vec<_>>()
+    );
+    assert_eq!(kind, LevelKind::Normal);
+    for depth in [1u32, 4, 8, 9] {
+        for probe in 0..80u64 {
+            let (_, rooms, _, _, _) = generate_level(probe, depth);
+            assert!(
+                rooms
+                    .iter()
+                    .all(|room| room.theme != RoomTheme::MonsterHouse),
+                "monster house appeared at depth {depth} seed {probe}"
+            );
+        }
+    }
+
+    let house_room = rooms
+        .iter()
+        .find(|room| room.theme == RoomTheme::MonsterHouse)
+        .unwrap()
+        .clone();
+    let mut rng = GameRng::new(seed ^ 0x1234_5678);
+    let mut mask = 0u16;
+    let monsters = spawn_monsters(&tiles, &rooms, kind, 6, &mut rng, &mut mask);
+    let inside: Vec<_> = monsters
+        .iter()
+        .filter(|monster| {
+            (monster.x as i32) > house_room.x1
+                && (monster.x as i32) < house_room.x2
+                && (monster.y as i32) > house_room.y1
+                && (monster.y as i32) < house_room.y2
+        })
+        .collect();
+    assert!(inside.len() >= 12, "house held only {} monsters", inside.len());
+    assert!(inside.iter().all(|monster| monster.sleep_turns >= 8));
+
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.house_door_slam_shown = false;
+    push_test_monster(&mut state, 5, 5, MonsterKind::Orc, 10);
+    state.monsters.last_mut().unwrap().sleep_turns = 12;
+    push_test_monster(&mut state, 10, 10, MonsterKind::Goblin, 10);
+    state.monsters.last_mut().unwrap().sleep_turns = 14;
+    push_test_monster(&mut state, 50, 25, MonsterKind::Rat, 10);
+    state.monsters.last_mut().unwrap().sleep_turns = 11;
+    state.wake_monster(0);
+    assert_eq!(state.monsters[0].sleep_turns, 0);
+    assert_eq!(state.monsters[1].sleep_turns, 0);
+    assert_eq!(state.monsters[2].sleep_turns, 11);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("The door slams shut!"), "{msg}");
 }

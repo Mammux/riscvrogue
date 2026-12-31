@@ -96,6 +96,10 @@ pub enum ItemKind {
     RingOfTheSage = 88,
     RingOfVigor = 89,
     RingOfSeeking = 90,
+    GreaterHealingPotion = 91,
+    AntidoteDraught = 92,
+    HeartyStew = 93,
+    Jar = 94,
 }
 
 pub(crate) const SLOT_COUNT: usize = 11;
@@ -113,6 +117,7 @@ pub(super) enum ItemCategory {
     Armor,
     Jewelry,
     Light,
+    Jar,
 }
 
 /// Everything the rules need to know about one kind of item. To add an item,
@@ -294,7 +299,7 @@ const BOW: ItemDef = ItemDef {
 };
 
 /// Indexed by `ItemKind`, so the order must match the enum.
-pub(super) static ITEMS: [ItemDef; 91] = [
+pub(super) static ITEMS: [ItemDef; 95] = [
     ItemDef { kind: ItemKind::Potion, name: "healing potion", plural: "healing potions", ..POTION },
     ItemDef { kind: ItemKind::Gold, name: "gold", category: ItemCategory::Gold, glyph: b'$', ..PLAIN },
     ItemDef {
@@ -662,6 +667,22 @@ pub(super) static ITEMS: [ItemDef; 91] = [
         kind: ItemKind::RingOfSeeking, name: "ring of seeking", min_depth: 5,
         search_chance: RING_OF_SEEKING_SEARCH_CHANCE, hunger_percent: 10, ..RING
     },
+    ItemDef {
+        kind: ItemKind::GreaterHealingPotion, name: "greater healing potion",
+        plural: "greater healing potions", min_depth: 4, ..POTION
+    },
+    ItemDef {
+        kind: ItemKind::AntidoteDraught, name: "antidote draught",
+        plural: "antidote draughts", min_depth: 4, ..POTION
+    },
+    ItemDef {
+        kind: ItemKind::HeartyStew, name: "hearty stew", plural: "bowls of hearty stew",
+        article: "some", nutrition: 600, min_depth: 3, ..FOOD
+    },
+    ItemDef {
+        kind: ItemKind::Jar, name: "jar", plural: "jars", category: ItemCategory::Jar,
+        glyph: b'&', weight: 2, min_depth: 3, ..PLAIN
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -762,6 +783,12 @@ impl ItemKind {
             92
         } else if matches!(self, ItemKind::CureDiseasePotion) {
             96
+        } else if matches!(self, ItemKind::GreaterHealingPotion) {
+            95
+        } else if matches!(self, ItemKind::AntidoteDraught) {
+            92
+        } else if matches!(self, ItemKind::Jar) {
+            96
         } else if matches!(self, ItemKind::Potion) {
             95
         } else {
@@ -839,6 +866,10 @@ impl ItemKind {
         self.def().category == ItemCategory::Potion
     }
 
+    pub(crate) fn is_jar(self) -> bool {
+        self.def().category == ItemCategory::Jar
+    }
+
     pub(crate) fn is_magic(self) -> bool {
         self.def().magic
     }
@@ -894,11 +925,15 @@ impl ItemKind {
         match self {
             ItemKind::Gold => 1,
             ItemKind::Potion => 18,
+            ItemKind::GreaterHealingPotion => 40,
+            ItemKind::AntidoteDraught => 35,
+            ItemKind::Jar => 30,
             ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion => 15,
             ItemKind::ScrollIdentify => 20,
             ItemKind::ScrollEnchantArmor | ItemKind::ScrollEnchantWeapon => 35,
             ItemKind::ScrollDestroyArmor | ItemKind::ScrollDestroyWeapon => 15,
             ItemKind::FoodRation => 8,
+            ItemKind::HeartyStew => 14,
             ItemKind::FoodBread | ItemKind::FoodCheese => 6,
             ItemKind::FoodApple | ItemKind::FoodJerky | ItemKind::FoodMeat => 5,
             ItemKind::Lantern => 25,
