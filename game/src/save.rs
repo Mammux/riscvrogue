@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 46;
+const VERSION: u16 = 47;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -99,6 +99,7 @@ fn push_monster(out: &mut Vec<u8>, monster: &Monster) {
     out.push(monster.sleep_turns);
     out.push(monster.curse_turns);
     out.push(monster.friendly as u8);
+    out.push(monster.awareness);
     out.push(monster.name_id);
     push_u16(out, monster.legend_id);
 }
@@ -471,6 +472,10 @@ impl<'a> Reader<'a> {
         let sleep_turns = self.u8()?;
         let curse_turns = self.u8()?;
         let friendly = self.u8()? != 0;
+        let awareness = self.u8()?;
+        if awareness > 2 {
+            return None;
+        }
         let name_id = self.u8()?;
         if name_id as usize > NAMED_MONSTERS.len() {
             return None;
@@ -494,6 +499,8 @@ impl<'a> Reader<'a> {
             sleep_turns,
             curse_turns,
             friendly,
+            awareness,
+            last_noise: None,
             kind,
         })
     }
@@ -1741,7 +1748,7 @@ mod tests {
             energy: 0, ability_cooldown: 1, intent: 3, windup: 2,
             sleep_turns: 7,
             curse_turns: 4,
-            friendly: true,
+            friendly: true, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
@@ -1951,6 +1958,7 @@ fn round_trip_preserves_new_systems_state() {
     state.alignment = Alignment::Lawful;
     state.piety = 61;
     state.conducts_broken = 0b01010;
+    state.level = 2;
     state.skills = [1, 2, 3, 4];
     state.skill_points = 5;
     state.boon_ranks[0] = 2;

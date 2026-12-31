@@ -50,6 +50,7 @@ pub(crate) struct MonsterDef {
     pub(crate) hp: i32,
     pub(crate) attack: i32,
     pub(crate) ac: i32,
+    #[allow(dead_code)]
     pub(crate) xp: i32,
     pub(crate) name: &'static str,
     pub(crate) description: &'static str,
@@ -554,6 +555,10 @@ pub(super) fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
     NAMED_MONSTERS.get(id as usize - 1)
 }
 
+pub(crate) const AWARENESS_UNAWARE: u8 = 0;
+pub(crate) const AWARENESS_SUSPICIOUS: u8 = 1;
+pub(crate) const AWARENESS_AWARE: u8 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Monster {
     pub(crate) x: usize,
@@ -570,6 +575,8 @@ pub struct Monster {
     pub(crate) sleep_turns: u8,
     pub(crate) curse_turns: u8,
     pub(crate) friendly: bool,
+    pub(crate) awareness: u8,
+    pub(crate) last_noise: Option<(u8, u8)>,
     pub(crate) kind: MonsterKind,
 }
 
@@ -590,6 +597,8 @@ impl Monster {
             sleep_turns: 0,
             curse_turns: 0,
             friendly: false,
+            awareness: AWARENESS_AWARE,
+            last_noise: None,
             kind,
         }
     }

@@ -182,6 +182,7 @@ impl DungeonState {
             return;
         }
         let before = self.monsters[index].sleep_turns;
+        self.monsters[index].awareness = AWARENESS_AWARE;
         if before == 0 {
             return;
         }
@@ -205,6 +206,7 @@ impl DungeonState {
             }
             if monster.x.abs_diff(ox) <= 6 && monster.y.abs_diff(oy) <= 6 {
                 monster.sleep_turns = 0;
+                monster.awareness = AWARENESS_AWARE;
                 woke = true;
             }
         }
@@ -687,6 +689,8 @@ impl DungeonState {
             let resolved = self.roll_weapon_damage(weapon, penalized);
             let parts = resolved.parts;
             let target_asleep = self.monsters[monster_index].sleep_turns > 0;
+            let target_unaware =
+                self.monsters[monster_index].awareness == AWARENESS_UNAWARE;
             let target_full = self.monsters[monster_index].hp
                 == self.monsters[monster_index].max_hp;
             let weapon_blessing_damage = weapon
@@ -701,6 +705,7 @@ impl DungeonState {
                 .unwrap_or(0);
             let sneak = if self.class == CharacterClass::Rogue {
                 let eligible = target_asleep
+                    || target_unaware
                     || target_full
                     || self.class_path == Some(ClassPath::Assassin);
                 if eligible {
@@ -715,7 +720,8 @@ impl DungeonState {
             } else {
                 0
             };
-            let normal_damage = resolved.total + sneak;
+            let unaware_bonus = if target_unaware { 2 } else { 0 };
+            let normal_damage = resolved.total + sneak + unaware_bonus;
             let crit_bonus = if critical {
                 weapon
                     .map(|gear| gear.blessing_crit_bonus())
@@ -848,6 +854,8 @@ impl DungeonState {
                 break;
             }
         }
+        let radius = self.noise_radius(4);
+        self.alert_around((mx, my), radius);
     }
 
     pub(super) fn apply_weapon_kill_blessing(&mut self, weapon: Option<Gear>) {
@@ -1003,6 +1011,7 @@ impl DungeonState {
             return true;
         }
         let target_asleep = self.monsters[monster_index].sleep_turns > 0;
+        let target_unaware = self.monsters[monster_index].awareness == AWARENESS_UNAWARE;
         let target_full =
             self.monsters[monster_index].hp == self.monsters[monster_index].max_hp;
         let weapon_blessing_damage = weapon.blessing_extra_damage(
@@ -1022,6 +1031,9 @@ impl DungeonState {
         }
         base_damage += self.boon_bonus(BoonEffect::RangedDamage);
         base_damage += self.talent_bonus(PassiveKind::Might);
+        if target_unaware {
+            base_damage += 2;
+        }
         if self.has_boon_effect(BoonEffect::TwilightPact) && target_asleep {
             base_damage += base_damage / 2;
         }
@@ -1096,6 +1108,8 @@ impl DungeonState {
             let my = self.monsters[monster_index].y;
             self.handle_monster_death(mx, my, monster_kind, monster_name);
         }
+        let radius = self.noise_radius(5);
+        self.alert_around((self.px, self.py), radius);
         true
     }
 
@@ -1117,8 +1131,13 @@ impl DungeonState {
             } else if matches!(self.god, God::Duskfather | God::Shango | God::Odin) {
                 self.piety = (self.piety + 1).min(100);
             }
-            let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
-            self.gain_xp(gained);
+            let named = NAMED_MONSTERS
+                .iter()
+                .any(|def| def.name == monster_name)
+                || LEGENDS.iter().any(|def| def.name == monster_name);
+            if named {
+                self.gain_xp(10);
+            }
             if self.class_path == Some(ClassPath::Berserker) && self.hit_points > 0 {
                 let heal = 2 + (self.level / 5) as i32;
                 let healed = self.heal_player(heal);

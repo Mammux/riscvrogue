@@ -863,7 +863,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 46.
+on the current floor are stored in the save. The save format version is 47.
 
 ## Monsters
 
@@ -952,6 +952,22 @@ bones record, you find a pile of old bones, some gold, and a hostile skeleton
 that has risen from the fallen adventurer. The death screen displays the top
 five scores from the scoreboard once a run has ended. Bones and score records
 are checksummed; storage failures do not block gameplay.
+
+## Depth XP, stealth, and awareness
+
+XP is awarded primarily for reaching a new deepest dungeon depth for the first
+time (`25 * (depth-1)^2`, cumulative); returning to an already-reached depth
+awards nothing. Normal monster kills grant no XP, while named monsters and
+legendary creatures grant a small fixed 10 XP bounty.
+
+Monsters track awareness (unaware, suspicious, aware), persisted in saves.
+Unaware targets take +2 damage from attacks and let Rogues use sneak attack;
+attacking wakes the target and alerts nearby monsters. Walking, opening doors,
+fighting, and butchering make noise; nearby unaware monsters roll perception
+against your stealth (DEX/2 plus class/path and boon bonuses, minus armor and
+encumbrance penalties) to become suspicious or aware. Suspicious monsters move
+toward the last noise position, and heavy armor makes you louder while Rogues
+are quieter. Spawned hostile monsters start aware.
 
 ## Skills and progression
 

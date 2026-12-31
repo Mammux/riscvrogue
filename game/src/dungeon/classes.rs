@@ -327,6 +327,11 @@ impl DungeonState {
         }
     }
 
+    pub(crate) fn depth_xp(depth: u32) -> i32 {
+        let n = depth.saturating_sub(1).min(100) as i64;
+        (25 * n * n).min(i32::MAX as i64) as i32
+    }
+
     fn roll_starting_stats(&mut self) {
         let mut stats = [0i32; 6];
         for stat in &mut stats {

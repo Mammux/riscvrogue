@@ -194,6 +194,8 @@ impl DungeonState {
             yield_count,
             corpse.meat.name()
         ));
+        let radius = self.noise_radius(4);
+        self.make_noise((self.px, self.py), radius);
         true
     }
 

@@ -11,6 +11,7 @@ use crate::mythic_items::{MythItemDef, MYTH_ITEMS};
 use crate::plotlines;
 use crate::rng::GameRng;
 
+mod awareness;
 mod boons;
 mod classes;
 mod combat;
@@ -1942,8 +1943,20 @@ impl DungeonState {
         let companions = self.take_companions();
         self.store_current_level();
         self.depth += 1;
-        self.deepest_depth = self.deepest_depth.max(self.depth);
         self.house_door_slam_shown = false;
+        if self.depth > self.deepest_depth {
+            let previous = self.deepest_depth;
+            let gained = Self::depth_xp(self.depth).saturating_sub(Self::depth_xp(previous));
+            self.deepest_depth = self.depth;
+            if gained > 0 {
+                self.gain_xp(gained);
+                self.record_recap(alloc::format!(
+                    "Reached depth {} (+{} XP).",
+                    self.depth,
+                    gained
+                ));
+            }
+        }
         let target_index = self.depth.saturating_sub(1) as usize;
         if let Some(snapshot) = self
             .levels
@@ -2607,6 +2620,8 @@ impl DungeonState {
             self.tiles[index] = TILE_DOOR_OPEN;
             self.set_message("You open the door.");
             self.record_debug(alloc::string::String::from("Player opened a door."));
+            let radius = self.noise_radius(4);
+            self.make_noise((self.px, self.py), radius);
             self.end_turn();
             return;
         }
@@ -2616,6 +2631,8 @@ impl DungeonState {
             let _trapped = self.trigger_trap_at(nx, ny);
             let _ = self.auto_pickup_at_player();
             self.trigger_plot_site();
+            let radius = self.noise_radius(2);
+            self.make_noise((self.px, self.py), radius);
             self.end_turn();
         }
     }

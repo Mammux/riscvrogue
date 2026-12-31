@@ -275,6 +275,13 @@ impl DungeonState {
             }
             return;
         }
+        if self.monsters[index].awareness == AWARENESS_UNAWARE {
+            return;
+        }
+        if self.monsters[index].awareness == AWARENESS_SUSPICIOUS {
+            self.suspicious_monster_turn(index);
+            return;
+        }
         if self.monsters[index].windup == 0 && self.monsters[index].ability_cooldown > 0 {
             self.monsters[index].ability_cooldown -= 1;
         }

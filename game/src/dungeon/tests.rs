@@ -202,7 +202,7 @@ fn adjacent_monster_attacks_and_turn_advances() {
     state.py = 10;
     state.monsters.clear();
     state.items.clear();
-    state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
+    state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
     let hp = state.hit_points;
     state.dexterity = 0;
     state.end_turn();
@@ -213,6 +213,7 @@ fn adjacent_monster_attacks_and_turn_advances() {
 #[test]
 fn descending_preserves_player_stats() {
     let mut state = DungeonState::new_with_seed(3);
+    state.level = 2;
     state.hit_points = 11;
     state.strength = 14;
     state.potion_stacks.push(PotionStack {
@@ -1568,7 +1569,7 @@ fn paladin_has_a_small_mana_pool_and_healing_spell() {
         hp: 10,
         max_hp: 10,
         attack: 0,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -1662,7 +1663,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
         hp: 100,
         max_hp: 100,
         attack: 0,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -1737,7 +1738,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     let xp_before = state.xp;
     assert!(state.cast(b'm', 1, 0));
     assert!(!state.monsters[0].is_alive());
-    assert!(state.xp > xp_before);
+    assert_eq!(state.xp, xp_before);
 
     let mut warrior = DungeonState::new_with_seed(275);
     warrior.select_class(CharacterClass::Warrior);
@@ -1753,7 +1754,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
         hp: 10,
         max_hp: 10,
         attack: 0,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -1898,7 +1899,7 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Ogre,
@@ -2010,7 +2011,7 @@ fn push_test_monster(state: &mut DungeonState, x: usize, y: usize, kind: Monster
         max_hp: hp,
         attack: 4,
         energy: 0, ability_cooldown: 0, intent: 0, windup: 0,
-        sleep_turns: 0, curse_turns: 0, friendly: false,
+        sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind,
@@ -3348,7 +3349,7 @@ fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         x: 11,
         y: 10,
         hp: 100,
-        max_hp: 100, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 100, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat,
     });
@@ -3551,7 +3552,7 @@ fn killing_blows_name_weapon_in_a_natural_sentence() {
         x: 11,
         y: 10,
         hp: 1,
-        max_hp: 1, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 1, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat,
     });
@@ -3694,7 +3695,7 @@ fn debug_log_records_attack_rolls_damage_and_monster_attacks() {
         x: 11,
         y: 10,
         hp: 40,
-        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::Rat,
     });
@@ -3754,7 +3755,7 @@ fn player_and_monster_messages_both_remain_visible_with_full_history() {
         x: 11,
         y: 10,
         hp: 40,
-        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::Rat,
     });
@@ -3931,7 +3932,7 @@ fn natural_one_always_misses_and_natural_twenty_always_hits() {
         x: 11,
         y: 10,
         hp: 40,
-        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat,
     });
@@ -4004,7 +4005,7 @@ fn rolling_ten_over_ac_deals_critical_damage_with_weapon_multiplier() {
         x: 11,
         y: 10,
         hp: 100,
-        max_hp: 100, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 100, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat, // AC 9
     });
@@ -4030,7 +4031,7 @@ fn trolls_regenerate_and_goblinoids_spawn_in_groups() {
         x: 0,
         y: 0,
         hp: 5,
-        max_hp: 20, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 20, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Troll,
     });
@@ -4077,7 +4078,7 @@ fn goblin_archers_shoot_from_range_without_moving() {
         x: 14,
         y: 10,
         hp: 6,
-        max_hp: 6, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 6, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::GoblinArcher,
     });
@@ -4170,7 +4171,7 @@ fn snakes_poison_and_the_poison_ticks_each_turn_until_cured() {
         x: 11,
         y: 10,
         hp: 8,
-        max_hp: 8, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 8, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::Snake,
     });
@@ -4202,7 +4203,7 @@ fn bats_can_disease_the_player_and_cure_disease_restores_max_hp() {
         x: 11,
         y: 10,
         hp: 5,
-        max_hp: 5, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 5, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 1,
         kind: MonsterKind::Bat,
     });
@@ -4245,7 +4246,7 @@ fn relative_speed_grants_extra_monster_actions() {
         hp: 1000,
         max_hp: 1000,
         attack: 0,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         kind: MonsterKind::Rat, // speed 1.2
     });
     state.debug_log.clear();
@@ -4342,7 +4343,7 @@ fn elemental_weapons_trigger_immunities_and_vulnerabilities() {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
             kind: MonsterKind::FrostTroll,
         });
         state.messages.clear();
@@ -4453,7 +4454,7 @@ fn gear_modifies_ac_and_soaks_specific_damage_types() {
         hp: 10,
         max_hp: 10,
         attack: 3,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         kind: MonsterKind::FireImp,
     });
     state.rng = rng_with_first_d20(20);
@@ -4478,7 +4479,7 @@ fn paladins_halve_incoming_holy_damage() {
             hp: 12,
             max_hp: 12,
             attack: 10,
-            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
             kind: MonsterKind::Zealot,
         });
         state.px = 10;
@@ -4706,7 +4707,7 @@ fn ranged_attackers_advance_when_line_of_sight_is_broken() {
         hp: 6,
         max_hp: 6,
         attack: 2,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0, legend_id: 0,
         kind: MonsterKind::GoblinArcher,
     });
@@ -4830,8 +4831,8 @@ fn natural_regeneration_is_based_on_constitution() {
     state.py = 20;
     state.turn = 4;
     state.monsters.clear();
-    state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
-    state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
+    state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
+    state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
     state.end_turn(); // turn 5
     assert_eq!(state.monsters[0].hp, 6);
     assert_eq!(state.monsters[1].hp, 5);
@@ -4889,7 +4890,7 @@ fn monster_lore_tracks_encounters_and_reports_abilities() {
         hp: 10,
         max_hp: 10,
         attack: 3,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0, legend_id: 0,
         kind: MonsterKind::FireImp,
     });
@@ -5910,7 +5911,7 @@ fn look_cursor_mode_describes_map_targets_without_taking_turns() {
         hp: 8,
         max_hp: 8,
         attack: 3,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Goblin,
@@ -6063,7 +6064,7 @@ fn fire_items_monsters_and_campfires_light_their_surroundings() {
         hp: 10,
         max_hp: 10,
         attack: 3,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::FireImp,
@@ -6302,7 +6303,7 @@ fn named_monsters_are_never_given_a_leading_the() {
         hp: 200,
         max_hp: 200,
         attack: 3,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 4,
         legend_id: 0,
         kind: MonsterKind::Zealot,
@@ -7522,7 +7523,7 @@ fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
             hp: 1,
             max_hp: 1,
             attack: 0,
-            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Rat,
@@ -7559,7 +7560,7 @@ fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
             hp: 1,
             max_hp: 1,
             attack: 0,
-            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
@@ -7786,7 +7787,7 @@ fn ranged_monsters_prefer_ideal_range_and_use_melee_adjacent() {
             hp: 20,
             max_hp: 20,
             attack: 2,
-            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::GoblinArcher,
@@ -7857,7 +7858,7 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
         hp: 100,
         max_hp: 100,
         attack: 0,
-        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Rat,
@@ -7906,7 +7907,7 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
     let xp_before = state.xp;
     assert!(state.player_fire(1, 0));
     assert!(!state.monsters[0].is_alive());
-    assert!(state.xp > xp_before);
+    assert_eq!(state.xp, xp_before);
 
     // f enters firing mode and a direction key fires.
     let mut prompt_state = DungeonState::new_with_seed(252);
@@ -9547,7 +9548,7 @@ fn monsters_cast_special_abilities_on_cooldown() {
         ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Lich,
@@ -9584,7 +9585,7 @@ fn monsters_cast_special_abilities_on_cooldown() {
         ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Sphinx,
@@ -9641,7 +9642,7 @@ fn monster_windup_pauses_out_of_range_or_los_and_sleep_cancels_it() {
         ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Lich,
@@ -9892,7 +9893,7 @@ fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
         ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Wolf,
@@ -9960,7 +9961,7 @@ fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
         ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Rat,
@@ -9975,7 +9976,7 @@ fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
         ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -11215,4 +11216,151 @@ fn cooking_needs_heat_consumes_raw_and_adds_cooked_food() {
     assert!(!empty.start_cook());
     assert!(empty.item_prompt.is_none());
     assert_eq!(empty.turn, 0);
+}
+
+#[test]
+fn first_descent_awards_depth_xp_once_and_redescending_is_free() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.deepest_depth = 1;
+    state.level = 1;
+    state.xp = 0;
+    state.descend();
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.deepest_depth, 2);
+    assert_eq!(state.xp, DungeonState::depth_xp(2));
+    assert_eq!(state.xp, 25);
+    let xp_after_first = state.xp;
+    let level_after_first = state.level;
+    assert_eq!(state.level, 2);
+
+    state.ascend();
+    assert_eq!(state.depth, 1);
+    state.descend();
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.xp, xp_after_first);
+    assert_eq!(state.level, level_after_first);
+
+    state.descend();
+    assert_eq!(state.depth, 3);
+    assert_eq!(state.deepest_depth, 3);
+    assert_eq!(state.xp, DungeonState::depth_xp(3));
+    assert_eq!(state.xp, 100);
+}
+
+#[test]
+fn kill_xp_is_zero_for_normals_and_small_for_named_and_legends() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.level = 10;
+    state.xp = 0;
+    state.deepest_depth = state.depth;
+    state.handle_monster_death(5, 5, MonsterKind::Goblin, "goblin");
+    assert_eq!(state.xp, 0);
+    let named = NAMED_MONSTERS[0].name;
+    state.handle_monster_death(5, 5, NAMED_MONSTERS[0].kind, named);
+    assert_eq!(state.xp, 10);
+    let legend = crate::legendary::LEGENDS[0].name;
+    state.handle_monster_death(5, 5, crate::legendary::LEGENDS[0].base, legend);
+    assert_eq!(state.xp, 20);
+}
+
+#[test]
+fn unaware_targets_take_sneak_extra_damage_and_attacks_alert_neighbours() {
+    let mut unaware = open_room(CharacterClass::Rogue);
+    unaware.monsters.clear();
+    unaware.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut unaware, 6, 15, MonsterKind::Orc, 100);
+    unaware.monsters[0].max_hp = 100;
+    unaware.monsters[0].hp = 90;
+    unaware.monsters[0].awareness = AWARENESS_UNAWARE;
+    push_test_monster(&mut unaware, 7, 15, MonsterKind::Goblin, 100);
+    unaware.monsters[1].awareness = AWARENESS_UNAWARE;
+    unaware.rng = rng_with_first_d20(19);
+    unaware.attack_monster(0);
+    let unaware_damage = 90 - unaware.monsters[0].hp;
+    assert_eq!(unaware.monsters[0].awareness, AWARENESS_AWARE);
+    assert_eq!(unaware.monsters[1].awareness, AWARENESS_AWARE);
+
+    let mut aware = open_room(CharacterClass::Rogue);
+    aware.monsters.clear();
+    aware.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut aware, 6, 15, MonsterKind::Orc, 100);
+    aware.monsters[0].max_hp = 100;
+    aware.monsters[0].hp = 90;
+    aware.monsters[0].awareness = AWARENESS_AWARE;
+    aware.rng = rng_with_first_d20(19);
+    aware.attack_monster(0);
+    let aware_damage = 90 - aware.monsters[0].hp;
+    assert!(
+        unaware_damage > aware_damage,
+        "unaware {unaware_damage} should beat aware {aware_damage}"
+    );
+}
+
+#[test]
+fn stealth_noise_radius_and_awareness_investigation_work() {
+    let mut rogue = open_room(CharacterClass::Rogue);
+    rogue.equipment = [None; SLOT_COUNT];
+    rogue.dexterity = 14;
+    let mut heavy = open_room(CharacterClass::Warrior);
+    heavy.equipment = [None; SLOT_COUNT];
+    heavy.dexterity = 14;
+    heavy.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
+    assert!(rogue.stealth_rating() > heavy.stealth_rating());
+    assert!(rogue.noise_radius(2) < heavy.noise_radius(2));
+
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    push_test_monster(&mut state, 10, 15, MonsterKind::Orc, 100);
+    state.monsters[0].awareness = AWARENESS_SUSPICIOUS;
+    state.monsters[0].last_noise = Some((state.px as u8, state.py as u8));
+    state.monsters[0].sleep_turns = 0;
+    state.monster_turn(0);
+    assert!(
+        state.monsters[0].x < 10,
+        "suspicious monster should move toward noise"
+    );
+    state.monsters[0].awareness = AWARENESS_UNAWARE;
+    state.monsters[0].sleep_turns = 0;
+    state.monsters[0].last_noise = None;
+    // Find a deterministic roll that notices a noise event.
+    let mut noise_seed = 0u64;
+    for seed in 0..10_000u64 {
+        if GameRng::new(seed).next_u32() % 20 + 1 >= 18 {
+            noise_seed = seed;
+            break;
+        }
+    }
+    state.rng = GameRng::new(noise_seed);
+    state.strike_awareness_noise_for_test(noise_seed);
+    assert_eq!(state.monsters[0].awareness, AWARENESS_AWARE);
+}
+
+trait AwarenessTestExt {
+    fn strike_awareness_noise_for_test(&mut self, seed: u64);
+}
+
+impl AwarenessTestExt for DungeonState {
+    fn strike_awareness_noise_for_test(&mut self, seed: u64) {
+        // Use a low-stealth setup so the high seeded roll succeeds.
+        self.class = CharacterClass::Warrior;
+        self.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
+        self.equipment[GearSlot::LeftHand.index()] = None;
+        self.equipment[GearSlot::RightHand.index()] = None;
+        self.dexterity = 8;
+        self.rng = GameRng::new(seed);
+        let radius = self.noise_radius(5);
+        self.make_noise((self.px, self.py), radius);
+    }
+}
+
+#[test]
+fn awareness_survives_save_round_trip() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    push_test_monster(&mut state, 8, 15, MonsterKind::Orc, 10);
+    state.monsters[0].awareness = AWARENESS_SUSPICIOUS;
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("awareness survives save");
+    assert_eq!(loaded.monsters[0].awareness, AWARENESS_SUSPICIOUS);
+    assert_eq!(loaded.monsters[0].last_noise, None);
 }
