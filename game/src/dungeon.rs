@@ -22508,6 +22508,16 @@ mod tests {
         assert_eq!(tyrfing.damage_type, Some(DamageType::Unholy));
         let mjolnir = MYTH_ITEMS.iter().find(|def| def.name == "Mjolnir").unwrap();
         assert_eq!(mjolnir.damage_type, Some(DamageType::Radiant));
+        for def in MYTH_ITEMS {
+            if def.description.starts_with("A legendary bow,") {
+                assert_eq!(def.base, ItemKind::Bow, "{} should be a bow", def.name);
+            }
+        }
+        let keresaspa = MYTH_ITEMS
+            .iter()
+            .find(|def| def.name == "Keresaspa's bow")
+            .unwrap();
+        assert_eq!(keresaspa.base, ItemKind::Bow);
     }
 
     #[test]
