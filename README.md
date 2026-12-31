@@ -707,6 +707,23 @@ gold glyphs and their own names in combat messages:
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
 
+## Monster special abilities
+
+Several monsters cast ranged special abilities when they have line of sight
+and are 2-6 tiles away, then wait a few turns before using them again:
+
+- Fire imps and kitsune hurl fire bolts (range 5, 3-turn cooldown).
+- Ifrit and dragon whelps breathe fire (range 6, 3-turn cooldown).
+- Liches hurl necrotic bolts that deal heavy damage (range 6, 3-turn cooldown).
+- Zealots call down holy bolts (range 5, 3-turn cooldown).
+- Sphinxes pose a confounding riddle that blinds for 4 turns unless resisted by
+  magic resistance (range 6, 4-turn cooldown).
+- Banshees let out a wailing cry that damages and confuses for 3 turns; magic
+  resistance prevents the confusion (range 5, 4-turn cooldown).
+
+Damage from these abilities is reduced by the usual resistances and gear soak.
+Look at a monster with `/` or inspect its bestiary entry to see its ability.
+
 ## Status effects and resistances
 
 Beyond poison and disease, the player can be **confused**, **blinded**, and

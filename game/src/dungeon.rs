@@ -392,6 +392,56 @@ impl MonsterKind {
             _ => None,
         }
     }
+
+    pub(crate) fn special_ability(self) -> Option<MonsterSpell> {
+        match self {
+            MonsterKind::FireImp | MonsterKind::Kitsune => Some(MonsterSpell::FireBolt),
+            MonsterKind::Ifrit | MonsterKind::DragonWhelp => Some(MonsterSpell::FireBreath),
+            MonsterKind::Lich => Some(MonsterSpell::NecroticBolt),
+            MonsterKind::Zealot => Some(MonsterSpell::HolyBolt),
+            MonsterKind::Sphinx => Some(MonsterSpell::Riddle),
+            MonsterKind::Banshee => Some(MonsterSpell::Wail),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum MonsterSpell {
+    FireBolt,
+    FireBreath,
+    NecroticBolt,
+    HolyBolt,
+    Riddle,
+    Wail,
+}
+
+impl MonsterSpell {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::FireBolt => "fire bolt",
+            Self::FireBreath => "fire breath",
+            Self::NecroticBolt => "necrotic bolt",
+            Self::HolyBolt => "holy bolt",
+            Self::Riddle => "confounding riddle",
+            Self::Wail => "wailing cry",
+        }
+    }
+
+    pub(crate) fn range(self) -> i32 {
+        match self {
+            Self::FireBolt | Self::HolyBolt | Self::Wail => 5,
+            Self::FireBreath | Self::NecroticBolt | Self::Riddle => 6,
+        }
+    }
+
+    pub(crate) fn cooldown(self) -> u8 {
+        match self {
+            Self::FireBolt => 2,
+            Self::FireBreath | Self::NecroticBolt | Self::HolyBolt => 3,
+            Self::Riddle | Self::Wail => 4,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2362,6 +2412,7 @@ pub struct Monster {
     pub(crate) max_hp: i32,
     pub(crate) attack: i32,
     pub(crate) energy: u16,
+    pub(crate) ability_cooldown: u8,
     pub(crate) name_id: u8,
     pub(crate) legend_id: u16,
     pub(crate) sleep_turns: u8,
@@ -2381,7 +2432,7 @@ impl Monster {
             hp,
             max_hp: hp,
             attack: def.attack + bonus / 2,
-            energy: 0,
+            energy: 0, ability_cooldown: 0,
             name_id: 0,
             legend_id: 0,
             sleep_turns: 0,
@@ -3690,14 +3741,19 @@ impl DungeonState {
             let def = monster.kind.def();
             (def.name, def.description, monster.kind)
         };
+        let spell = kind
+            .special_ability()
+            .map(|spell| alloc::format!(" It can cast {}.", spell.name()))
+            .unwrap_or_default();
         alloc::format!(
-            "{}: {} (HP {}/{}, attack {}, AC {}).",
+            "{}: {} (HP {}/{}, attack {}, AC {}).{}",
             name,
             description,
             monster.hp.max(0),
             monster.max_hp,
             monster.attack,
-            kind.def().ac
+            kind.def().ac,
+            spell
         )
     }
 
@@ -11728,6 +11784,123 @@ impl DungeonState {
             }
     }
 
+    fn try_monster_spell(
+        &mut self,
+        index: usize,
+        mx: i32,
+        my: i32,
+        px: i32,
+        py: i32,
+        kind: MonsterKind,
+        name: &'static str,
+        proper: bool,
+    ) -> bool {
+        let Some(spell) = kind.special_ability() else {
+            return false;
+        };
+        if self.monsters[index].ability_cooldown > 0 {
+            return false;
+        }
+        let distance = (px - mx).abs().max((py - my).abs());
+        if distance < 2 || distance > spell.range() {
+            return false;
+        }
+        if !self.has_line_of_sight(mx, my, px, py) {
+            return false;
+        }
+        let depth = self.depth as i32;
+        let subject = Self::monster_subject(name, proper);
+        let msg;
+        let debug;
+        match spell {
+            MonsterSpell::FireBolt
+            | MonsterSpell::FireBreath
+            | MonsterSpell::NecroticBolt
+            | MonsterSpell::HolyBolt => {
+                let (raw, damage_type) = match spell {
+                    MonsterSpell::FireBolt => (Dice::new(1, 6).roll(&mut self.rng) + depth / 3, DamageType::Fire),
+                    MonsterSpell::FireBreath => (Dice::new(2, 6).roll(&mut self.rng) + depth / 4, DamageType::Fire),
+                    MonsterSpell::NecroticBolt => (Dice::new(2, 6).roll(&mut self.rng) + depth / 2, DamageType::Necrotic),
+                    MonsterSpell::HolyBolt => (Dice::new(1, 8).roll(&mut self.rng) + depth / 3, DamageType::Holy),
+                    _ => unreachable!(),
+                };
+                let (dealt, soak, halved) = self.mitigate_incoming(raw, damage_type);
+                self.apply_damage(dealt);
+                let verb = match spell {
+                    MonsterSpell::FireBreath => "breathes fire at you",
+                    MonsterSpell::NecroticBolt => "hurls a bolt of necrotic energy at you",
+                    MonsterSpell::HolyBolt => "calls down a bolt of holy light",
+                    _ => "hurls a bolt of fire at you",
+                };
+                let mut text = alloc::format!("{} {} for {} damage!", subject, verb, dealt);
+                if dealt == 0 && soak > 0 {
+                    text.push_str(" Your gear absorbs it.");
+                } else if halved {
+                    text.push_str(" Your resistance halves the damage.");
+                }
+                debug = alloc::format!(
+                    "{} cast {} for {} raw {} damage; player took {} (soak {}, halved {}).",
+                    capitalize(name),
+                    spell.name(),
+                    raw,
+                    damage_type.label(),
+                    dealt,
+                    soak,
+                    halved
+                );
+                msg = text;
+            }
+            MonsterSpell::Riddle => {
+                if self.resistance_mask() & RESIST_MAGIC != 0 {
+                    msg = alloc::format!(
+                        "{} poses a confounding riddle, but your mind wards it off.",
+                        subject
+                    );
+                    debug = alloc::format!("{} cast {} but magic resistance protected the player.", capitalize(name), spell.name());
+                } else {
+                    self.blinded_turns = self.blinded_turns.max(4);
+                    msg = alloc::format!(
+                        "{} poses a confounding riddle! You are blinded.",
+                        subject
+                    );
+                    debug = alloc::format!("{} cast {}, blinding the player for 4 turns.", capitalize(name), spell.name());
+                }
+            }
+            MonsterSpell::Wail => {
+                let raw = Dice::new(1, 4).roll(&mut self.rng) + depth / 4;
+                let (dealt, soak, halved) = self.mitigate_incoming(raw, DamageType::Necrotic);
+                self.apply_damage(dealt);
+                if self.resistance_mask() & RESIST_MAGIC == 0 {
+                    self.confused_turns = self.confused_turns.max(3);
+                    msg = alloc::format!(
+                        "{} lets out a wailing cry for {} damage! You are confused.",
+                        subject,
+                        dealt
+                    );
+                } else {
+                    msg = alloc::format!(
+                        "{} lets out a wailing cry for {} damage, but your mind holds firm.",
+                        subject,
+                        dealt
+                    );
+                }
+                debug = alloc::format!(
+                    "{} cast {} for {} raw necrotic damage; player took {} (soak {}, halved {}).",
+                    capitalize(name),
+                    spell.name(),
+                    raw,
+                    dealt,
+                    soak,
+                    halved
+                );
+            }
+        }
+        self.monsters[index].ability_cooldown = spell.cooldown();
+        self.set_message(&msg);
+        self.record_debug(debug);
+        true
+    }
+
     fn monster_turn(&mut self, index: usize) {
         if index >= self.monsters.len() || !self.monsters[index].is_alive() {
             return;
@@ -11739,6 +11912,9 @@ impl DungeonState {
         if self.monsters[index].sleep_turns > 0 {
             self.monsters[index].sleep_turns -= 1;
             return;
+        }
+        if self.monsters[index].ability_cooldown > 0 {
+            self.monsters[index].ability_cooldown -= 1;
         }
         let curse_penalty = if self.monsters[index].curse_turns > 0 {
             self.monsters[index].curse_turns -= 1;
@@ -11904,6 +12080,9 @@ impl DungeonState {
             return;
         }
         let distance = dx.abs().max(dy.abs());
+        if self.try_monster_spell(index, mx, my, px, py, kind, name, proper) {
+            return;
+        }
         let profile = kind.ranged_profile();
         if let Some(profile) = profile {
             if profile.band(distance) != RangeBand::Impossible
@@ -15668,7 +15847,7 @@ mod tests {
         state.py = 10;
         state.monsters.clear();
         state.items.clear();
-        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
+        state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
         let hp = state.hit_points;
         state.dexterity = 0;
         state.end_turn();
@@ -16661,7 +16840,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 0,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Skeleton,
@@ -16755,7 +16934,7 @@ mod tests {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Skeleton,
@@ -16846,7 +17025,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 0,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Skeleton,
@@ -16991,7 +17170,7 @@ mod tests {
                 hp: 100,
                 max_hp: 100,
                 attack: 0,
-                energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+                energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::Ogre,
@@ -17106,7 +17285,7 @@ mod tests {
             hp,
             max_hp: hp,
             attack: 4,
-            energy: 0,
+            energy: 0, ability_cooldown: 0,
             sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
@@ -18446,7 +18625,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 100, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -18599,7 +18778,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 1,
-            max_hp: 1, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 1, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -18752,7 +18931,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 40, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -18817,7 +18996,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 40, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Rat,
         });
@@ -18992,7 +19171,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 40,
-            max_hp: 40, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 40, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat,
         });
@@ -19065,7 +19244,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 100,
-            max_hp: 100, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 100, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Rat, // AC 9
         });
@@ -19091,7 +19270,7 @@ mod tests {
             x: 0,
             y: 0,
             hp: 5,
-            max_hp: 20, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 20, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 0,
             kind: MonsterKind::Troll,
         });
@@ -19138,7 +19317,7 @@ mod tests {
             x: 14,
             y: 10,
             hp: 6,
-            max_hp: 6, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 6, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::GoblinArcher,
         });
@@ -19230,7 +19409,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 8,
-            max_hp: 8, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 8, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 2,
             kind: MonsterKind::Snake,
         });
@@ -19262,7 +19441,7 @@ mod tests {
             x: 11,
             y: 10,
             hp: 5,
-            max_hp: 5, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            max_hp: 5, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             attack: 1,
             kind: MonsterKind::Bat,
         });
@@ -19305,7 +19484,7 @@ mod tests {
             hp: 1000,
             max_hp: 1000,
             attack: 0,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             kind: MonsterKind::Rat, // speed 1.2
         });
         state.debug_log.clear();
@@ -19402,7 +19581,7 @@ mod tests {
                 hp: 100,
                 max_hp: 100,
                 attack: 0,
-                energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+                energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
                 kind: MonsterKind::FrostTroll,
             });
             state.messages.clear();
@@ -19513,7 +19692,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
             kind: MonsterKind::FireImp,
         });
         state.rng = rng_with_first_d20(20);
@@ -19538,7 +19717,7 @@ mod tests {
                 hp: 12,
                 max_hp: 12,
                 attack: 10,
-                energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+                energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
                 kind: MonsterKind::Zealot,
             });
             state.px = 10;
@@ -19767,7 +19946,7 @@ mod tests {
             hp: 6,
             max_hp: 6,
             attack: 2,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0, legend_id: 0,
             kind: MonsterKind::GoblinArcher,
         });
@@ -19891,8 +20070,8 @@ mod tests {
         state.py = 20;
         state.turn = 4;
         state.monsters.clear();
-        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
-        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
+        state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
+        state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
         state.end_turn(); // turn 5
         assert_eq!(state.monsters[0].hp, 6);
         assert_eq!(state.monsters[1].hp, 5);
@@ -19950,7 +20129,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0, legend_id: 0,
             kind: MonsterKind::FireImp,
         });
@@ -20085,6 +20264,76 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn monsters_cast_special_abilities_on_cooldown() {
+        let mut state = DungeonState::new_with_seed(27);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.hit_points = state.max_hp();
+        state.monsters.push(Monster {
+            x: 14,
+            y: 10,
+            hp: 30,
+            max_hp: 30,
+            attack: 6,
+            energy: 0,
+            ability_cooldown: 0,
+            sleep_turns: 0,
+            curse_turns: 0,
+            friendly: false,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Lich,
+        });
+        let hp_before = state.hit_points;
+        state.monster_turn(0);
+        assert!(state.hit_points < hp_before);
+        assert_eq!(state.monsters[0].ability_cooldown, 3);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("necrotic energy"), "{msg}");
+
+        state.monsters.clear();
+        state.blinded_turns = 0;
+        state.hit_points = state.max_hp();
+        state.equipment = [None; SLOT_COUNT];
+        state.monsters.push(Monster {
+            x: 13,
+            y: 10,
+            hp: 22,
+            max_hp: 22,
+            attack: 4,
+            energy: 0,
+            ability_cooldown: 0,
+            sleep_turns: 0,
+            curse_turns: 0,
+            friendly: false,
+            name_id: 0,
+            legend_id: 0,
+            kind: MonsterKind::Sphinx,
+        });
+        state.monster_turn(0);
+        assert_eq!(state.blinded_turns, 4);
+        assert_eq!(state.monsters[0].ability_cooldown, 4);
+        state.monster_turn(0);
+        assert_eq!(state.blinded_turns, 4);
+        assert_eq!(state.monsters[0].ability_cooldown, 3);
+
+        state.monsters[0].x = 13;
+        state.monsters[0].y = 10;
+        state.monsters[0].ability_cooldown = 0;
+        state.blinded_turns = 0;
+        state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::Robes));
+        state.monster_turn(0);
+        assert_eq!(state.blinded_turns, 0);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("wards it off"), "{msg}");
     }
 
     #[test]
@@ -21158,7 +21407,7 @@ mod tests {
             hp: 8,
             max_hp: 8,
             attack: 3,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
@@ -21314,7 +21563,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 3,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::FireImp,
@@ -21557,7 +21806,7 @@ mod tests {
             hp: 200,
             max_hp: 200,
             attack: 3,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 4,
             legend_id: 0,
             kind: MonsterKind::Zealot,
@@ -22682,7 +22931,7 @@ mod tests {
                 hp: 1,
                 max_hp: 1,
                 attack: 0,
-                energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+                energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::Rat,
@@ -22719,7 +22968,7 @@ mod tests {
                 hp: 1,
                 max_hp: 1,
                 attack: 0,
-                energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+                energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::Goblin,
@@ -22928,7 +23177,7 @@ mod tests {
                 hp: 20,
                 max_hp: 20,
                 attack: 2,
-                energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+                energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
                 name_id: 0,
                 legend_id: 0,
                 kind: MonsterKind::GoblinArcher,
@@ -22999,7 +23248,7 @@ mod tests {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Rat,

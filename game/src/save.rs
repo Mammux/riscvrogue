@@ -12,7 +12,7 @@ use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 34;
+const VERSION: u16 = 35;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -123,6 +123,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         push_i32(&mut payload, monster.max_hp);
         push_i32(&mut payload, monster.attack);
         push_u16(&mut payload, monster.energy);
+        payload.push(monster.ability_cooldown);
         payload.push(monster.sleep_turns);
         payload.push(monster.curse_turns);
         payload.push(monster.friendly as u8);
@@ -470,6 +471,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let max_hp = r.i32()?;
         let attack = r.i32()?;
         let energy = r.u16()?;
+        let ability_cooldown = r.u8()?;
         let sleep_turns = r.u8()?;
         let curse_turns = r.u8()?;
         let friendly = r.u8()? != 0;
@@ -481,7 +483,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         if legend_id as usize > LEGENDS.len() {
             return None;
         }
-        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, sleep_turns, curse_turns, friendly, kind });
+        monsters.push(Monster { x, y, hp, max_hp, attack, energy, ability_cooldown, name_id, legend_id, sleep_turns, curse_turns, friendly, kind });
     }
 
     let item_len = r.u16()? as usize;
@@ -820,6 +822,7 @@ mod tests {
         state.blinded_turns = 3;
         state.stunned_turns = 1;
         state.money = 42;
+        state.monsters[0].ability_cooldown = 2;
         state.wisdom = 15;
         state.charisma = 13;
         state.class = CharacterClass::Paladin;
@@ -898,6 +901,7 @@ mod tests {
         assert_eq!(loaded.tiles, state.tiles);
         assert_eq!(loaded.lit, state.lit);
         assert_eq!(loaded.monsters.len(), state.monsters.len());
+        assert_eq!(loaded.monsters[0].ability_cooldown, 2);
         assert_eq!(loaded.inventory, state.inventory);
         assert_eq!(loaded.potion_stacks.len(), 2);
         assert_eq!(loaded.potion_stacks[1].kind, ItemKind::CurePoisonPotion);
@@ -1003,7 +1007,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 1,
-            energy: 0,
+            energy: 0, ability_cooldown: 0,
             sleep_turns: 7,
             curse_turns: 4,
             friendly: true,
