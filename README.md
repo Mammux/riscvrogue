@@ -126,8 +126,11 @@ runs in the terminal. `Ctrl-L` paints the whole screen again there.
 
 `cargo run -p kernel` uses `scripts/run-qemu.sh`, which creates an 8 MiB raw
 disk at `target/riscvrogue-disk.img` on first run and attaches it as a VirtIO
-block device. Press `S` to save and `L` to load; saves survive reboot. Delete
-that image to reset the save slots.
+block device. Press `S` to save; the game confirms the save and asks you to
+press Space to quit. On the next launch it asks whether to reload the saved
+game; reloading deletes the save so it cannot be loaded twice. `L` can still
+load a save manually, and also deletes it once loaded. Saves survive reboot;
+delete the image to reset the save slots.
 
 The kernel writes the smaller sequence-number slot and commits its header
 after the payload. On boot it chooses the newest slot whose checksum matches.
@@ -164,11 +167,15 @@ features implemented by the game:
 - `i`: toggle the inventory/equipment overlay on the right side. Gear and
   the potion stack keep the same inventory letter across pickups, drops of
   other items, equipping, and unequipping; a letter is only freed when that
-  item (or the last potion in the stack) is dropped.
+  item (or the last potion in the stack) is dropped. Money is listed with the
+  special inventory letter `$` (for example `$ - 120 gold`).
 - `w` or `W`, then an item letter: equip carried gear. While choosing, the
   inventory overlay grays out items that cannot be equipped. Wearing or
   removing armor takes two turns; other gear takes one.
 - `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
+- `a`, then an item letter: apply a usable item. Currently this applies the
+  single-use **Whetstone of Tudwal Tudglyd** to your wielded weapon, raising
+  its enchantment by 2 (up to +5) with no risk of breaking the weapon.
 - `e`, then a food letter: eat one food item from that stack. While choosing,
   the inventory overlay grays out items that cannot be eaten.
 - `q`, then a potion letter: quaff a healing, cure poison, or cure disease
@@ -184,13 +191,16 @@ features implemented by the game:
   direction for Magic Missile or `i` for Identify; Paladins and Clerics choose
   `h` for Heal; Clerics choose `d` for Cure Disease or `p` for Cure Poison;
   Clerics (level 3+) and Paladins (level 5+) choose `s` then a direction for
-  Smite. `Esc` cancels spell and target prompts. Whenever an Identify target is
-  requested, the inventory overlay opens and lists all carried and equipped
-  items with their letters.
+  Smite. Press `?` at the cast prompt to open a spell-description overlay
+  listing your class and path spells, their costs and unlock levels; `?` or
+  `Esc` closes it back to the cast prompt. `Esc` cancels spell and target
+  prompts. Whenever an Identify target is requested, the inventory overlay
+  opens and lists all carried and equipped items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. While choosing, the inventory overlay grays out
-  equipped items. Potions, scrolls, and food stack by type, each with its own
-  sticky inventory letter.
+  equipped items. Choose `$` to drop money: enter the number of coins to drop
+  and press Enter (backspace edits the amount, Esc cancels). Potions, scrolls,
+  and food stack by type, each with its own sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items and hidden doors.
   Searching consumes one turn.
 - `.`: wait one turn.
@@ -199,7 +209,10 @@ features implemented by the game:
   keyboards, where `>` needs Shift).
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
-- `S` / `L`: save / load through the platform save slot.
+- `S`: save through the platform save slot, then press Space to quit.
+- `L`: load the saved game manually; reloading deletes the save. On startup,
+  if a save exists you are asked whether to reload it (`y`) or start a new
+  game (`n`).
 - `O`: show the options overlay on the right side (`F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
@@ -292,7 +305,8 @@ items and creatures have a 2-square radius. These lights still respect walls.
 Most items have weight; jewelry is weightless. Carried inventory,
 equipped/worn gear, potions (each potion in a stack counts), and gold (100
 coins per unit, rounding partial hundreds up) all contribute to the player's
-total carried weight. Maximum weight without penalty is `STR × 2`.
+total carried weight. Maximum weight without penalty is
+`floor(STR × 2 × 1.1) + (level - 1)`.
 
 Carrying more than that maximum imposes a speed penalty: 0.1 speed for being
 overweight, with an additional 0.1 for each full additional multiple of the
@@ -307,7 +321,7 @@ yellow at 50% or below and red at 25% or below:
 
 | Attribute | Game effect |
 | --- | --- |
-| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`STR × 2`); magic items and gloves can add to STR. |
+| Strength (STR) | Scales damage for melee weapons and determines maximum carry weight (`floor(STR × 2 × 1.1) + (level - 1)`); magic items and gloves can add to STR. |
 | Dexterity (DEX) | Adds the D&D ability modifier (`floor((DEX-10)/2)`): 8–9 gives −1, 10–11 gives 0, 12–13 gives +1, and so on. The positive bonus is capped by armor weight. |
 | Constitution (CON) | Determines maximum HP: `4 + 2*CON + 4*(level-1) + 4*(depth-1)`. |
 | Intelligence (INT) | Increases XP from slain monsters by 0.5% per point. |
@@ -561,14 +575,14 @@ loot or monster drops on deeper levels:
 - **Aegis of Dawn** — a tower shield +2 with the tower shield's piercing
   resistance and bludgeoning weakness.
 - **Wyrmscale** — scale mail +3 with the scale mail's typed defenses.
-- **Excalibur** — a steel longsword +3 dealing holy damage (British legend).
-- **Gungnir** — a spear +3 with piercing damage (Norse myth).
-- **Mjolnir** — a warhammer +3 dealing radiant storm damage (Norse myth).
-- **Kusanagi** — a steel longsword +3 dealing slashing damage (Japanese myth).
-- **Gae Bolg** — a spear +3 with piercing damage (Irish myth).
-- **Nandaka** — a holy blade +3 dealing holy damage (Hindu tradition).
-- **Sekhem** — a battleaxe +3 dealing radiant damage (ancient Egypt).
-- **Macuahuitl** — a battleaxe +3 dealing slashing damage (Mesoamerica).
+- **Excalibur** — a steel longsword +3 dealing holy damage.
+- **Gungnir** — a spear +3 with piercing damage.
+- **Mjolnir** — a warhammer +3 dealing radiant storm damage.
+- **Kusanagi** — a steel longsword +3 dealing slashing damage.
+- **Gae Bolg** — a spear +3 with piercing damage.
+- **Nandaka** — a holy blade +3 dealing holy damage.
+- **Sekhem** — a battleaxe +3 dealing radiant damage.
+- **Macuahuitl** — a battleaxe +3 dealing slashing damage.
 - **Voidcaller** — a runed longsword +4 dealing necrotic damage (depth 9+).
 - **Thunderchild** — a warhammer +4 dealing lightning damage (depth 9+).
 - **Sylvan Fang** — a longbow +4 with piercing damage (depth 9+).
@@ -598,8 +612,11 @@ item archetype with category-appropriate mechanics:
   and gemstones map to matching equipment slots and may add attribute bonuses,
   light radius, or speed.
 - Herbs, foods, spring waters, alchemical substances, and wondrous vessels map
-  to healing, poison-curing, or disease-curing potions. Their names and lore
-  are preserved when picked up, dropped, and examined.
+  to healing, poison-curing, or disease-curing potions. The Whetstone of
+  Tudwal Tudglyd is a single-use tool applied with `a` to raise a wielded
+  weapon's enchantment by 2 (to a maximum of +5) without any risk of breaking
+  it. Mythical item names and lore are preserved when picked up, dropped, and
+  examined.
 - Objects such as ships, bridges, books, instruments, and world trees are
   represented by appropriate relic gear that grants related stats or effects.
 
@@ -871,7 +888,9 @@ every `clamp(60 / WIS, 2, 15)` turns, Bards regain 1 mana every
 faster. Non-casting classes have no mana pool.
 
 Press `c` to cast a class spell. Spells with a listed level requirement are
-hidden from the cast prompt until that class level is reached.
+hidden from the cast prompt until that class level is reached. Pressing `?`
+at the cast prompt opens an overlay describing all of your class and path
+spells, including their costs, effects, and unlock levels.
 
 ### Wizard spells
 

@@ -276,6 +276,8 @@ impl DungeonState {
         let muting_quaff = matches!(self.item_prompt, Some(ItemPrompt::Quaff));
         let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
         let muting_drop = matches!(self.item_prompt, Some(ItemPrompt::Drop));
+        let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
+        let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
@@ -288,9 +290,10 @@ impl DungeonState {
                 "Inventory: i",
                 "Equip: w then letter",
                 "Unequip: T then letter",
+                "Apply: a then item",
                 "Eat: e then letter",
                 "Fire: f then direction",
-                "Drop: d then letter",
+                "Drop: d then item/$",
                 "Quaff: q   Read: r   Wait: .",
                 "Cast: c (Wiz/Pal/Clr)",
                 "Stairs: > or #down Enter",
@@ -368,9 +371,6 @@ impl DungeonState {
             line(ctx, row, 96, "INVENTORY");
             row += 1;
             ctx.goto(row, COL);
-            write!(ctx, "Gold: {}", self.money);
-            row += 1;
-            ctx.goto(row, COL);
             write!(
                 ctx,
                 "Weight: {}/{}",
@@ -379,6 +379,15 @@ impl DungeonState {
             );
             row += 1;
             line(ctx, row, 93, "Carried:");
+            row += 1;
+            let money_muted = muting_eat
+                || muting_quaff
+                || muting_equip
+                || muting_apply
+                || muting_identify
+                || (muting_drop && self.money == 0);
+            let money_text = alloc::format!("$ - {} gold", self.money);
+            item_line(ctx, row, &money_text, money_muted);
             row += 1;
             if self.inventory.is_empty()
                 && self.potion_stacks.is_empty()
@@ -395,7 +404,17 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_eat || muting_equip);
+                    let whetstone = is_whetstone_myth(stack.myth_id);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat
+                            || muting_equip
+                            || muting_identify
+                            || (muting_quaff && whetstone)
+                            || (muting_apply && !whetstone),
+                    );
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -408,7 +427,16 @@ impl DungeonState {
                         letter as char,
                         self.scroll_stack_name(*stack)
                     );
-                    item_line(ctx, row, &text, muting_eat || muting_quaff || muting_equip);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat
+                            || muting_quaff
+                            || muting_equip
+                            || muting_apply
+                            || (muting_identify && self.is_scroll_identified(stack.kind)),
+                    );
                     row += 1;
                 }
                 if let Some(stack) = self
@@ -417,7 +445,12 @@ impl DungeonState {
                     .find(|stack| stack.letter == letter)
                 {
                     let text = alloc::format!("{} - {}", letter as char, stack.name());
-                    item_line(ctx, row, &text, muting_quaff || muting_equip);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_quaff || muting_equip || muting_apply || muting_identify,
+                    );
                     row += 1;
                 }
                 if let Some(gear) = self.inventory.iter().find(|gear| gear.letter == letter) {
@@ -428,7 +461,9 @@ impl DungeonState {
                         &text,
                         muting_eat
                             || muting_quaff
-                            || (muting_equip && !gear.kind.is_gear()),
+                            || muting_apply
+                            || (muting_equip && !gear.kind.is_gear())
+                            || (muting_identify && !gear.needs_identification()),
                     );
                     row += 1;
                 }
@@ -456,7 +491,12 @@ impl DungeonState {
                     ctx,
                     row,
                     &text,
-                    muting_eat || muting_quaff || muting_equip || muting_drop,
+                    muting_eat
+                        || muting_quaff
+                        || muting_equip
+                        || muting_drop
+                        || muting_apply
+                        || (muting_identify && !gear.needs_identification()),
                 );
                 row += 1;
             }
@@ -468,11 +508,12 @@ impl DungeonState {
                     match prompt {
                         ItemPrompt::Equip => "Equip which item? [a-z]",
                         ItemPrompt::Unequip => "Unequip which? [a-z]",
-                        ItemPrompt::Drop => "Drop which item? [a-z]",
+                        ItemPrompt::Drop => "Drop which item? [a-z or $]",
+                        ItemPrompt::Apply => "Apply which item? [a-z]",
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
-                        ItemPrompt::CastSpell => "Cast which spell?",
+                        ItemPrompt::CastSpell => "Cast which spell? [letter, ? help]",
                         ItemPrompt::SpellTarget(_) => "Which direction?",
                         ItemPrompt::Eat => "Eat which food? [a-z]",
                         ItemPrompt::Examine => "Examine which item? [a-z]",
@@ -483,6 +524,12 @@ impl DungeonState {
                         ItemPrompt::Cellar => "Cellar: [d]rink or [t]ake bottle?",
                     },
                 );
+                row += 1;
+            }
+            if let Some(buf) = &self.money_drop_input {
+                let amount = core::str::from_utf8(buf).unwrap_or("");
+                let text = alloc::format!("Drop how many coins? {}_", amount);
+                line(ctx, row, 93, &text);
                 row += 1;
             }
         }
@@ -514,6 +561,71 @@ impl DungeonState {
             row += 1;
             line(ctx, row, 90, "O Close options");
         }
+    }
+
+    pub(super) fn render_reload_prompt<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        ctx.print(" Saved game found\n\n");
+        ctx.reset_style();
+        ctx.print(" Reload the saved game? [y/n]\n");
+        ctx.set_sgr(93);
+        ctx.print("\n Reloading will delete the save file.\n");
+        ctx.reset_style();
+        ctx.set_sgr(90);
+        ctx.print(" y - reload and delete save   n - start a new game\n");
+        ctx.reset_style();
+    }
+
+    pub(super) fn render_spell_help<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        let mana = if self.max_mana() > 0 {
+            alloc::format!("  MP {}/{}", self.mana, self.max_mana())
+        } else {
+            alloc::string::String::new()
+        };
+        write!(
+            ctx,
+            " SPELLS -- {} level {}{}\n",
+            self.class_title(),
+            self.level,
+            mana
+        );
+        ctx.set_sgr(97);
+        ctx.print(" White: castable   Grey: unlocks later\n\n");
+        ctx.reset_style();
+        for spell in self.spells() {
+            let locked = self.level < spell.level;
+            let cost = self.spell_cost_label(spell);
+            ctx.set_sgr(if locked { 90 } else { 97 });
+            if locked {
+                write!(
+                    ctx,
+                    " {} {:<20} Lv{} {} (locked)\n",
+                    spell.key as char, spell.name, spell.level, cost
+                );
+            } else {
+                write!(
+                    ctx,
+                    " {} {:<20} Lv{} {}\n",
+                    spell.key as char, spell.name, spell.level, cost
+                );
+            }
+            ctx.set_sgr(if locked { 90 } else { 93 });
+            for line in wrap_message_text(spell.description, 72) {
+                ctx.print("    ");
+                ctx.print(&line);
+                ctx.put_char(b'\n');
+            }
+            ctx.reset_style();
+        }
+        ctx.put_char(b'\n');
+        ctx.set_sgr(90);
+        ctx.print(" Press ? or Esc to return to casting.\n");
+        ctx.reset_style();
     }
 
     pub(super) fn render_class_select<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
@@ -925,6 +1037,10 @@ impl DungeonState {
     pub(super) fn render_current<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) {
         if self.options.debug_open {
             self.render_debug(ctx);
+            return;
+        }
+        if self.spell_help_open {
+            self.render_spell_help(ctx);
             return;
         }
         let visibility = self.compute_visibility();

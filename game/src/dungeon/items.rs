@@ -1024,7 +1024,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Holy,
         min_depth: 7,
-        description: "The legendary sword of British kings, said to shine with holy light against the wicked.",
+        description: "The legendary sword of a great king, said to shine with holy light against the wicked.",
     },
     UniqueDef {
         id: 10,
@@ -1033,7 +1033,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Piercing,
         min_depth: 7,
-        description: "The Allfather's spear from Norse myth, said to strike true no matter how it is thrown.",
+        description: "A rune-etched spear, said to strike true no matter how it is thrown.",
     },
     UniqueDef {
         id: 11,
@@ -1042,7 +1042,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Radiant,
         min_depth: 8,
-        description: "The thunder hammer of Norse legend, crackling with radiant storm-light.",
+        description: "A thunder hammer crackling with radiant storm-light.",
     },
     UniqueDef {
         id: 12,
@@ -1051,7 +1051,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Slashing,
         min_depth: 8,
-        description: "The grass-cutting sword of Japanese myth, a sacred blade of the imperial regalia.",
+        description: "The grass-cutting sword, a sacred blade of the imperial regalia.",
     },
     UniqueDef {
         id: 13,
@@ -1060,7 +1060,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Piercing,
         min_depth: 8,
-        description: "The barbed spear of Irish hero Cu Chulainn, fated to wound mortally.",
+        description: "The barbed spear of a legendary hero, fated to wound mortally.",
     },
     UniqueDef {
         id: 14,
@@ -1069,7 +1069,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Holy,
         min_depth: 8,
-        description: "The sacred sword of Hindu tradition, a blade of dharma and light.",
+        description: "A sacred sword of dharma and light.",
     },
     UniqueDef {
         id: 15,
@@ -1078,7 +1078,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Radiant,
         min_depth: 8,
-        description: "A sun-forged axe of ancient Egypt, blazing with radiant power.",
+        description: "A sun-forged axe blazing with radiant power.",
     },
     UniqueDef {
         id: 16,
@@ -1087,7 +1087,7 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         bonus: 3,
         damage_type: DamageType::Slashing,
         min_depth: 7,
-        description: "The obsidian-edged war club of Mesoamerica, wickedly sharp and feared by conquistadors.",
+        description: "An obsidian-edged war club, wickedly sharp and feared in battle.",
     },
     UniqueDef {
         id: 17,
@@ -1180,6 +1180,14 @@ pub(crate) const UNIQUE_ITEMS: [UniqueDef; 26] = [
         description: "Plate armor tempered in a dragon's dying heart, radiating ancient fire.",
     },
 ];
+
+pub(super) const WHETSTONE_MYTH_NAME: &str = "Whetstone of Tudwal Tudglyd";
+
+pub(super) fn is_whetstone_myth(id: u16) -> bool {
+    myth_def(id)
+        .map(|def| def.name == WHETSTONE_MYTH_NAME)
+        .unwrap_or(false)
+}
 
 pub(super) fn myth_def(id: u16) -> Option<&'static MythItemDef> {
     if id == 0 {

@@ -45,7 +45,7 @@ impl DungeonState {
         )
     }
 
-    fn mark_scroll_identified(&mut self, kind: ItemKind) {
+    pub(super) fn mark_scroll_identified(&mut self, kind: ItemKind) {
         if let Some(index) = kind.scroll_index() {
             self.scrolls_identified |= 1 << index;
         }
@@ -233,6 +233,95 @@ impl DungeonState {
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player dropped {}.", gear.name()));
         true
+    }
+
+    pub(super) fn money_drop_prompt(buf: &[u8]) -> alloc::string::String {
+        if buf.is_empty() {
+            alloc::string::String::from(
+                "Drop how many coins? [0-9, Enter confirms, Esc cancels]",
+            )
+        } else {
+            let amount = core::str::from_utf8(buf).unwrap_or("");
+            alloc::format!(
+                "Drop how many coins? {}_ [Enter confirms, Esc cancels]",
+                amount
+            )
+        }
+    }
+
+    pub(super) fn drop_money(&mut self, amount: u32) -> bool {
+        if amount == 0 || amount > self.money {
+            return false;
+        }
+        self.money -= amount;
+        let mut remaining = amount;
+        while remaining > 0 {
+            let chunk = remaining.min(u16::MAX as u32) as u16;
+            self.items.push(Item {
+                blessing: None,
+                x: self.px,
+                y: self.py,
+                kind: ItemKind::Gold,
+                amount: chunk,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id: 0,
+            });
+            remaining -= chunk as u32;
+        }
+        self.set_message(&alloc::format!("You drop {} gold.", amount));
+        self.record_debug(alloc::format!("Player dropped {} gold.", amount));
+        true
+    }
+
+    pub(super) fn handle_money_drop_input(&mut self, key: GameKey) {
+        let Some(mut buf) = self.money_drop_input.take() else {
+            return;
+        };
+        match key {
+            GameKey::Char(b'\n') | GameKey::Char(b'\r') => {
+                let mut amount = 0u32;
+                for &byte in &buf {
+                    amount = amount
+                        .saturating_mul(10)
+                        .saturating_add((byte - b'0') as u32);
+                }
+                if amount == 0 {
+                    self.replace_message("Enter at least 1 gold to drop.");
+                    self.money_drop_input = Some(buf);
+                    return;
+                }
+                if amount > self.money {
+                    self.replace_message(&alloc::format!(
+                        "You only have {} gold.",
+                        self.money
+                    ));
+                    self.money_drop_input = Some(buf);
+                    return;
+                }
+                if self.drop_money(amount) {
+                    self.end_turn();
+                }
+            }
+            GameKey::Char(0x08) | GameKey::Char(0x7f) => {
+                buf.pop();
+                let prompt = Self::money_drop_prompt(&buf);
+                self.replace_message(&prompt);
+                self.money_drop_input = Some(buf);
+            }
+            GameKey::Char(ch) if ch.is_ascii_digit() => {
+                if buf.len() < 10 {
+                    buf.push(ch);
+                }
+                let prompt = Self::money_drop_prompt(&buf);
+                self.replace_message(&prompt);
+                self.money_drop_input = Some(buf);
+            }
+            _ => {
+                self.money_drop_input = Some(buf);
+            }
+        }
     }
 
     pub(super) fn drop_one_potion(&mut self, letter: u8) -> bool {
@@ -513,6 +602,13 @@ impl DungeonState {
         {
             let effect = Self::consumable_effect_text(stack.kind);
             if let Some(def) = myth_def(stack.myth_id) {
+                if is_whetstone_myth(stack.myth_id) {
+                    return Some(alloc::format!(
+                        "{} It is the {}. Apply it with a.",
+                        def.description,
+                        def.name
+                    ));
+                }
                 return Some(alloc::format!("{} The {} {}.", def.description, def.name, effect));
             }
             return Some(alloc::format!("{}: each {}.", stack.name(), effect));
@@ -1139,6 +1235,77 @@ impl DungeonState {
         self.record_debug(alloc::format!("Destroy armor destroyed the worn {}.", item_name));
     }
 
+    fn whetstone_weapon_slot(&self) -> Option<usize> {
+        let right = GearSlot::RightHand.index();
+        let left = GearSlot::LeftHand.index();
+        for slot in [right, left] {
+            if self.equipment[slot]
+                .map(|gear| gear.kind.is_weapon() && !gear.kind.is_ranged_weapon())
+                .unwrap_or(false)
+            {
+                return Some(slot);
+            }
+        }
+        for slot in [right, left] {
+            if self.equipment[slot]
+                .map(|gear| gear.kind.is_weapon())
+                .unwrap_or(false)
+            {
+                return Some(slot);
+            }
+        }
+        None
+    }
+
+    pub(super) fn apply_carried_item(&mut self, letter: u8) -> bool {
+        let Some(index) = self.potion_stack_for_letter(letter) else {
+            self.set_message("That item cannot be applied.");
+            return false;
+        };
+        let myth_id = self.potion_stacks[index].myth_id;
+        if !is_whetstone_myth(myth_id) {
+            self.set_message("That item cannot be applied.");
+            return false;
+        }
+        let Some(slot) = self.whetstone_weapon_slot() else {
+            self.set_message("You must wield a weapon to apply the whetstone.");
+            return false;
+        };
+        let Some(gear) = self.equipment.get(slot).copied().flatten() else {
+            self.set_message("You must wield a weapon to apply the whetstone.");
+            return false;
+        };
+        if gear.bonus >= 5 {
+            self.set_message("That weapon is already enchanted to +5.");
+            return false;
+        }
+        let old_name = gear.name_with_article();
+        let new_bonus = (gear.bonus.saturating_add(2)).min(5);
+        let mut updated = gear;
+        updated.bonus = new_bonus;
+        updated.bonus_known = true;
+        self.equipment[slot] = Some(updated);
+        self.potion_stacks[index].count -= 1;
+        if self.potion_stacks[index].count == 0 {
+            self.potion_stacks.remove(index);
+        }
+        let def = myth_def(myth_id).unwrap();
+        let msg = alloc::format!(
+            "You apply the {} to {}. Its enchantment becomes +{}; the whetstone crumbles away.",
+            def.name,
+            old_name,
+            new_bonus
+        );
+        self.set_message(&msg);
+        self.record_debug(alloc::format!(
+            "Player applied {} to {} (new bonus +{}), consuming it.",
+            def.name,
+            old_name,
+            new_bonus
+        ));
+        true
+    }
+
     fn cast_enchant_weapon(&mut self) {
         let candidates = self.equipped_weapon_slots();
         let Some(slot) = self.pick_worn_armor_slot(&candidates) else {
@@ -1214,6 +1381,10 @@ impl DungeonState {
             return false;
         };
         let kind = self.potion_stacks[index].kind;
+        if is_whetstone_myth(self.potion_stacks[index].myth_id) {
+            self.set_message("That is a whetstone; apply it with a.");
+            return false;
+        }
         self.potion_stacks[index].count -= 1;
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
@@ -1308,7 +1479,8 @@ impl DungeonState {
     }
 
     pub(crate) fn max_carry_weight(&self) -> i32 {
-        (self.strength.max(0) * 2).max(1)
+        let base = (self.strength.max(0) * 2 * 110) / 100;
+        base.max(1) + self.level.saturating_sub(1) as i32
     }
 
     pub(crate) fn carried_weight(&self) -> i32 {

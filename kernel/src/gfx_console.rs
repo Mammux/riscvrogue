@@ -555,6 +555,10 @@ impl game::io::Console for FramebufferConsole {
         crate::storage::load_save()
     }
 
+    fn delete_slot(&mut self) -> bool {
+        crate::storage::delete_save()
+    }
+
     fn save_options(&mut self, bytes: &[u8]) -> bool {
         crate::storage::store_options(bytes)
     }

@@ -43,9 +43,10 @@ pub(super) struct Spell {
     owner: Owner,
     pub(super) key: u8,
     pub(super) name: &'static str,
-    level: u32,
-    cost: Cost,
+    pub(super) level: u32,
+    pub(super) cost: Cost,
     effect: Effect,
+    pub(super) description: &'static str,
 }
 
 impl Spell {
@@ -64,8 +65,17 @@ const fn class(
     level: u32,
     mana: i32,
     effect: Effect,
+    description: &'static str,
 ) -> Spell {
-    Spell { owner: Owner::Class(class), key, name, level, cost: Cost::Mana(mana), effect }
+    Spell {
+        owner: Owner::Class(class),
+        key,
+        name,
+        level,
+        cost: Cost::Mana(mana),
+        effect,
+        description,
+    }
 }
 
 const fn path(
@@ -74,8 +84,17 @@ const fn path(
     name: &'static str,
     cost: Cost,
     effect: Effect,
+    description: &'static str,
 ) -> Spell {
-    Spell { owner: Owner::Path(path), key, name, level: PATH_LEVEL, cost, effect }
+    Spell {
+        owner: Owner::Path(path),
+        key,
+        name,
+        level: PATH_LEVEL,
+        cost,
+        effect,
+        description,
+    }
 }
 
 use CharacterClass::{Bard, Cleric, Druid, Paladin, Wizard};
@@ -87,78 +106,78 @@ use Effect::{Aim, Now};
 /// Every spell and ability, in the order the prompt lists them.
 #[rustfmt::skip]
 pub(super) static SPELLS: &[Spell] = &[
-    class(Wizard, b'm', "Magic Missile", 1, 3, Aim(" at", S::magic_missile)),
-    class(Wizard, b'i', "Identify", 1, 4, Now(S::identify_spell)),
-    class(Wizard, b'f', "Firebolt", 1, 2, Aim(" at", S::firebolt)),
-    class(Wizard, b's', "Shield", 2, 4, Now(S::shield_spell)),
-    class(Wizard, b'z', "Sleep", 3, 5, Aim(" at", S::sleep_spell)),
-    class(Wizard, b'b', "Blink", 4, 5, Aim(" in", S::blink)),
-    class(Wizard, b'd', "Drain Life", 5, 6, Aim(" at", S::drain_life)),
-    class(Wizard, b'x', "Disintegrate", 8, 8, Aim(" in", S::disintegrate)),
-    class(Wizard, b'o', "Meteor Swarm", 9, 10, Aim(" in", S::meteor_swarm)),
+    class(Wizard, b'm', "Magic Missile", 1, 3, Aim(" at", S::magic_missile), "1d4 + level + INT/4 force; first visible target, ignores soak."),
+    class(Wizard, b'i', "Identify", 1, 4, Now(S::identify_spell), "Reveal one unidentified scroll or item in the inventory."),
+    class(Wizard, b'f', "Firebolt", 1, 2, Aim(" at", S::firebolt), "1d6 + INT/3 fire to first visible target in a direction."),
+    class(Wizard, b's', "Shield", 2, 4, Now(S::shield_spell), "Grants +4 AC for 4 turns."),
+    class(Wizard, b'z', "Sleep", 3, 5, Aim(" at", S::sleep_spell), "Puts first visible target to sleep for 3 + level/2 turns."),
+    class(Wizard, b'b', "Blink", 4, 5, Aim(" in", S::blink), "Teleports up to 6 squares, stopping before walls or monsters."),
+    class(Wizard, b'd', "Drain Life", 5, 6, Aim(" at", S::drain_life), "2d6 + level necrotic to adjacent foe; heals half damage dealt."),
+    class(Wizard, b'x', "Disintegrate", 8, 8, Aim(" in", S::disintegrate), "4d6 + INT/2 direct damage to a visible target."),
+    class(Wizard, b'o', "Meteor Swarm", 9, 10, Aim(" in", S::meteor_swarm), "3d6 + INT/2 fire to all enemies within 2 of a visible target."),
 
-    class(Cleric, b'h', "Heal", 1, 4, Now(S::heal_spell)),
-    class(Cleric, b'd', "Cure Disease", 1, 3, Now(S::cure_disease)),
-    class(Cleric, b'p', "Cure Poison", 1, 3, Now(S::cure_poison)),
-    class(Cleric, b'f', "Sacred Flame", 1, 3, Aim(" at", S::sacred_flame)),
-    class(Cleric, b'l', "Light", 2, 2, Now(S::light_spell)),
-    class(Cleric, b's', "Smite", 3, 5, Aim("", S::smite)),
-    class(Cleric, b't', "Turn Undead", 3, 5, Now(S::turn_undead)),
-    class(Cleric, b'b', "Bless", 4, 5, Now(S::bless_spell)),
-    class(Cleric, b'g', "Celestial Shield", 7, 6, Now(S::celestial_shield)),
-    class(Cleric, b'w', "Divine Word", 8, 9, Now(S::divine_word)),
+    class(Cleric, b'h', "Heal", 1, 4, Now(S::heal_spell), "Restores 8 + WIS/2 HP; refuses if already at full health."),
+    class(Cleric, b'd', "Cure Disease", 1, 3, Now(S::cure_disease), "Cures disease; refuses if you are healthy."),
+    class(Cleric, b'p', "Cure Poison", 1, 3, Now(S::cure_poison), "Cures poison; refuses if you are not poisoned."),
+    class(Cleric, b'f', "Sacred Flame", 1, 3, Aim(" at", S::sacred_flame), "1d6 + WIS/2 radiant to first visible target in a direction."),
+    class(Cleric, b'l', "Light", 2, 2, Now(S::light_spell), "Grants +5 light radius for 30 turns."),
+    class(Cleric, b's', "Smite", 3, 5, Aim("", S::smite), "2d6 + level holy to an adjacent enemy in a direction."),
+    class(Cleric, b't', "Turn Undead", 3, 5, Now(S::turn_undead), "2d6 holy to undead within 3 squares; they lose a turn."),
+    class(Cleric, b'b', "Bless", 4, 5, Now(S::bless_spell), "Grants +2 attack and damage for 5 turns."),
+    class(Cleric, b'g', "Celestial Shield", 7, 6, Now(S::celestial_shield), "Grants +7 AC for 8 turns."),
+    class(Cleric, b'w', "Divine Word", 8, 9, Now(S::divine_word), "2d8 + WIS/2 holy to foes within 3 squares; stuns."),
 
-    class(Paladin, b'h', "Heal", 1, 4, Now(S::heal_spell)),
-    class(Paladin, b'w', "Divine Ward", 2, 4, Now(S::divine_ward)),
-    class(Paladin, b'b', "Bless", 3, 5, Now(S::bless_spell)),
-    class(Paladin, b's', "Smite", 5, 5, Aim("", S::smite)),
-    class(Paladin, b'j', "Hammer of Justice", 8, 7, Aim(" in", S::hammer_of_justice)),
-    class(Paladin, b'r', "Divine Retribution", 9, 8, Now(S::divine_retribution)),
+    class(Paladin, b'h', "Heal", 1, 4, Now(S::heal_spell), "Restores 8 + WIS/2 HP; refuses if already at full health."),
+    class(Paladin, b'w', "Divine Ward", 2, 4, Now(S::divine_ward), "Grants +3 AC for 5 turns."),
+    class(Paladin, b'b', "Bless", 3, 5, Now(S::bless_spell), "Grants +2 attack and damage for 5 turns."),
+    class(Paladin, b's', "Smite", 5, 5, Aim("", S::smite), "1d6 + level/2 holy to an adjacent enemy in a direction."),
+    class(Paladin, b'j', "Hammer of Justice", 8, 7, Aim(" in", S::hammer_of_justice), "3d6 + WIS/2 holy to first visible target in a direction."),
+    class(Paladin, b'r', "Divine Retribution", 9, 8, Now(S::divine_retribution), "2d6 + WIS/2 holy to foes within 2 squares; heals half dealt."),
 
-    class(Bard, b'd', "Dissonant Whisper", 1, 3, Aim(" in", S::dissonant_whisper)),
-    class(Bard, b'i', "Identify", 1, 4, Now(S::identify_spell)),
-    class(Bard, b'v', "Inspire", 1, 4, Now(S::inspire)),
-    class(Bard, b't', "Heroic Ballad", 7, 6, Now(S::heroic_ballad)),
-    class(Bard, b'o', "Cacophony", 8, 7, Now(S::cacophony)),
+    class(Bard, b'd', "Dissonant Whisper", 1, 3, Aim(" in", S::dissonant_whisper), "1d6 + CHA/2 direct damage to first visible target in a direction."),
+    class(Bard, b'i', "Identify", 1, 4, Now(S::identify_spell), "Reveal one unidentified scroll or item in the inventory."),
+    class(Bard, b'v', "Inspire", 1, 4, Now(S::inspire), "Grants +2 attack and damage for 5 turns (7 for Minstrels)."),
+    class(Bard, b't', "Heroic Ballad", 7, 6, Now(S::heroic_ballad), "Grants Bless for 8 turns and Shield for 6 turns."),
+    class(Bard, b'o', "Cacophony", 8, 7, Now(S::cacophony), "2d6 + CHA/2 direct damage to foes within 2 squares; staggers."),
 
-    class(Druid, b'f', "Thorn Bolt", 1, 3, Aim(" in", S::thorn_bolt)),
-    class(Druid, b'e', "Entangle", 1, 4, Aim(" in", S::entangle)),
-    class(Druid, b'g', "Regrowth", 7, 5, Now(S::regrowth)),
-    class(Druid, b's', "Sunbeam", 8, 7, Aim(" in", S::sunbeam)),
+    class(Druid, b'f', "Thorn Bolt", 1, 3, Aim(" in", S::thorn_bolt), "1d8 + WIS/2 piercing to first visible target in a direction."),
+    class(Druid, b'e', "Entangle", 1, 4, Aim(" in", S::entangle), "Roots first visible target for 2 + level/5 turns; wakes on damage."),
+    class(Druid, b'g', "Regrowth", 7, 5, Now(S::regrowth), "Restores 15 + WIS/2 HP and purges poison."),
+    class(Druid, b's', "Sunbeam", 8, 7, Aim(" in", S::sunbeam), "2d8 + WIS/2 radiant to enemies in a line up to 6 squares."),
 
-    path(Berserker, b'r', "Rage", Cooldown(6), Now(S::rage)),
-    path(Bulwark, b'b', "Shield Bash", Cooldown(4), Aim(" in", S::shield_bash)),
-    path(Bulwark, b'v', "Bulwark Stance", Cooldown(6), Now(S::bulwark_stance)),
-    path(Assassin, b's', "Shadow Strike", Cooldown(4), Aim(" in", S::shadow_strike)),
-    path(Assassin, b'v', "Venom Cloud", Cooldown(4), Aim(" in", S::venom_cloud)),
-    path(Shadowdancer, b'x', "Smoke Bomb", Cooldown(4), Now(S::smoke_bomb)),
-    path(Shadowdancer, b'm', "Mirror Image", Cooldown(6), Now(S::mirror_image)),
-    path(Crusader, b'e', "Consecrate", Mana(5), Now(S::consecrate)),
-    path(Warden, b'a', "Aegis", Mana(5), Now(S::aegis)),
-    path(Warden, b'e', "Sanctuary", Mana(4), Now(S::warden_sanctuary)),
-    path(Arcanist, b'q', "Fireball", Mana(6), Aim(" in", S::fireball)),
-    path(Arcanist, b'l', "Chain Lightning", Mana(5), Aim(" in", S::chain_lightning)),
-    path(Arcanist, b'g', "Greater Shield", Mana(5), Now(S::greater_shield)),
-    path(Arcanist, b'h', "Haste", Mana(5), Now(S::haste)),
-    path(Necromancer, b'c', "Curse", Mana(4), Aim(" in", S::curse)),
-    path(Necromancer, b'a', "Bone Armor", Mana(4), Now(S::bone_armor)),
-    path(Necromancer, b'r', "Animate Dead", Mana(6), Now(S::animate_dead)),
-    path(Bishop, b'm', "Mass Heal", Mana(7), Now(S::mass_heal)),
-    path(Bishop, b'y', "Sanctuary", Mana(4), Now(S::bishop_sanctuary)),
-    path(Exorcist, b'q', "Holy Fire", Mana(5), Aim(" in", S::holy_fire)),
-    path(Exorcist, b'x', "Banish", Mana(6), Aim(" in", S::banish)),
-    path(Hunter, b'm', "Hunter's Mark", Cooldown(4), Aim(" in", S::hunters_mark)),
-    path(Hunter, b's', "Aimed Shot", Cooldown(4), Aim(" in", S::aimed_shot)),
-    path(Beastmaster, b'c', "Call Companion", Cooldown(10), Now(S::call_companion)),
-    path(Beastmaster, b'h', "Mend Beast", Cooldown(5), Now(S::mend_beast)),
-    path(Minstrel, b'h', "Soothing Song", Mana(4), Now(S::soothing_song)),
-    path(Minstrel, b'y', "Lullaby", Mana(5), Aim(" in", S::lullaby)),
-    path(Swordsinger, b'f', "Blade Flourish", Mana(3), Aim(" in", S::blade_flourish)),
-    path(Swordsinger, b's', "Sonic Slash", Mana(4), Aim(" in", S::sonic_slash)),
-    path(Shapeshifter, b'w', "Wild Shape", Mana(4), Now(S::wild_shape)),
-    path(Shapeshifter, b'r', "Rend", Mana(3), Aim(" in", S::rend)),
-    path(GroveWarden, b'b', "Barkskin", Mana(4), Now(S::barkskin)),
-    path(GroveWarden, b'q', "Call Lightning", Mana(5), Aim(" in", S::call_lightning)),
+    path(Berserker, b'r', "Rage", Cooldown(6), Now(S::rage), "Grants +2 attack/damage and +0.2 speed for 5 turns."),
+    path(Bulwark, b'b', "Shield Bash", Cooldown(4), Aim(" in", S::shield_bash), "1d4 + STR/2 bludgeoning to adjacent foe; stuns. Cooldown 4."),
+    path(Bulwark, b'v', "Bulwark Stance", Cooldown(6), Now(S::bulwark_stance), "Grants +3 AC for 5 turns. Cooldown 6."),
+    path(Assassin, b's', "Shadow Strike", Cooldown(4), Aim(" in", S::shadow_strike), "Dashes up to 4 squares and strikes for double weapon damage."),
+    path(Assassin, b'v', "Venom Cloud", Cooldown(4), Aim(" in", S::venom_cloud), "2d4 poison to enemies within 1 of a visible target. Cooldown 4."),
+    path(Shadowdancer, b'x', "Smoke Bomb", Cooldown(4), Now(S::smoke_bomb), "Blinds enemies within 2 squares for 1 action. Cooldown 4."),
+    path(Shadowdancer, b'm', "Mirror Image", Cooldown(6), Now(S::mirror_image), "Grants +4 AC for 5 turns. Cooldown 6."),
+    path(Crusader, b'e', "Consecrate", Mana(5), Now(S::consecrate), "Nearby enemies take 2 holy damage each turn for 5 turns."),
+    path(Warden, b'a', "Aegis", Mana(5), Now(S::aegis), "Grants +4 AC for 5 turns."),
+    path(Warden, b'e', "Sanctuary", Mana(4), Now(S::warden_sanctuary), "Grants +2 AC and enemy attack penalty for 5 turns."),
+    path(Arcanist, b'q', "Fireball", Mana(6), Aim(" in", S::fireball), "3d6 + level/2 fire to enemies within 1 of a visible target."),
+    path(Arcanist, b'l', "Chain Lightning", Mana(5), Aim(" in", S::chain_lightning), "2d8 + level/2 lightning to a visible target and up to 2 nearby."),
+    path(Arcanist, b'g', "Greater Shield", Mana(5), Now(S::greater_shield), "Grants +7 AC for 6 turns."),
+    path(Arcanist, b'h', "Haste", Mana(5), Now(S::haste), "Grants +0.2 speed for 5 turns."),
+    path(Necromancer, b'c', "Curse", Mana(4), Aim(" in", S::curse), "Curses a visible target; it takes +2 damage for 4 + level/5 turns."),
+    path(Necromancer, b'a', "Bone Armor", Mana(4), Now(S::bone_armor), "Grants +3 AC for 6 turns."),
+    path(Necromancer, b'r', "Animate Dead", Mana(6), Now(S::animate_dead), "Raises the nearest corpse within 5 squares as a friendly ally."),
+    path(Bishop, b'm', "Mass Heal", Mana(7), Now(S::mass_heal), "Restores 20 + WIS/2 HP and cleanses poison and disease."),
+    path(Bishop, b'y', "Sanctuary", Mana(4), Now(S::bishop_sanctuary), "Grants +2 AC and enemy attack penalty for 5 turns."),
+    path(Exorcist, b'q', "Holy Fire", Mana(5), Aim(" in", S::holy_fire), "2d6 + WIS/2 holy to all enemies in a line up to 5 squares."),
+    path(Exorcist, b'x', "Banish", Mana(6), Aim(" in", S::banish), "2d6 + WIS/2 holy to a visible target; 4d6 + WIS vs undead."),
+    path(Hunter, b'm', "Hunter's Mark", Cooldown(4), Aim(" in", S::hunters_mark), "Marks visible target; it takes +2 damage for 5 + level/5 turns."),
+    path(Hunter, b's', "Aimed Shot", Cooldown(4), Aim(" in", S::aimed_shot), "1d10 + DEX/2 + level/2 piercing to a visible target. Cooldown 4."),
+    path(Beastmaster, b'c', "Call Companion", Cooldown(10), Now(S::call_companion), "Summons a friendly wolf companion. Cooldown 10."),
+    path(Beastmaster, b'h', "Mend Beast", Cooldown(5), Now(S::mend_beast), "Heals companion for 10 + WIS/2 HP. Cooldown 5."),
+    path(Minstrel, b'h', "Soothing Song", Mana(4), Now(S::soothing_song), "Restores 8 + CHA/2 HP."),
+    path(Minstrel, b'y', "Lullaby", Mana(5), Aim(" in", S::lullaby), "Puts visible target to sleep for 3 + level/5 turns."),
+    path(Swordsinger, b'f', "Blade Flourish", Mana(3), Aim(" in", S::blade_flourish), "Weapon damage + CHA/2 to an adjacent enemy in a direction."),
+    path(Swordsinger, b's', "Sonic Slash", Mana(4), Aim(" in", S::sonic_slash), "2d6 + CHA/2 direct damage to first visible target."),
+    path(Shapeshifter, b'w', "Wild Shape", Mana(4), Now(S::wild_shape), "Grants +2 AC and +2 attack/damage for 8 turns."),
+    path(Shapeshifter, b'r', "Rend", Mana(3), Aim(" in", S::rend), "2d6 + WIS/2 slashing to an adjacent enemy in a direction."),
+    path(GroveWarden, b'b', "Barkskin", Mana(4), Now(S::barkskin), "Grants +4 AC for 6 turns."),
+    path(GroveWarden, b'q', "Call Lightning", Mana(5), Aim(" in", S::call_lightning), "2d8 + WIS/2 lightning to target and 1 adjacent enemy."),
 ];
 
 /// The result of a spell hitting one monster.
@@ -180,7 +199,7 @@ struct Strike {
 impl DungeonState {
     /// Spells and abilities of this character, including those of a higher
     /// level.
-    fn spells(&self) -> impl Iterator<Item = &'static Spell> + '_ {
+    pub(super) fn spells(&self) -> impl Iterator<Item = &'static Spell> + '_ {
         SPELLS.iter().filter(|spell| spell.belongs_to(self))
     }
 
@@ -190,6 +209,13 @@ impl DungeonState {
 
     pub(super) fn spell(&self, key: u8) -> Option<&'static Spell> {
         self.spells().find(|spell| spell.key == key)
+    }
+
+    pub(super) fn spell_cost_label(&self, spell: &Spell) -> alloc::string::String {
+        match spell.cost {
+            Cost::Mana(_) => alloc::format!("{} MP", self.mana_cost(spell)),
+            Cost::Cooldown(turns) => alloc::format!("cooldown {} turns", turns),
+        }
     }
 
     pub(super) fn mana_cost(&self, spell: &Spell) -> i32 {
@@ -208,7 +234,10 @@ impl DungeonState {
                 alloc::format!("{} {} {}", spell.key as char, spell.name, self.mana_cost(spell))
             })
             .collect();
-        alloc::format!("Cast which spell? [{}, Esc cancels]", entries.join(", "))
+        alloc::format!(
+            "Cast which spell? [{}, ? help, Esc cancels]",
+            entries.join(", ")
+        )
     }
 
     /// The spell for `key` if it can be cast now. Otherwise says why not.
@@ -279,17 +308,7 @@ impl DungeonState {
     }
 
     pub(super) fn command_direction(ch: u8) -> Option<(i32, i32)> {
-        match ch {
-            b'h' => Some((-1, 0)),
-            b'l' => Some((1, 0)),
-            b'k' => Some((0, -1)),
-            b'j' => Some((0, 1)),
-            b'y' => Some((-1, -1)),
-            b'u' => Some((1, -1)),
-            b'b' => Some((-1, 1)),
-            b'n' => Some((1, 1)),
-            _ => None,
-        }
+        crate::input::char_direction(ch)
     }
 }
 

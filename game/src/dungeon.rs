@@ -76,6 +76,7 @@ pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
     Drop,
+    Apply,
     Quaff,
     ReadScroll,
     IdentifyTarget,
@@ -151,11 +152,13 @@ pub struct DungeonState {
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_list: bool,
     pub(crate) monster_list: bool,
+    pub(crate) spell_help_open: bool,
     pub(crate) encountered_kinds: u64,
     pub(crate) encountered_names: u16,
     pub(crate) encountered_legends: Vec<u16>,
     pub(crate) monster_page: usize,
     pub(crate) pickup_edit: Option<Vec<u8>>,
+    pub(crate) money_drop_input: Option<Vec<u8>>,
     pub(crate) debug_log: Vec<Vec<u8>>,
     pub(crate) message_serial: u64,
     pub(crate) action_serial: u64,
@@ -164,6 +167,9 @@ pub struct DungeonState {
     pub(crate) message_line_offset: usize,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
+    pub(crate) save_quit_prompt: bool,
+    pub(crate) startup_save_checked: bool,
+    pub(crate) startup_reload_prompt: Option<Vec<u8>>,
     pub(crate) look_cursor: Option<(usize, usize)>,
     pub(crate) fire_mode: bool,
     pub(crate) autorunning: bool,
@@ -263,11 +269,13 @@ impl DungeonState {
             item_prompt: None,
             pickup_list: false,
             monster_list: false,
+            spell_help_open: false,
             encountered_kinds: 0,
             encountered_names: 0,
             encountered_legends: Vec::new(),
             monster_page: 0,
             pickup_edit: None,
+            money_drop_input: None,
             debug_log: Vec::new(),
             message_serial: 0,
             action_serial: 0,
@@ -276,6 +284,9 @@ impl DungeonState {
             message_line_offset: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
+            save_quit_prompt: false,
+            startup_save_checked: false,
+            startup_reload_prompt: None,
             look_cursor: None,
             fire_mode: false,
             autorunning: false,
@@ -463,6 +474,16 @@ impl DungeonState {
                 None => self.set_message("No gear with that letter."),
             },
             ItemPrompt::Drop => {
+                if ch == b'$' {
+                    if self.money == 0 {
+                        self.replace_message("You have no gold to drop.");
+                    } else {
+                        self.money_drop_input = Some(Vec::new());
+                        let prompt = Self::money_drop_prompt(&[]);
+                        self.replace_message(&prompt);
+                    }
+                    return;
+                }
                 let dropped = if self.potion_stack_for_letter(letter).is_some() {
                     self.drop_one_potion(letter)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
@@ -478,6 +499,11 @@ impl DungeonState {
                     self.end_turn();
                 } else {
                     self.set_message("No carried item with that letter.");
+                }
+            }
+            ItemPrompt::Apply => {
+                if self.apply_carried_item(letter) {
+                    self.end_turn();
                 }
             }
             ItemPrompt::Quaff => {
@@ -498,6 +524,12 @@ impl DungeonState {
                 }
             }
             ItemPrompt::CastSpell => {
+                if letter == b'?' {
+                    self.spell_help_open = true;
+                    self.item_prompt = Some(ItemPrompt::CastSpell);
+                    self.replace_message("Spell descriptions: press ? or Esc to close.");
+                    return;
+                }
                 if self.choose_spell(letter) {
                     self.end_turn();
                 }
@@ -951,6 +983,16 @@ impl DungeonState {
         self.item_prompt = None;
         self.pickup_list = false;
         self.monster_list = false;
+        self.spell_help_open = false;
+        self.money_drop_input = None;
+    }
+
+    fn close_spell_help(&mut self) {
+        self.spell_help_open = false;
+        if matches!(self.item_prompt, Some(ItemPrompt::CastSpell)) {
+            let prompt = self.cast_prompt_text();
+            self.replace_message(&prompt);
+        }
     }
 
     fn replace_message(&mut self, text: &str) {
@@ -1409,6 +1451,60 @@ impl GameState for DungeonState {
     fn tick<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) -> TickResult {
         self.apply_options(ctx);
 
+        if !self.startup_save_checked {
+            self.startup_save_checked = true;
+            self.startup_reload_prompt = ctx.console_mut().load_slot();
+        }
+        if let Some(bytes) = self.startup_reload_prompt.take() {
+            self.render_reload_prompt(ctx);
+            if let Some(key) = ctx.poll_key() {
+                match Self::command_char(key) {
+                    Some(b'y') | Some(b'Y') => match crate::save::decode(&bytes) {
+                        Some(loaded) => {
+                            let options = self.options;
+                            let font_dirty = self.font_dirty;
+                            let keymap_dirty = self.keymap_dirty;
+                            *self = loaded;
+                            self.options = options;
+                            self.font_dirty = font_dirty;
+                            self.keymap_dirty = keymap_dirty;
+                            self.startup_save_checked = true;
+                            let deleted = ctx.console_mut().delete_slot();
+                            if deleted {
+                                self.set_message("Game loaded. The save has been deleted.");
+                            } else {
+                                self.set_message(
+                                    "Game loaded, but the save could not be deleted.",
+                                );
+                            }
+                            self.render_current(ctx);
+                        }
+                        None if crate::save::is_other_version(&bytes) => {
+                            self.set_message(
+                                "That save is from another version of the game and cannot be loaded.",
+                            );
+                        }
+                        None => {
+                            self.set_message("Save data is corrupt; starting a new game.");
+                        }
+                    },
+                    Some(b'n') | Some(b'N') => {}
+                    _ => self.startup_reload_prompt = Some(bytes),
+                }
+            } else {
+                self.startup_reload_prompt = Some(bytes);
+            }
+            return TickResult::Continue;
+        }
+
+        if self.save_quit_prompt {
+            self.render_current(ctx);
+            return match ctx.poll_key() {
+                Some(GameKey::Char(b' ')) => TickResult::Quit,
+                _ => TickResult::Continue,
+            };
+        }
+
         if self.choosing_class {
             self.render_class_select(ctx);
             if let Some(key) = ctx.poll_key() {
@@ -1475,33 +1571,53 @@ impl GameState for DungeonState {
         // the key would leave the result invisible until the next wake-up.
         if let Some(key) = key {
             if matches!(key, GameKey::Char(0x1b)) {
-                let cancelling_prompt = self.item_prompt.is_some();
-                let cancelling_fire = self.fire_mode;
-                self.options.menu_open = false;
-                self.options.inventory_open = false;
-                self.options.help_open = false;
-                self.options.debug_open = false;
-                self.item_prompt = None;
-                self.pickup_list = false;
-                self.monster_list = false;
-                self.pickup_edit = None;
-                self.command_buf.clear();
-                self.confirm_quit = false;
-                self.look_cursor = None;
-                self.fire_mode = false;
-                if cancelling_prompt {
-                    self.replace_message("Cancelled.");
-                } else if cancelling_fire {
-                    self.replace_message("Firing cancelled.");
+                if self.spell_help_open {
+                    self.close_spell_help();
+                } else {
+                    let cancelling_prompt =
+                        self.item_prompt.is_some() || self.money_drop_input.is_some();
+                    let cancelling_fire = self.fire_mode;
+                    self.options.menu_open = false;
+                    self.options.inventory_open = false;
+                    self.options.help_open = false;
+                    self.options.debug_open = false;
+                    self.item_prompt = None;
+                    self.pickup_list = false;
+                    self.monster_list = false;
+                    self.spell_help_open = false;
+                    self.pickup_edit = None;
+                    self.money_drop_input = None;
+                    self.command_buf.clear();
+                    self.confirm_quit = false;
+                    self.look_cursor = None;
+                    self.fire_mode = false;
+                    if cancelling_prompt {
+                        self.replace_message("Cancelled.");
+                    } else if cancelling_fire {
+                        self.replace_message("Firing cancelled.");
+                    }
+                }
+            } else if self.spell_help_open {
+                if matches!(
+                    key,
+                    GameKey::Char(b'?')
+                        | GameKey::Char(b'\n')
+                        | GameKey::Char(b'\r')
+                        | GameKey::Char(b' ')
+                ) {
+                    self.close_spell_help();
                 }
             } else if self.look_cursor.is_some() {
                 self.handle_look_cursor(key);
             } else if self.fire_mode {
                 self.fire_mode = false;
-                match key {
-                    GameKey::Move { dx, dy } | GameKey::Run { dx, dy }
-                        if dx != 0 || dy != 0 =>
-                    {
+                let direction = match key {
+                    GameKey::Move { dx, dy } | GameKey::Run { dx, dy } => Some((dx, dy)),
+                    GameKey::Char(ch) => Self::command_direction(ch),
+                    _ => None,
+                };
+                match direction {
+                    Some((dx, dy)) if dx != 0 || dy != 0 => {
                         self.begin_action();
                         if self.player_fire(dx, dy) {
                             self.end_turn();
@@ -1523,6 +1639,8 @@ impl GameState for DungeonState {
                 }
             } else if self.options.debug_open {
                 // The full-screen debug view is modal; D or Esc closes it.
+            } else if self.money_drop_input.is_some() {
+                self.handle_money_drop_input(key);
             } else if self.pickup_edit.is_some() {
                 self.handle_pickup_edit(key, ctx);
             } else if self.confirm_quit {
@@ -1588,6 +1706,10 @@ impl GameState for DungeonState {
                     GameKey::Run { dx, dy } => {
                         self.autorun(dx, dy);
                     }
+                    GameKey::Char(ch) if Self::command_direction(ch).is_some() => {
+                        let (dx, dy) = Self::command_direction(ch).unwrap();
+                        self.player_move(dx, dy);
+                    }
                     GameKey::Char(b',') => {
                         if self.start_pickup() {
                             self.end_turn();
@@ -1622,6 +1744,11 @@ impl GameState for DungeonState {
                         self.item_prompt = Some(ItemPrompt::Unequip);
                         self.replace_message("Unequip which equipped item? [a-z]");
                     }
+                    GameKey::Char(b'a') => {
+                        self.options.inventory_open = true;
+                        self.item_prompt = Some(ItemPrompt::Apply);
+                        self.replace_message("Apply which item? [a-z]");
+                    }
                     GameKey::Char(b'q') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Quaff);
@@ -1644,7 +1771,7 @@ impl GameState for DungeonState {
                     GameKey::Char(b'd') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
-                        self.replace_message("Drop which carried item? [a-z]");
+                        self.replace_message("Drop which carried item? [a-z or $]");
                     }
                     GameKey::Char(b'.') => {
                         self.set_message("You wait.");
@@ -1661,7 +1788,8 @@ impl GameState for DungeonState {
                     GameKey::Char(b'S') => {
                         let bytes = crate::save::encode(self);
                         if ctx.console_mut().save_slot(&bytes) {
-                            self.set_message("Game saved.");
+                            self.save_quit_prompt = true;
+                            self.set_message("Game saved. Press SPACE to quit the game.");
                         } else {
                             self.set_message("No writable save storage found.");
                         }
@@ -1672,10 +1800,19 @@ impl GameState for DungeonState {
                                 Some(loaded) => {
                                     let options = self.options;
                                     let font_dirty = self.font_dirty;
+                                    let keymap_dirty = self.keymap_dirty;
                                     *self = loaded;
                                     self.options = options;
                                     self.font_dirty = font_dirty;
-                                    self.set_message("Game loaded.");
+                                    self.keymap_dirty = keymap_dirty;
+                                    let deleted = ctx.console_mut().delete_slot();
+                                    if deleted {
+                                        self.set_message("Game loaded. The save has been deleted.");
+                                    } else {
+                                        self.set_message(
+                                            "Game loaded, but the save could not be deleted.",
+                                        );
+                                    }
                                     reloaded = true;
                                 }
                                 None if crate::save::is_other_version(&bytes) => self.set_message(

@@ -135,12 +135,12 @@ def test_graphical_console_and_saving():
             disk.seek(SLOT_OFFSET)
             return disk.read(len(SLOT_MAGIC)) == SLOT_MAGIC
 
-    # Let the class selection appear, choose Warrior, save, and quit through
-    # the extended command (shift-3 is '#').
+    # Let the class selection appear, choose Warrior, and save. Saving now
+    # asks for SPACE to quit, which also ends the run for the reload test.
     time.sleep(0.5)
     keys("w", "shift-s")
     machine.wait_until(slot_written, "the game was not saved to disk")
-    keys("shift-3", "q", "u", "i", "t", "ret", "y")
+    keys("spc")
     machine.expect_exit()
     monitor.close()
 
@@ -148,7 +148,7 @@ def test_graphical_console_and_saving():
 def test_serial_console_and_loading():
     machine = Machine("-monitor", "none")
     machine.expect(b"falling back to UART serial console")
-    machine.expect(b"Choose a character class")
+    machine.expect(b"Reload the saved game?")
 
     def type_and_expect(typed, *texts):
         # Only changes are sent, so ask for the whole screen.
@@ -157,8 +157,7 @@ def test_serial_console_and_loading():
         for text in texts:
             machine.expect(text, start)
 
-    type_and_expect(b"z", b"Wizard")
-    type_and_expect(b"L", b"Game loaded.", b"Warrior")
+    type_and_expect(b"y", b"Game loaded.", b"Warrior")
     machine.process.stdin.write(b"#quit\ny")
     machine.expect_exit()
 

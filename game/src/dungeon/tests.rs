@@ -6413,9 +6413,12 @@ fn every_item_has_weight_and_strength_sets_carrying_capacity() {
     assert!(ItemKind::PlateArmor.weight() > ItemKind::Potion.weight());
     let mut state = DungeonState::new_with_seed(213);
     state.strength = 10;
-    assert_eq!(state.max_carry_weight(), 20);
+    assert_eq!(state.max_carry_weight(), 22);
     state.strength = 15;
-    assert_eq!(state.max_carry_weight(), 30);
+    assert_eq!(state.max_carry_weight(), 33);
+    state.level = 6;
+    assert_eq!(state.max_carry_weight(), 38);
+    state.level = 1;
 
     state.inventory.clear();
     state.equipment = [None; SLOT_COUNT];
@@ -6455,7 +6458,7 @@ fn overweight_penalizes_speed_and_shows_in_status_line() {
     assert_eq!(state.effective_speed(), 10);
     assert_eq!(state.condition_status(), None);
 
-    // Carry 21 weight units against a capacity of 20.
+    // Carry 23 weight units against a capacity of 22.
     let mut armor = Gear::new(ItemKind::PlateArmor);
     armor.letter = b'a';
     state.equipment[GearSlot::Armor.index()] = Some(armor);
@@ -6468,14 +6471,14 @@ fn overweight_penalizes_speed_and_shows_in_status_line() {
     let mut lantern = Gear::new(ItemKind::Lantern);
     lantern.letter = b'd';
     state.equipment[GearSlot::Head.index()] = Some(lantern);
-    // plate 9 + tower shield 5 + sword 3 + lantern 2 = 19; add two potions.
+    // plate 9 + tower shield 5 + sword 3 + lantern 2 = 19; add four potions.
     state.potion_stacks.push(PotionStack {
         kind: ItemKind::Potion,
-        count: 2,
+        count: 4,
         letter: b'e',
         myth_id: 0,
     });
-    assert_eq!(state.carried_weight(), 21);
+    assert_eq!(state.carried_weight(), 23);
     assert!(state.is_overweight());
     assert_eq!(state.encumbrance_speed_penalty(), 1);
     assert_eq!(state.effective_speed(), 9);
@@ -8673,4 +8676,449 @@ fn thread_schedules_use_normal_run_floors() {
             }
         }
     }
+}
+
+#[test]
+fn dropping_money_prompts_for_amount_and_places_gold() {
+    let mut state = DungeonState::new_with_seed(15);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.money = 250;
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"d");
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::Drop)));
+    tick_keys(&mut state, b"$");
+    assert!(state.money_drop_input.is_some());
+    let (lines, _) = state.wrapped_message_page();
+    assert!(lines
+        .iter()
+        .any(|line| line.text.contains("Drop how many coins")));
+    tick_keys(&mut state, b"2");
+    tick_keys(&mut state, b"5");
+    let (lines, _) = state.wrapped_message_page();
+    assert!(lines.iter().any(|line| line.text.contains("25_")));
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.money, 225);
+    assert_eq!(state.turn, turn_before + 1);
+    assert!(state.money_drop_input.is_none());
+    assert!(state.items.iter().any(|item| {
+        item.kind == ItemKind::Gold
+            && item.amount == 25
+            && item.x == state.px
+            && item.y == state.py
+    }));
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("You drop 25 gold"), "{msg}");
+
+    state.items.clear();
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"d");
+    tick_keys(&mut state, b"$");
+    tick_keys(&mut state, b"9");
+    tick_keys(&mut state, b"9");
+    tick_keys(&mut state, b"9");
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.money, 225);
+    assert_eq!(state.turn, turn_before);
+    assert!(state.money_drop_input.is_some());
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("only have 225 gold"), "{msg}");
+    tick_keys(&mut state, b"\x08");
+    tick_keys(&mut state, b"\x08");
+    tick_keys(&mut state, b"\x08");
+    tick_keys(&mut state, b"9");
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.money, 216);
+    assert_eq!(state.turn, turn_before + 1);
+
+    let mut big = DungeonState::new_with_seed(16);
+    big.money = 70_000;
+    big.items.clear();
+    assert!(big.drop_money(70_000));
+    assert_eq!(big.money, 0);
+    assert_eq!(big.items.len(), 2);
+    assert_eq!(
+        big.items.iter().map(|item| item.amount as u32).sum::<u32>(),
+        70_000
+    );
+    assert!(big.items.iter().all(|item| item.kind == ItemKind::Gold));
+}
+
+#[test]
+fn cast_prompt_question_mark_opens_spell_description_overlay() {
+    let mut state = DungeonState::new_with_seed(358);
+    state.select_class(CharacterClass::Wizard);
+    state.monsters.clear();
+    tick_keys(&mut state, b"c");
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+    let prompt = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(prompt.contains("? help"), "{prompt}");
+    tick_keys(&mut state, b"?");
+    assert!(state.spell_help_open);
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+
+    let render = |state: &DungeonState| screen(|ctx| state.render_spell_help(ctx));
+    let text = render(&state);
+    assert!(text.contains("SPELLS -- Wizard level 1"), "{text}");
+    assert!(text.contains("Magic Missile"), "{text}");
+    assert!(text.contains("1d4 + level + INT/4 force"), "{text}");
+    assert!(text.contains("Shield") && text.contains("Lv2"), "{text}");
+    assert!(text.contains("(locked)"), "{text}");
+    assert!(!text.contains("Fireball"), "{text}");
+    assert!(text.contains("Press ? or Esc"), "{text}");
+
+    // Closing the overlay returns to the cast prompt.
+    tick_keys(&mut state, b"?");
+    assert!(!state.spell_help_open);
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+    let prompt = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(prompt.contains("Cast which spell?"), "{prompt}");
+    tick_keys(&mut state, &[0x1b]);
+    assert!(state.item_prompt.is_none());
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert_eq!(msg, "Cancelled.");
+
+    // Path abilities and cooldown-based abilities are described too.
+    let mut arcanist = DungeonState::new_with_seed(359);
+    arcanist.select_class(CharacterClass::Wizard);
+    arcanist.level = 10;
+    arcanist.select_path(ClassPath::Arcanist);
+    arcanist.monsters.clear();
+    tick_keys(&mut arcanist, b"c");
+    arcanist.acknowledge_messages();
+    tick_keys(&mut arcanist, b"?");
+    assert!(arcanist.spell_help_open);
+    let text = render(&arcanist);
+    assert!(text.contains("SPELLS -- Arcanist level 10"), "{text}");
+    assert!(text.contains("Fireball"), "{text}");
+    assert!(text.contains("3d6 + level/2 fire"), "{text}");
+    tick_keys(&mut arcanist, &[0x1b]);
+    assert!(!arcanist.spell_help_open);
+    assert!(matches!(arcanist.item_prompt, Some(ItemPrompt::CastSpell)));
+
+    let mut berserker = DungeonState::new_with_seed(360);
+    berserker.select_class(CharacterClass::Warrior);
+    berserker.level = 10;
+    berserker.select_path(ClassPath::Berserker);
+    berserker.monsters.clear();
+    tick_keys(&mut berserker, b"c");
+    berserker.acknowledge_messages();
+    tick_keys(&mut berserker, b"?");
+    assert!(berserker.spell_help_open);
+    let text = render(&berserker);
+    assert!(text.contains("Rage"), "{text}");
+    assert!(text.contains("cooldown"), "{text}");
+}
+
+#[test]
+fn whetstone_applies_once_for_plus_two_up_to_five_without_breaking() {
+    let whetstone_id = MYTH_ITEMS
+        .iter()
+        .position(|def| def.name == WHETSTONE_MYTH_NAME)
+        .unwrap() as u16
+        + 1;
+    let make_state = |bonus: u8, weapon: bool| {
+        let mut state = DungeonState::new_with_seed(389);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.inventory.clear();
+        state.potion_stacks.clear();
+        state.scroll_stacks.clear();
+        state.food_stacks.clear();
+        state.equipment = [None; SLOT_COUNT];
+        state.potion_stacks.push(PotionStack {
+            kind: ItemKind::Potion,
+            count: 1,
+            letter: b'a',
+            myth_id: whetstone_id,
+        });
+        if weapon {
+            let mut sword = Gear::with_bonus(ItemKind::IronLongsword, bonus);
+            sword.letter = b'b';
+            state.equipment[GearSlot::RightHand.index()] = Some(sword);
+        }
+        state
+    };
+
+    let mut state = make_state(3, true);
+    let turn_before = state.turn;
+    tick_keys(&mut state, b"a");
+    assert!(matches!(state.item_prompt, Some(ItemPrompt::Apply)));
+    tick_keys(&mut state, b"a");
+    assert!(state.potion_stacks.is_empty());
+    assert_eq!(
+        state.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+        5
+    );
+    assert!(
+        state.equipment[GearSlot::RightHand.index()]
+            .unwrap()
+            .bonus_known
+    );
+    assert_eq!(state.turn, turn_before + 1);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Whetstone") && msg.contains("+5"), "{msg}");
+
+    // The cap is +5: a +4 weapon rises only one point, and +5 refuses.
+    let mut capped = make_state(4, true);
+    assert!(capped.apply_carried_item(b'a'));
+    assert_eq!(
+        capped.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+        5
+    );
+    assert!(capped.potion_stacks.is_empty());
+
+    let mut at_max = make_state(5, true);
+    assert!(!at_max.apply_carried_item(b'a'));
+    assert_eq!(
+        at_max.equipment[GearSlot::RightHand.index()].unwrap().bonus,
+        5
+    );
+    assert_eq!(at_max.potion_stacks.len(), 1);
+    let msg = core::str::from_utf8(at_max.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("already enchanted to +5"), "{msg}");
+
+    // No wielded weapon leaves the whetstone unused.
+    let mut unarmed = make_state(0, false);
+    assert!(!unarmed.apply_carried_item(b'a'));
+    assert_eq!(unarmed.potion_stacks.len(), 1);
+    let msg = core::str::from_utf8(unarmed.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("must wield a weapon"), "{msg}");
+
+    // It cannot be quaffed, and examining it explains how to use it.
+    let mut examined = make_state(0, false);
+    assert!(!examined.quaff_potion(b'a'));
+    assert_eq!(examined.potion_stacks.len(), 1);
+    let msg = core::str::from_utf8(examined.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("apply it with a"), "{msg}");
+    let text = examined.examine_item(b'a').unwrap();
+    assert!(text.contains("Whetstone of Tudwal Tudglyd"), "{text}");
+    assert!(text.contains("Apply it with a"), "{text}");
+}
+
+#[test]
+fn item_descriptions_do_not_name_mythology_sources() {
+    let banned = [
+        "mythology",
+        "myth",
+        "myths",
+        "folklore",
+        "religion",
+        "religions",
+        "romance",
+        "legend",
+        "legends",
+        "tradition",
+        "traditions",
+        "norse",
+        "greek",
+        "roman",
+        "egypt",
+        "egyptian",
+        "japanese",
+        "hindu",
+        "irish",
+        "british",
+        "mesoamerica",
+        "mesoamerican",
+        "chinese",
+        "celtic",
+        "persian",
+        "arabic",
+        "yoruba",
+        "slavic",
+        "jewish",
+        "christian",
+        "islamic",
+        "buddhist",
+    ];
+    for description in UNIQUE_ITEMS
+        .iter()
+        .map(|def| def.description)
+        .chain(MYTH_ITEMS.iter().map(|def| def.description))
+    {
+        for word in description.split(|ch: char| !ch.is_ascii_alphabetic()) {
+            let lower = word.to_ascii_lowercase();
+            assert!(
+                !banned.contains(&lower.as_str()),
+                "item description names a mythology source: {description}"
+            );
+        }
+    }
+}
+
+struct SaveConsole {
+    keys: Vec<u8>,
+    save: Option<Vec<u8>>,
+    deleted: bool,
+}
+
+impl Console for SaveConsole {
+    fn write_byte(&mut self, _byte: u8) {}
+
+    fn poll_byte(&mut self) -> Option<u8> {
+        if self.keys.is_empty() {
+            None
+        } else {
+            Some(self.keys.remove(0))
+        }
+    }
+
+    fn save_slot(&mut self, bytes: &[u8]) -> bool {
+        self.save = Some(bytes.to_vec());
+        true
+    }
+
+    fn load_slot(&mut self) -> Option<Vec<u8>> {
+        self.save.clone()
+    }
+
+    fn delete_slot(&mut self) -> bool {
+        self.deleted = true;
+        self.save = None;
+        true
+    }
+}
+
+#[test]
+fn saving_prompts_space_to_quit_and_startup_offers_one_shot_reload() {
+    let mut state = DungeonState::new_with_seed(390);
+    state.select_class(CharacterClass::Wizard);
+    state.money = 77;
+    state.turn = 12;
+    let mut console = SaveConsole {
+        keys: b"S".to_vec(),
+        save: None,
+        deleted: false,
+    };
+    {
+        let mut ctx = BTerm::new(&mut console);
+        assert!(matches!(state.tick(&mut ctx), TickResult::Continue));
+    }
+    assert!(state.save_quit_prompt);
+    let saved_bytes = console.save.clone().expect("save should be stored");
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Game saved"), "{msg}");
+    assert!(msg.contains("SPACE"), "{msg}");
+
+    console.keys.push(b' ');
+    {
+        let mut ctx = BTerm::new(&mut console);
+        assert!(matches!(state.tick(&mut ctx), TickResult::Quit));
+    }
+
+    let mut fresh = DungeonState::new_with_seed(391);
+    let mut startup = SaveConsole {
+        keys: Vec::new(),
+        save: Some(saved_bytes.clone()),
+        deleted: false,
+    };
+    let screen = {
+        let mut ctx = BTerm::new(&mut startup);
+        assert!(matches!(fresh.tick(&mut ctx), TickResult::Continue));
+        ctx.screen_text()
+    };
+    assert!(screen.contains("Reload the saved game?"), "{screen}");
+    assert!(fresh.choosing_class);
+    assert!(startup.save.is_some());
+
+    startup.keys.push(b'n');
+    {
+        let mut ctx = BTerm::new(&mut startup);
+        assert!(matches!(fresh.tick(&mut ctx), TickResult::Continue));
+    }
+    assert!(startup.save.is_some());
+    assert!(fresh.choosing_class);
+
+    let mut loaded = DungeonState::new_with_seed(392);
+    let mut accept = SaveConsole {
+        keys: b"y".to_vec(),
+        save: Some(saved_bytes),
+        deleted: false,
+    };
+    {
+        let mut ctx = BTerm::new(&mut accept);
+        assert!(matches!(loaded.tick(&mut ctx), TickResult::Continue));
+    }
+    assert_eq!(loaded.class, CharacterClass::Wizard);
+    assert_eq!(loaded.money, 77);
+    assert_eq!(loaded.turn, 12);
+    assert!(!loaded.choosing_class);
+    assert!(accept.deleted);
+    assert!(accept.save.is_none());
+    let msg = core::str::from_utf8(loaded.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Game loaded") && msg.contains("deleted"), "{msg}");
+
+    accept.keys.clear();
+    {
+        let mut ctx = BTerm::new(&mut accept);
+        assert!(matches!(loaded.tick(&mut ctx), TickResult::Continue));
+    }
+    assert!(loaded.startup_save_checked);
+    assert!(loaded.startup_reload_prompt.is_none());
+}
+
+#[test]
+fn identify_prompt_whitens_unidentified_and_grays_identified_items() {
+    let mut state = DungeonState::new_with_seed(288);
+    state.select_class(CharacterClass::Warrior);
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.money = 50;
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollEnchantArmor,
+        count: 1,
+        letter: b'c',
+    });
+    state.mark_scroll_identified(ItemKind::ScrollEnchantArmor);
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollIdentify,
+        count: 1,
+        letter: b'd',
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodRation,
+        count: 1,
+        letter: b'e',
+        myth_id: 0,
+    });
+    let mut hidden_weapon = Gear::with_bonus(ItemKind::IronLongsword, 2);
+    hidden_weapon.bonus_known = false;
+    hidden_weapon.letter = b'f';
+    state.inventory.push(hidden_weapon);
+    let mut known_weapon = Gear::with_bonus(ItemKind::IronLongsword, 2);
+    known_weapon.letter = b'g';
+    state.inventory.push(known_weapon);
+    let mut hidden_armor = Gear::with_bonus(ItemKind::LeatherArmor, 1);
+    hidden_armor.bonus_known = false;
+    hidden_armor.letter = b'h';
+    state.equipment[GearSlot::Armor.index()] = Some(hidden_armor);
+    let mut known_shield = Gear::with_bonus(ItemKind::SteelShield, 1);
+    known_shield.letter = b'i';
+    state.equipment[GearSlot::LeftHand.index()] = Some(known_shield);
+    state.options.inventory_open = true;
+    state.item_prompt = Some(ItemPrompt::IdentifyTarget);
+
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    assert!(text.contains("\x1b[90m$ - 50 gold"), "{text}");
+    assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
+    assert!(text.contains("\x1b[90mc - "), "{text}");
+    assert!(text.contains("d - ") && !text.contains("\x1b[90md - "), "{text}");
+    assert!(text.contains("\x1b[90me - food ration"), "{text}");
+    assert!(text.contains("f - iron longsword"), "{text}");
+    assert!(!text.contains("\x1b[90mf - iron longsword"), "{text}");
+    assert!(text.contains("\x1b[90mg - iron longsword +2"), "{text}");
+    assert!(text.contains("h - Armor: leather armor"), "{text}");
+    assert!(!text.contains("\x1b[90mh - Armor: leather armor"), "{text}");
+    assert!(text.contains("\x1b[90mi - LH: steel shield +1"), "{text}");
 }

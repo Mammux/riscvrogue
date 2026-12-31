@@ -264,24 +264,28 @@ impl DungeonState {
         self.replace_message(&description);
     }
 
+    fn move_look_cursor(&mut self, dx: i32, dy: i32) {
+        let Some((cx, cy)) = self.look_cursor else {
+            return;
+        };
+        let nx = (cx as i32 + dx).clamp(0, W as i32 - 1) as usize;
+        let ny = (cy as i32 + dy).clamp(0, H as i32 - 1) as usize;
+        self.look_cursor = Some((nx, ny));
+        let description = self.describe_look_at(nx, ny);
+        self.replace_message(&description);
+    }
+
     pub(super) fn handle_look_cursor(&mut self, key: GameKey) {
         match key {
             GameKey::Move { dx, dy } | GameKey::Run { dx, dy } => {
-                let Some((cx, cy)) = self.look_cursor else {
-                    return;
-                };
-                let nx = (cx as i32 + dx).clamp(0, W as i32 - 1) as usize;
-                let ny = (cy as i32 + dy).clamp(0, H as i32 - 1) as usize;
-                self.look_cursor = Some((nx, ny));
-                let description = self.describe_look_at(nx, ny);
-                self.replace_message(&description);
+                self.move_look_cursor(dx, dy);
             }
-            GameKey::Char(0x1b)
-            | GameKey::Char(b'/')
-            | GameKey::Char(b'\n')
-            | GameKey::Char(b'\r')
-            | GameKey::Char(b' ') => {
-                self.look_cursor = None;
+            GameKey::Char(ch) => {
+                if let Some((dx, dy)) = DungeonState::command_direction(ch) {
+                    self.move_look_cursor(dx, dy);
+                } else if matches!(ch, 0x1b | b'/' | b'\n' | b'\r' | b' ') {
+                    self.look_cursor = None;
+                }
             }
             GameKey::Quit => {
                 self.look_cursor = None;
