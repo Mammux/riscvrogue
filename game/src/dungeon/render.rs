@@ -982,6 +982,11 @@ impl DungeonState {
         );
         write!(
             ctx,
+            " Patron relations: {}\n",
+            self.god.relation_summary()
+        );
+        write!(
+            ctx,
             " Prayer: {}\n",
             self.god.prayer_help()
         );

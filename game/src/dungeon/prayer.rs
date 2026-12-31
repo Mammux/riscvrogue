@@ -12,6 +12,25 @@ pub(super) const GOD_STANDING_START: i32 = 0;
 pub(super) const PRAY_EARLY_STANDING_PENALTY: i32 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum GodRelation {
+    Enemy,
+    Neutral,
+    Friend,
+    Family,
+}
+
+impl GodRelation {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Enemy => "enemy",
+            Self::Neutral => "neutral",
+            Self::Friend => "friend",
+            Self::Family => "family",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum God {
     Dawnmother = 0,
@@ -94,6 +113,51 @@ impl God {
             Self::Brigid => "heals 30% HP, cures ailments, sates hunger",
             Self::Maui => "heals 20% HP, sates hunger, grants Bless",
         }
+    }
+
+    /// Notable ties between patron gods. All unlisted pairs are neutral.
+    pub(crate) fn relationships(self) -> &'static [(GodRelation, God)] {
+        match self {
+            Self::Dawnmother => &[(GodRelation::Enemy, Self::Duskfather)],
+            Self::Duskfather => &[(GodRelation::Enemy, Self::Dawnmother)],
+            Self::Zeus => &[(GodRelation::Enemy, Self::Shango)],
+            Self::Shango => &[(GodRelation::Enemy, Self::Zeus)],
+            Self::Odin => &[(GodRelation::Friend, Self::Brigid)],
+            Self::Brigid => &[(GodRelation::Friend, Self::Odin)],
+            Self::Hanuman => &[(GodRelation::Friend, Self::Maui)],
+            Self::Maui => &[(GodRelation::Friend, Self::Hanuman)],
+            Self::Ishtar => &[(GodRelation::Friend, Self::Quetzalcoatl)],
+            Self::Quetzalcoatl => &[(GodRelation::Friend, Self::Ishtar)],
+            Self::Ra => &[(GodRelation::Family, Self::Amaterasu)],
+            Self::Amaterasu => &[(GodRelation::Family, Self::Ra)],
+        }
+    }
+
+    pub(crate) fn relation_to(self, other: Self) -> GodRelation {
+        if self == other {
+            return GodRelation::Neutral;
+        }
+        self.relationships()
+            .iter()
+            .find(|(_, god)| *god == other)
+            .map(|(relation, _)| *relation)
+            .unwrap_or(GodRelation::Neutral)
+    }
+
+    pub(crate) fn relation_summary(self) -> alloc::string::String {
+        let mut text = alloc::string::String::new();
+        for (relation, god) in self.relationships() {
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            text.push_str(relation.label());
+            text.push(' ');
+            text.push_str(god.label());
+        }
+        if text.is_empty() {
+            text.push_str("none");
+        }
+        text
     }
 
     pub(crate) fn favored_alignment(self) -> Option<Alignment> {

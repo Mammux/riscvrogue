@@ -9263,7 +9263,33 @@ fn patron_blessed_and_cursed_gear_affects_standing() {
     }
     assert_eq!(state.god_standing, 1);
 
-    // A blessing from another god does not please the patron.
+    assert_eq!(
+        God::Dawnmother.relation_to(God::Duskfather),
+        GodRelation::Enemy
+    );
+    assert_eq!(
+        God::Duskfather.relation_to(God::Dawnmother),
+        GodRelation::Enemy
+    );
+    assert_eq!(God::Odin.relation_to(God::Brigid), GodRelation::Friend);
+    assert_eq!(God::Ra.relation_to(God::Amaterasu), GodRelation::Family);
+    assert_eq!(God::Dawnmother.relation_to(God::Ra), GodRelation::Neutral);
+
+    // A weapon blessed by an enemy of the patron offends the patron just as a
+    // weapon cursed by the patron does.
+    state.god = God::Duskfather;
+    state.god_standing = 0;
+    state.turn = 0;
+    for _ in 0..10 {
+        state.end_turn();
+    }
+    assert_eq!(state.god_standing, -1);
+
+    // A blessing from a neutral god has no effect.
+    let mut neutral = Gear::with_bonus(ItemKind::IronLongsword, 1);
+    neutral.blessing = Blessing::Blessed(God::Odin);
+    neutral.letter = b'a';
+    state.equipment[GearSlot::RightHand.index()] = Some(neutral);
     state.god = God::Duskfather;
     state.god_standing = 0;
     state.turn = 0;
@@ -9271,6 +9297,31 @@ fn patron_blessed_and_cursed_gear_affects_standing() {
         state.end_turn();
     }
     assert_eq!(state.god_standing, 0);
+
+    // Friends and family are treated like the patron's own blessing.
+    let mut friend = Gear::with_bonus(ItemKind::IronLongsword, 1);
+    friend.blessing = Blessing::Blessed(God::Brigid);
+    friend.letter = b'a';
+    state.equipment[GearSlot::RightHand.index()] = Some(friend);
+    state.god = God::Odin;
+    state.god_standing = 0;
+    state.turn = 0;
+    for _ in 0..10 {
+        state.end_turn();
+    }
+    assert_eq!(state.god_standing, 1);
+
+    let mut family = Gear::with_bonus(ItemKind::IronLongsword, 1);
+    family.blessing = Blessing::Blessed(God::Amaterasu);
+    family.letter = b'a';
+    state.equipment[GearSlot::RightHand.index()] = Some(family);
+    state.god = God::Ra;
+    state.god_standing = 0;
+    state.turn = 0;
+    for _ in 0..10 {
+        state.end_turn();
+    }
+    assert_eq!(state.god_standing, 1);
 
     // A curse from the patron angers them.
     state.god = God::Dawnmother;

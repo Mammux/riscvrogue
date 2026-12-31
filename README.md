@@ -515,9 +515,19 @@ Examining an identified item also names the god responsible. Trying to remove
 a cursed equipped item reveals that it cannot be removed.
 
 Every 10 turns, equipped gear blessed by your own patron god raises your
-standing with that god by 1, while equipped gear cursed by your patron lowers
-it by 1. Gear blessed or cursed by another god does not affect your standing.
-Standing is shown in the debug overlay and by `#conduct`.
+standing with that god by 1. Gear blessed by a friend or family member of your
+patron also raises standing by 1, while gear blessed by an enemy of your patron
+lowers it by 1, just like gear cursed by your patron. Curses from other gods
+and blessings from neutral gods do not affect standing. Standing is shown in
+the debug overlay and by `#conduct`.
+
+Most gods are neutral toward one another, but some have notable ties:
+
+- **Enemies:** Dawnmother and Duskfather; Zeus and Shango.
+- **Friends:** Odin and Brigid; Hanuman and Maui; Ishtar and Quetzalcoatl.
+- **Family:** Ra and Amaterasu.
+
+All other god pairs are neutral.
 
 An unidentified weapon's enhancement does not apply to attack rolls or damage,
 and unidentified armor still grants its ordinary base AC but not its hidden
@@ -1229,8 +1239,8 @@ There is also a 2% chance that a successful `#pray` blesses an eligible
 unblessed melee weapon you are wielding with your patron god's blessing; this
 immediately identifies the weapon. Cursed gear cannot be blessed by prayer.
 Blessings and curses persist through pickup, dropping, and saving, and using
-gear marked by your patron changes your standing with that god as described
-above.
+gear marked by your patron, their friends or family, or their enemies changes
+your standing with your patron as described above.
 
 ## Class paths (level 10)
 

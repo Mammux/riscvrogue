@@ -662,9 +662,10 @@ impl DungeonState {
             self.piety.clamp(0, 100)
         ));
         lines.push(alloc::format!(
-            "Patron: {}  Standing: {}.",
+            "Patron: {}  Standing: {}. Relations: {}.",
             self.god.label(),
-            self.god_standing
+            self.god_standing,
+            self.god.relation_summary()
         ));
         lines
     }
@@ -677,6 +678,19 @@ impl DungeonState {
         for gear in self.equipment.iter().flatten() {
             match gear.blessing {
                 Blessing::Blessed(god) if god == self.god => delta += 1,
+                Blessing::Blessed(god)
+                    if matches!(
+                        self.god.relation_to(god),
+                        GodRelation::Friend | GodRelation::Family
+                    ) =>
+                {
+                    delta += 1;
+                }
+                Blessing::Blessed(god)
+                    if self.god.relation_to(god) == GodRelation::Enemy =>
+                {
+                    delta -= 1;
+                }
                 Blessing::Cursed(god) if god == self.god => delta -= 1,
                 _ => {}
             }
@@ -688,10 +702,9 @@ impl DungeonState {
         self.god_standing = (self.god_standing + delta).clamp(-100, 100);
         if self.god_standing != before {
             self.record_debug(alloc::format!(
-                "{} {} by equipped {} gear; standing {} -> {}.",
+                "{} {} by equipped gear; standing {} -> {}.",
                 self.god.label(),
                 if delta > 0 { "is pleased" } else { "is displeased" },
-                if delta > 0 { "blessed" } else { "cursed" },
                 before,
                 self.god_standing
             ));
