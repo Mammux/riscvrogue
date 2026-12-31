@@ -14,8 +14,8 @@ the device tree and isolates board-specific addresses behind drivers.
 ## What is implemented
 
 - **Runtime:** trap entry/exit, timer interrupts through the SBI timer
-  extension, a monotonic millisecond clock, and a non-blocking game loop with
-  idle `wfi` waits. Secondary harts are parked before touching shared state.
+  extension, a monotonic millisecond clock, and a game loop that sleeps with
+  `wfi` until a key or deadline interrupts it. Secondary harts are parked before touching shared state.
 - **Device tree:** a bounded FDT parser discovers RAM, timebase frequency,
   PLIC/UART addresses, and UART interrupt routing.
 - **Console and input:** NS16550 UART output plus interrupt-driven receive via
@@ -23,12 +23,13 @@ the device tree and isolates board-specific addresses behind drivers.
   UART is the fallback console. The kernel renders a fixed logical canvas
   (640x400 for 8x8 fonts, 720x560 for the 80x40 9x14 layout) and uniformly
   scales it inside the guest into a scanout sized to the host physical
-  display, preserving aspect ratio with letterboxing. Input bytes and key
+  display, preserving aspect ratio with letterboxing. The game sends only the
+  characters that changed, and only their rows are drawn again. Input bytes and key
   events feed the same console interface.
 - **Memory:** physical frame allocation from discovered RAM, a higher-half
   kernel (`0xffffffff80200000`, loaded at `0x80200000`), Sv39 page tables with
   W^X kernel mappings, non-executable data/heap, and guard pages around the
-  kernel stack. Device DMA uses the low identity map.
+  kernel stack. Device DMA uses frames in the low identity map.
 - **Game:** seeded procedural dungeons, field-of-view and explored tiles,
   turn-based monster AI, multiple monster kinds, items, gold, healing
   potions, level-scaled randomized gear (specific materials and types),
@@ -39,7 +40,7 @@ the device tree and isolates board-specific addresses behind drivers.
 - **Storage:** a VirtIO block driver with two alternating raw save slots,
   sequence numbers, and checksums. No filesystem is required.
 - **Tests:** host unit tests for game rules and save encoding, plus a headless
-  QEMU boot-and-quit smoke test.
+  QEMU test that saves a game, boots again and loads it.
 
 ## Non-goals (for now)
 
@@ -65,7 +66,8 @@ riscvrogue/
 ├── .github/workflows/ci.yml
 ├── scripts/
 │   ├── test-host.sh        # host-side game/save tests
-│   └── smoke-qemu.sh       # headless boot + quit check
+│   ├── smoke-qemu.sh       # headless boot, save, and load check
+│   └── run-qemu.sh         # opens the game in a window
 ├── kernel/
 │   ├── linker.ld           # high-half VMA, low physical load addresses
 │   └── src/
@@ -75,6 +77,7 @@ riscvrogue/
 │       ├── timer.rs        # SBI timer + `time` CSR clock
 │       ├── plic.rs         # PLIC S-mode context
 │       ├── uart.rs         # interrupt-driven NS16550 driver
+│       ├── virtio.rs       # DMA memory and device lookup for VirtIO
 │       ├── gfx_console.rs  # VirtIO GPU + keyboard framebuffer console
 │       ├── storage.rs      # VirtIO block + two-slot save store
 │       ├── paging.rs       # frame allocator + Sv39 W^X mappings
@@ -83,20 +86,20 @@ riscvrogue/
 └── game/
     ├── src/
     │   ├── lib.rs
-    │   ├── engine.rs       # BTerm, GameState, event/deadline loop
-    │   ├── dungeon.rs      # world, turns, combat, items, levels
+    │   ├── engine.rs       # BTerm screen, GameState, event/deadline loop
+    │   ├── dungeon.rs      # game state, turns, commands
+    │   ├── dungeon/        # items, spells, monsters, levels, screens, ...
     │   ├── save.rs         # versioned checksummed save codec
     │   ├── rng.rs          # serializable deterministic RNG
     │   ├── input.rs
-    │   ├── io.rs           # Console trait and output macros
-    │   └── map.rs
+    │   └── io.rs           # Console trait and output macros
     └── Cargo.toml
 ```
 
 ## Building and running
 
-Prerequisites: a recent Rust nightly (pinned by `rust-toolchain.toml`) and
-`qemu-system-riscv64`.
+Prerequisites: `rustup`, which installs the nightly compiler that
+`rust-toolchain.toml` names, and `qemu-system-riscv64`.
 
 ```sh
 cargo build -p kernel
@@ -104,13 +107,19 @@ cargo run -p kernel
 ```
 
 The default QEMU runner opens a normal graphical window with VirtIO GPU and
-VirtIO keyboard. It detects the host physical display resolution (macOS
-`system_profiler`, overridable with `RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
+VirtIO keyboard on macOS and Linux. It detects the host physical display
+resolution (with `system_profiler` or `xrandr`, overridable with
+`RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
 passes it to the VirtIO GPU as its preferred EDID mode. The guest queries that
 mode, uses it as the emulated screen resolution, and scales its logical text
 canvas internally with aspect-preserving letterboxing instead of relying on
 QEMU full-screen stretching. Without those devices the kernel falls back to
 the UART console on the serial port.
+
+The runner uses the first of QEMU's `cocoa`, `gtk` and `sdl` windows that is
+available; set `RISCVROGUE_DISPLAY` to choose another. With
+`RISCVROGUE_DISPLAY=none`, or on Linux without a graphical session, the game
+runs in the terminal. `Ctrl-L` paints the whole screen again there.
 
 ### Persistent saves
 

@@ -471,7 +471,7 @@ pub(super) static ITEMS: [ItemDef; 91] = [
         plural: "potions of cure disease", min_depth: 3, ..POTION
     },
     ItemDef {
-        kind: ItemKind::BootsOfSwiftness, name: "boots of swiftness", article: "a", min_depth: 6,
+        kind: ItemKind::BootsOfSwiftness, name: "boots of swiftness", article: "a pair of", min_depth: 6,
         magic: true, speed_bonus: 2, ..BOOTS
     },
     ItemDef {
