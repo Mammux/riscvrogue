@@ -716,6 +716,21 @@ gold glyphs and their own names in combat messages:
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
 
+## Death recap, bones, and scoreboards
+
+When you die, the death screen shows a recap with the cause of death, final
+class and level, depth, turns, gold, XP, alignment, piety, intact conducts, and
+a final score. Score is computed from depth, level, gold, XP, piety, and intact
+conducts (`depth*100 + level*75 + gold + XP/10 + piety + intact*25`).
+
+The death also writes a persistent **bones record** (depth, class, level, gold,
+score, and killer summary) and updates a persistent top-10 **scoreboard** in
+kernel block storage. On a later run, when you reach the depth stored in the
+bones record, you find a pile of old bones, some gold, and a hostile skeleton
+that has risen from the fallen adventurer. The death screen displays the top
+five scores from the scoreboard once a run has ended. Bones and score records
+are checksummed; storage failures do not block gameplay.
+
 ## Skills and progression
 
 Each level-up grants one skill point (in addition to HP, mana, and level

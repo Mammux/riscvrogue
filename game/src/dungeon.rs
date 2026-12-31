@@ -3077,6 +3077,40 @@ pub(crate) struct Shop {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DeathRecap {
+    pub(crate) class_title: alloc::string::String,
+    pub(crate) level: u32,
+    pub(crate) depth: u32,
+    pub(crate) turn: u64,
+    pub(crate) gold: u32,
+    pub(crate) xp: i32,
+    pub(crate) score: u32,
+    pub(crate) killer: alloc::string::String,
+    pub(crate) alignment: Alignment,
+    pub(crate) piety: i32,
+    pub(crate) conducts_intact: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BonesRecord {
+    pub(crate) depth: u32,
+    pub(crate) class: CharacterClass,
+    pub(crate) level: u32,
+    pub(crate) gold: u32,
+    pub(crate) score: u32,
+    pub(crate) killer: alloc::string::String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ScoreEntry {
+    pub(crate) score: u32,
+    pub(crate) depth: u32,
+    pub(crate) level: u32,
+    pub(crate) class: CharacterClass,
+    pub(crate) killer: alloc::string::String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LevelSnapshot {
     pub(crate) tiles: Vec<u8>,
     pub(crate) explored: Vec<bool>,
@@ -3173,6 +3207,10 @@ pub struct DungeonState {
     pub(crate) fire_mode: bool,
     pub(crate) autorunning: bool,
     pub(crate) pending_path_spell: u8,
+    pub(crate) death_recap: Option<DeathRecap>,
+    pub(crate) scoreboard: Vec<ScoreEntry>,
+    pub(crate) pending_bones: Option<BonesRecord>,
+    pub(crate) bones_checked: bool,
 }
 
 impl DungeonState {
@@ -3301,6 +3339,10 @@ impl DungeonState {
             fire_mode: false,
             autorunning: false,
             pending_path_spell: 0,
+            death_recap: None,
+            scoreboard: Vec::new(),
+            pending_bones: None,
+            bones_checked: false,
         }
     }
 
@@ -9086,6 +9128,7 @@ impl DungeonState {
         self.px = px;
         self.py = py;
         self.place_companions(companions);
+        self.try_spawn_bones();
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
         let depth = self.depth;
@@ -10271,13 +10314,182 @@ impl DungeonState {
         ctx.reset_style();
     }
 
+    fn current_score(&self) -> u32 {
+        let intact = CONDUCT_NAMES
+            .iter()
+            .filter(|(_, bit)| self.conducts_broken & bit == 0)
+            .count() as u32;
+        self.depth
+            .saturating_mul(100)
+            .saturating_add(self.level.saturating_mul(75))
+            .saturating_add(self.money)
+            .saturating_add((self.xp.max(0) as u32) / 10)
+            .saturating_add(self.piety.clamp(0, 100) as u32)
+            .saturating_add(intact * 25)
+    }
+
+    fn finalize_death(&mut self) -> DeathRecap {
+        if let Some(recap) = &self.death_recap {
+            return recap.clone();
+        }
+        let killer = self
+            .messages
+            .last()
+            .map(|message| alloc::string::String::from_utf8_lossy(message).into_owned())
+            .unwrap_or_else(|| alloc::string::String::from("the dungeon"));
+        let intact = CONDUCT_NAMES
+            .iter()
+            .filter(|(_, bit)| self.conducts_broken & bit == 0)
+            .count() as u8;
+        let recap = DeathRecap {
+            class_title: alloc::string::String::from(self.class_title()),
+            level: self.level,
+            depth: self.depth,
+            turn: self.turn,
+            gold: self.money,
+            xp: self.xp,
+            score: self.current_score(),
+            killer,
+            alignment: self.alignment,
+            piety: self.piety.clamp(0, 100),
+            conducts_intact: intact,
+        };
+        self.death_recap = Some(recap.clone());
+        self.record_debug(alloc::format!(
+            "Death at depth {} on turn {}; killer/cause: {}; final score {}.",
+            recap.depth,
+            recap.turn,
+            recap.killer,
+            recap.score
+        ));
+        recap
+    }
+
+    fn try_spawn_bones(&mut self) -> bool {
+        let Some(record) = self.pending_bones.clone() else {
+            return false;
+        };
+        if record.depth != self.depth {
+            return false;
+        }
+        let position = self.find_free_spot_near_player().or_else(|| {
+            self.tiles.iter().position(|&tile| tile == TILE_ROOM).map(|index| {
+                (index % W, index / W)
+            })
+        });
+        let Some((x, y)) = position else {
+            return false;
+        };
+        self.pending_bones = None;
+        self.tiles[y * W + x] = TILE_BONES;
+        let gold = (record.gold / 4).clamp(1, 50) as u16;
+        self.items.push(Item {
+            x,
+            y,
+            kind: ItemKind::Gold,
+            amount: gold,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: false,
+            blessing: Blessing::Uncursed,
+        });
+        let mut skeleton = Monster::new(MonsterKind::Skeleton, x, y, self.depth);
+        let bonus_hp = ((record.level as i32).max(1) * 2)
+            .saturating_add((record.score / 100) as i32);
+        skeleton.max_hp = skeleton.max_hp.saturating_add(bonus_hp);
+        skeleton.hp = skeleton.max_hp;
+        skeleton.attack = skeleton.attack.saturating_add((record.level as i32) / 4);
+        skeleton.sleep_turns = 0;
+        self.monsters.push(skeleton);
+        self.set_message(&alloc::format!(
+            "You find the bones of a fallen {}! Its remains stir.",
+            record.killer
+        ));
+        self.record_debug(alloc::format!(
+            "Loaded bones at depth {}: class {}, level {}, score {}, gold {}.",
+            record.depth,
+            record.class.label(),
+            record.level,
+            record.score,
+            record.gold
+        ));
+        true
+    }
+
+    fn load_bones_from_storage<C: Console + ?Sized>(&mut self, console: &mut C) {
+        if let Some(bytes) = console.load_bones() {
+            if let Some(record) = crate::save::decode_bones(&bytes) {
+                self.pending_bones = Some(record);
+                self.try_spawn_bones();
+            }
+        }
+    }
+
+    fn record_death_and_store<C: Console + ?Sized>(&mut self, console: &mut C) {
+        if self.death_recap.is_some() {
+            return;
+        }
+        let recap = self.finalize_death();
+        let bones = BonesRecord {
+            depth: recap.depth,
+            class: self.class,
+            level: recap.level,
+            gold: recap.gold,
+            score: recap.score,
+            killer: recap.killer.clone(),
+        };
+        let _ = console.save_bones(&crate::save::encode_bones(&bones));
+        let mut scores = console
+            .load_scores()
+            .and_then(|bytes| crate::save::decode_scores(&bytes))
+            .unwrap_or_default();
+        scores.push(ScoreEntry {
+            score: recap.score,
+            depth: recap.depth,
+            level: recap.level,
+            class: self.class,
+            killer: recap.killer.clone(),
+        });
+        scores.sort_by(|a, b| b.score.cmp(&a.score));
+        scores.truncate(10);
+        self.scoreboard = scores.clone();
+        let _ = console.save_scores(&crate::save::encode_scores(&scores));
+    }
+
     fn render_dead<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
         ctx.cls();
         // Keep the top row clear of rounded display corners.
         ctx.put_char(b'\n');
         ctx.set_sgr(91);
-        ctx.print(" You are dead.\n\n");
+        ctx.print(" You are dead.\n");
         ctx.reset_style();
+        if let Some(recap) = &self.death_recap {
+            let cause: alloc::string::String = recap.killer.chars().take(68).collect();
+            crate::cprint!(ctx.console_mut(), " Cause: {}\n", cause);
+            crate::cprint!(
+                ctx.console_mut(),
+                " {} level {}   Depth {}   Turns {}   Score {}\n",
+                recap.class_title,
+                compact_count(recap.level as u64),
+                compact_count(recap.depth as u64),
+                compact_count(recap.turn),
+                compact_count(recap.score as u64)
+            );
+            crate::cprint!(
+                ctx.console_mut(),
+                " {} Piety {}   Conducts intact {}/5\n\n",
+                recap.alignment.label(),
+                recap.piety,
+                recap.conducts_intact
+            );
+        } else {
+            crate::cprint!(
+                ctx.console_mut(),
+                " Score: {}\n\n",
+                compact_count(self.current_score() as u64)
+            );
+        }
         let max_hp = compact_count(self.max_hp().max(0) as u64);
         crate::cprint!(
             ctx.console_mut(),
@@ -10305,7 +10517,23 @@ impl DungeonState {
             compact_count(self.wisdom.max(0) as u64),
             compact_count(self.charisma.max(0) as u64)
         );
-        ctx.print(" Press SPACE to leave the game.\n");
+        if !self.scoreboard.is_empty() {
+            ctx.print("\n High scores:\n");
+            for (index, entry) in self.scoreboard.iter().take(5).enumerate() {
+                let cause: alloc::string::String = entry.killer.chars().take(28).collect();
+                crate::cprint!(
+                    ctx.console_mut(),
+                    "  {}. {}  {} L{} D{}  {}\n",
+                    index + 1,
+                    compact_count(entry.score as u64),
+                    entry.class.short_label(),
+                    entry.level,
+                    entry.depth,
+                    cause
+                );
+            }
+        }
+        ctx.print("\n Press SPACE to leave the game.\n");
     }
 
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
@@ -13826,7 +14054,15 @@ impl GameState for DungeonState {
             return TickResult::Continue;
         }
 
+        if !self.bones_checked {
+            self.bones_checked = true;
+            self.load_bones_from_storage(ctx.console_mut());
+        }
+
         if self.is_dead() {
+            if self.death_recap.is_none() {
+                self.record_death_and_store(ctx.console_mut());
+            }
             self.render_dead(ctx);
             return match ctx.poll_key() {
                 Some(GameKey::Char(b' ')) => TickResult::Quit,
@@ -21462,6 +21698,132 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
+        #[derive(Default)]
+        struct StorageConsole {
+            bones: Option<Vec<u8>>,
+            scores: Option<Vec<u8>>,
+        }
+        impl Console for StorageConsole {
+            fn write_byte(&mut self, _byte: u8) {}
+            fn poll_byte(&mut self) -> Option<u8> {
+                None
+            }
+            fn save_bones(&mut self, bytes: &[u8]) -> bool {
+                self.bones = Some(bytes.to_vec());
+                true
+            }
+            fn load_bones(&mut self) -> Option<Vec<u8>> {
+                self.bones.clone()
+            }
+            fn save_scores(&mut self, bytes: &[u8]) -> bool {
+                self.scores = Some(bytes.to_vec());
+                true
+            }
+            fn load_scores(&mut self) -> Option<Vec<u8>> {
+                self.scores.clone()
+            }
+        }
+
+        let mut console = StorageConsole::default();
+        let mut state = DungeonState::new_with_seed(33);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.depth = 2;
+        state.level = 3;
+        state.money = 25;
+        state.xp = 50;
+        state.alignment = Alignment::Lawful;
+        state.piety = 60;
+        state.conducts_broken = CONDUCT_VEGETARIAN;
+        state.hit_points = 0;
+        state.set_message("A dragon breathes fire at you for 9 damage!");
+        state.record_death_and_store(&mut console);
+        let recap = state.death_recap.clone().expect("death recap");
+        assert_eq!(recap.depth, 2);
+        assert_eq!(recap.score, state.current_score());
+        assert!(recap.killer.contains("dragon"));
+        assert_eq!(recap.conducts_intact, 4);
+        assert_eq!(state.scoreboard.len(), 1);
+        assert_eq!(state.scoreboard[0].score, recap.score);
+
+        let bones = crate::save::decode_bones(console.bones.as_ref().unwrap()).unwrap();
+        assert_eq!(bones.depth, 2);
+        assert_eq!(bones.class, CharacterClass::Warrior);
+        assert_eq!(bones.score, recap.score);
+        assert_eq!(
+            crate::save::decode_scores(console.scores.as_ref().unwrap()).unwrap().len(),
+            1
+        );
+
+        let mut higher = DungeonState::new_with_seed(34);
+        higher.select_class(CharacterClass::Wizard);
+        higher.depth = 5;
+        higher.level = 8;
+        higher.money = 400;
+        higher.xp = 2000;
+        higher.hit_points = 0;
+        higher.set_message("A lich drains the life from you.");
+        higher.record_death_and_store(&mut console);
+        assert_eq!(higher.scoreboard.len(), 2);
+        assert!(higher.scoreboard[0].score >= higher.scoreboard[1].score);
+        assert_eq!(higher.scoreboard[0].class, CharacterClass::Wizard);
+
+        let mut dead_console = CaptureConsole { out: Vec::new() };
+        {
+            let mut ctx = BTerm::new(&mut dead_console);
+            higher.render_dead(&mut ctx);
+        }
+        let text = alloc::string::String::from_utf8_lossy(&dead_console.out).into_owned();
+        assert!(text.contains("Cause:"), "{text}");
+        assert!(text.contains("Score"), "{text}");
+        assert!(text.contains("High scores:"), "{text}");
+        assert!(text.contains("WIZ"), "{text}");
+
+        let mut fresh = DungeonState::new_with_seed(35);
+        fresh.select_class(CharacterClass::Warrior);
+        fresh.monsters.clear();
+        fresh.items.clear();
+        fresh.tiles = vec![TILE_ROOM; W * H];
+        fresh.lit = vec![true; W * H];
+        fresh.explored = vec![true; W * H];
+        fresh.px = 10;
+        fresh.py = 10;
+        let mut record = bones;
+        record.depth = fresh.depth;
+        fresh.pending_bones = Some(record);
+        assert!(fresh.try_spawn_bones());
+        assert!(fresh.tiles.contains(&TILE_BONES));
+        assert!(fresh
+            .monsters
+            .iter()
+            .any(|monster| monster.kind == MonsterKind::Skeleton));
+        assert!(fresh.items.iter().any(|item| item.kind == ItemKind::Gold));
+        let msg = core::str::from_utf8(fresh.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("bones of a fallen"), "{msg}");
+
+        let mut reload_console = StorageConsole {
+            bones: console.bones.clone(),
+            scores: console.scores.clone(),
+        };
+        let mut load_state = DungeonState::new_with_seed(37);
+        load_state.select_class(CharacterClass::Warrior);
+        load_state.monsters.clear();
+        load_state.items.clear();
+        load_state.tiles = vec![TILE_ROOM; W * H];
+        load_state.lit = vec![true; W * H];
+        load_state.px = 10;
+        load_state.py = 10;
+        load_state.bones_checked = false;
+        load_state.load_bones_from_storage(&mut reload_console);
+        assert_eq!(
+            load_state.pending_bones.as_ref().map(|record| record.depth),
+            Some(5)
+        );
     }
 
     #[test]

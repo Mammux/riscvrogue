@@ -29,6 +29,10 @@ const SECTOR: usize = 512;
 const OPTIONS_SECTOR: usize = 8;
 const OPTIONS_MAGIC: &[u8; 8] = b"RSVOPT01";
 const OPTIONS_MAX: usize = SECTOR - 16;
+const BONES_SECTOR: usize = 9;
+const BONES_MAGIC: &[u8; 8] = b"RSVBONE1";
+const SCORES_SECTOR: usize = 10;
+const SCORES_MAGIC: &[u8; 8] = b"RSVSCR01";
 const SLOT_A_SECTOR: usize = 16;
 const SLOT_B_SECTOR: usize = 96;
 const SLOT_SECTORS: usize = 64;
@@ -255,4 +259,61 @@ pub fn load_options() -> Option<Vec<u8>> {
         return None;
     }
     Some(data.to_vec())
+}
+
+fn store_sector(sector_index: usize, magic: &[u8; 8], bytes: &[u8]) -> bool {
+    let max = SECTOR - 16;
+    if bytes.is_empty() || bytes.len() > max {
+        return false;
+    }
+    let mut storage = STORAGE.lock();
+    let Some(device) = storage.device.as_mut() else {
+        return false;
+    };
+    let mut sector = [0u8; SECTOR];
+    sector[..8].copy_from_slice(magic);
+    sector[8..12].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
+    sector[12..16].copy_from_slice(&checksum(bytes).to_le_bytes());
+    sector[16..16 + bytes.len()].copy_from_slice(bytes);
+    device.write_blocks(sector_index, &sector).is_ok()
+}
+
+fn load_sector(sector_index: usize, magic: &[u8; 8]) -> Option<Vec<u8>> {
+    let mut storage = STORAGE.lock();
+    let device = storage.device.as_mut()?;
+    let mut sector = [0u8; SECTOR];
+    device.read_blocks(sector_index, &mut sector).ok()?;
+    if &sector[..8] != magic {
+        return None;
+    }
+    let len = u32::from_le_bytes(sector[8..12].try_into().ok()?) as usize;
+    let expected = u32::from_le_bytes(sector[12..16].try_into().ok()?);
+    if len == 0 || len > SECTOR - 16 {
+        return None;
+    }
+    let data = &sector[16..16 + len];
+    if checksum(data) != expected {
+        return None;
+    }
+    Some(data.to_vec())
+}
+
+/// Store the bones record from a death in its own sector.
+pub fn store_bones(bytes: &[u8]) -> bool {
+    store_sector(BONES_SECTOR, BONES_MAGIC, bytes)
+}
+
+/// Load the stored bones record if present and intact.
+pub fn load_bones() -> Option<Vec<u8>> {
+    load_sector(BONES_SECTOR, BONES_MAGIC)
+}
+
+/// Store the scoreboard record in its own sector.
+pub fn store_scores(bytes: &[u8]) -> bool {
+    store_sector(SCORES_SECTOR, SCORES_MAGIC, bytes)
+}
+
+/// Load the stored scoreboard record if present and intact.
+pub fn load_scores() -> Option<Vec<u8>> {
+    load_sector(SCORES_SECTOR, SCORES_MAGIC)
 }

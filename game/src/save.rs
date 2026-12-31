@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -463,6 +463,123 @@ fn read_save_shop(r: &mut Reader) -> Option<Shop> {
         kind,
         stock,
     })
+}
+
+fn push_recap_string(out: &mut Vec<u8>, text: &str) {
+    let bytes = text.as_bytes();
+    let len = bytes.len().min(120);
+    push_u16(out, len as u16);
+    out.extend_from_slice(&bytes[..len]);
+}
+
+fn read_recap_string(r: &mut Reader) -> Option<alloc::string::String> {
+    let len = r.u16()? as usize;
+    if len > 120 {
+        return None;
+    }
+    let bytes = r.take(len)?;
+    core::str::from_utf8(bytes)
+        .ok()
+        .map(alloc::string::String::from)
+}
+
+pub(crate) fn encode_bones(bones: &BonesRecord) -> Vec<u8> {
+    let mut body = Vec::new();
+    push_u32(&mut body, bones.depth);
+    body.push(bones.class as u8);
+    push_u32(&mut body, bones.level);
+    push_u32(&mut body, bones.gold);
+    push_u32(&mut body, bones.score);
+    push_recap_string(&mut body, &bones.killer);
+    let mut out = Vec::with_capacity(12 + body.len());
+    out.extend_from_slice(b"RSB1");
+    out.extend_from_slice(&body);
+    push_u64(&mut out, checksum(&body));
+    out
+}
+
+pub(crate) fn decode_bones(bytes: &[u8]) -> Option<BonesRecord> {
+    if bytes.len() < 12 || &bytes[..4] != b"RSB1" {
+        return None;
+    }
+    let body = &bytes[4..bytes.len() - 8];
+    let mut sum = [0u8; 8];
+    sum.copy_from_slice(&bytes[bytes.len() - 8..]);
+    if checksum(body) != u64::from_le_bytes(sum) {
+        return None;
+    }
+    let mut r = Reader { bytes: body, pos: 0 };
+    let depth = r.u32()?;
+    let class = CharacterClass::from_u8(r.u8()?)?;
+    let level = r.u32()?;
+    let gold = r.u32()?;
+    let score = r.u32()?;
+    let killer = read_recap_string(&mut r)?;
+    if depth == 0 || level == 0 || r.remaining() != 0 {
+        return None;
+    }
+    Some(BonesRecord {
+        depth,
+        class,
+        level,
+        gold,
+        score,
+        killer,
+    })
+}
+
+pub(crate) fn encode_scores(entries: &[ScoreEntry]) -> Vec<u8> {
+    let mut body = Vec::new();
+    let count = entries.len().min(10);
+    body.push(count as u8);
+    for entry in entries.iter().take(count) {
+        push_u32(&mut body, entry.score);
+        push_u32(&mut body, entry.depth);
+        push_u32(&mut body, entry.level);
+        body.push(entry.class as u8);
+        push_recap_string(&mut body, &entry.killer);
+    }
+    let mut out = Vec::with_capacity(12 + body.len());
+    out.extend_from_slice(b"RSC1");
+    out.extend_from_slice(&body);
+    push_u64(&mut out, checksum(&body));
+    out
+}
+
+pub(crate) fn decode_scores(bytes: &[u8]) -> Option<Vec<ScoreEntry>> {
+    if bytes.len() < 12 || &bytes[..4] != b"RSC1" {
+        return None;
+    }
+    let body = &bytes[4..bytes.len() - 8];
+    let mut sum = [0u8; 8];
+    sum.copy_from_slice(&bytes[bytes.len() - 8..]);
+    if checksum(body) != u64::from_le_bytes(sum) {
+        return None;
+    }
+    let mut r = Reader { bytes: body, pos: 0 };
+    let count = r.u8()? as usize;
+    if count > 10 {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let score = r.u32()?;
+        let depth = r.u32()?;
+        let level = r.u32()?;
+        let class = CharacterClass::from_u8(r.u8()?)?;
+        let killer = read_recap_string(&mut r)?;
+        entries.push(ScoreEntry {
+            score,
+            depth,
+            level,
+            class,
+            killer,
+        });
+    }
+    if r.remaining() != 0 {
+        return None;
+    }
+    Some(entries)
 }
 
 pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
@@ -1051,6 +1168,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         fire_mode: false,
         autorunning: false,
         pending_path_spell: 0,
+        death_recap: None,
+        scoreboard: Vec::new(),
+        pending_bones: None,
+        bones_checked: false,
     })
 }
 
@@ -1311,6 +1432,47 @@ mod tests {
         assert!(decode(&bytes[..bytes.len() - 3]).is_none());
         assert!(decode(b"not a save").is_none());
     }
+    #[test]
+    fn bones_and_scoreboard_codecs_round_trip_and_validate() {
+        let bones = BonesRecord {
+            depth: 4,
+            class: CharacterClass::Cleric,
+            level: 7,
+            gold: 123,
+            score: 987,
+            killer: alloc::string::String::from("an ogre clubs you."),
+        };
+        let encoded = encode_bones(&bones);
+        assert_eq!(decode_bones(&encoded), Some(bones));
+        let mut corrupt = encoded.clone();
+        corrupt[5] ^= 0xFF;
+        assert!(decode_bones(&corrupt).is_none());
+        assert!(decode_bones(&encoded[..encoded.len() - 1]).is_none());
+
+        let entries = vec![
+            ScoreEntry {
+                score: 500,
+                depth: 3,
+                level: 5,
+                class: CharacterClass::Rogue,
+                killer: alloc::string::String::from("poison"),
+            },
+            ScoreEntry {
+                score: 1200,
+                depth: 6,
+                level: 9,
+                class: CharacterClass::Wizard,
+                killer: alloc::string::String::from("a lich drains the life from you."),
+            },
+        ];
+        let encoded = encode_scores(&entries);
+        assert_eq!(decode_scores(&encoded), Some(entries));
+        let mut corrupt = encoded.clone();
+        corrupt[7] ^= 0x55;
+        assert!(decode_scores(&corrupt).is_none());
+        assert!(encode_scores(&[]).len() >= 12);
+    }
+
     #[test]
     fn round_trip_preserves_previous_dungeon_levels() {
         let mut state = DungeonState::new_with_seed(0x5678);
