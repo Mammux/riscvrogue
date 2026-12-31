@@ -180,6 +180,7 @@ features implemented by the game:
   Norwegian keyboards, where `>` needs Shift). Previously visited levels are
   preserved in memory and in saves: dropped items, monsters, explored map
   squares, chests, and traps remain as you left them when you backtrack.
+- `#shop`: trade with an adjacent shopkeeper.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
@@ -709,6 +710,20 @@ gold glyphs and their own names in combat messages:
 - **Nyx the Nightmare** — a depth 10+ venomous manticore.
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
+
+## Shops and NPCs
+
+Some dungeon levels contain a shopkeeper (`@`). Stand next to the shopkeeper
+and use `#shop` to open the shop panel. Each shop has a small randomized stock
+and its own kind (traveling merchant, hooded alchemist, or dwarven armorer).
+Press a stock letter to buy an item if you have enough gold and pack space;
+press `s` to switch to selling and choose a carried item's letter. Sold items
+are added to the shop's stock. Buying pays the listed price and selling pays
+half the item's value (rounded down, at least 1 gold). Magic, blessings,
+unique items, and mythological objects are worth more. `Esc` leaves the shop.
+
+Shopkeepers block movement, stay on their level, and their remaining stock is
+preserved when you backtrack or save/load.
 
 ## Monster special abilities
 

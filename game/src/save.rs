@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 36;
+const VERSION: u16 = 37;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -171,6 +171,24 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
             push_u16(&mut payload, item.myth_id);
         }
     }
+    push_u16(&mut payload, state.shops.len() as u16);
+    for shop in &state.shops {
+        payload.push(shop.x as u8);
+        payload.push(shop.y as u8);
+        payload.push(shop.kind as u8);
+        push_u16(&mut payload, shop.stock.len() as u16);
+        for item in &shop.stock {
+            payload.push(item.kind as u8);
+            payload.push(item.x as u8);
+            payload.push(item.y as u8);
+            push_u16(&mut payload, item.amount);
+            payload.push(item.bonus);
+            payload.push(item.bonus_known as u8);
+            payload.push(item.blessing as u8);
+            payload.push(item.unique);
+            push_u16(&mut payload, item.myth_id);
+        }
+    }
     push_u16(&mut payload, state.inventory.len() as u16);
     for gear in &state.inventory {
         payload.push(gear.kind as u8);
@@ -262,6 +280,24 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
                     payload.push(chest.y as u8);
                     payload.push(chest.contents.len() as u8);
                     for item in &chest.contents {
+                        payload.push(item.kind as u8);
+                        payload.push(item.x as u8);
+                        payload.push(item.y as u8);
+                        push_u16(&mut payload, item.amount);
+                        payload.push(item.bonus);
+                        payload.push(item.bonus_known as u8);
+                        payload.push(item.blessing as u8);
+                        payload.push(item.unique);
+                        push_u16(&mut payload, item.myth_id);
+                    }
+                }
+                push_u16(&mut payload, level.shops.len() as u16);
+                for shop in &level.shops {
+                    payload.push(shop.x as u8);
+                    payload.push(shop.y as u8);
+                    payload.push(shop.kind as u8);
+                    push_u16(&mut payload, shop.stock.len() as u16);
+                    for item in &shop.stock {
                         payload.push(item.kind as u8);
                         payload.push(item.x as u8);
                         payload.push(item.y as u8);
@@ -398,6 +434,29 @@ fn read_save_item(r: &mut Reader) -> Option<Item> {
         myth_id,
         bonus_known,
         blessing,
+    })
+}
+
+fn read_save_shop(r: &mut Reader) -> Option<Shop> {
+    let x = r.u8()? as usize;
+    let y = r.u8()? as usize;
+    if x >= W || y >= H {
+        return None;
+    }
+    let kind = ShopKind::from_u8(r.u8()?)?;
+    let stock_len = r.u16()? as usize;
+    if stock_len > 12 {
+        return None;
+    }
+    let mut stock = Vec::with_capacity(stock_len);
+    for _ in 0..stock_len {
+        stock.push(read_save_item(r)?);
+    }
+    Some(Shop {
+        x,
+        y,
+        kind,
+        stock,
     })
 }
 
@@ -722,6 +781,15 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         chests.push(Chest { x, y, contents });
     }
 
+    let shop_len = r.u16()? as usize;
+    if shop_len > 64 {
+        return None;
+    }
+    let mut shops = Vec::with_capacity(shop_len);
+    for _ in 0..shop_len {
+        shops.push(read_save_shop(&mut r)?);
+    }
+
     let inv_len = r.u16()? as usize;
     if inv_len > MAX_CARRY {
         return None;
@@ -842,6 +910,14 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             }
             level_chests.push(Chest { x, y, contents });
         }
+        let shop_len = r.u16()? as usize;
+        if shop_len > 64 {
+            return None;
+        }
+        let mut level_shops = Vec::with_capacity(shop_len);
+        for _ in 0..shop_len {
+            level_shops.push(read_save_shop(&mut r)?);
+        }
         levels.push(Some(LevelSnapshot {
             tiles: level_tiles,
             explored: level_explored,
@@ -850,6 +926,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             items: level_items,
             hidden_items: level_hidden,
             chests: level_chests,
+            shops: level_shops,
         }));
     }
 
@@ -908,6 +985,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         items,
         hidden_items,
         chests,
+        shops,
+        shop_at: None,
         inventory,
         potion_stacks,
         scroll_stacks,
@@ -1111,6 +1190,22 @@ mod tests {
         let mut focus = Gear::new(ItemKind::RingOfFocus);
         focus.letter = b'r';
         state.inventory.push(focus);
+        state.shops.push(Shop {
+            x: 3,
+            y: 4,
+            kind: ShopKind::Alchemist,
+            stock: vec![Item {
+                x: 0,
+                y: 0,
+                kind: ItemKind::Potion,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+                blessing: Blessing::Uncursed,
+            }],
+        });
         let mut rapier = Gear::unique_gear(1).unwrap();
         rapier.letter = b'q';
         state.inventory.push(rapier);
@@ -1148,6 +1243,7 @@ mod tests {
         assert_eq!(loaded.items.len(), state.items.len());
         assert_eq!(loaded.hidden_items, state.hidden_items);
         assert_eq!(loaded.chests, state.chests);
+        assert_eq!(loaded.shops, state.shops);
         assert!(loaded.items.last().unwrap().bonus_known);
         assert_eq!(loaded.items.last().unwrap().blessing, Blessing::Cursed);
         assert_eq!(loaded.items.last().unwrap().bonus, 2);
@@ -1182,6 +1278,12 @@ mod tests {
         let mut state = DungeonState::new_with_seed(0x5678);
         state.descend();
         state.tiles[7 * W + 7] = b'%';
+        state.shops.push(Shop {
+            x: 2,
+            y: 3,
+            kind: ShopKind::Armorer,
+            stock: Vec::new(),
+        });
         state.ascend();
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save with levels");

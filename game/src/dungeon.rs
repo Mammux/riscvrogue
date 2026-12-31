@@ -1324,6 +1324,28 @@ impl ItemKind {
         }
     }
 
+    pub(crate) fn base_value(self) -> u32 {
+        match self {
+            ItemKind::Gold => 1,
+            ItemKind::Potion => 18,
+            ItemKind::CurePoisonPotion | ItemKind::CureDiseasePotion => 15,
+            ItemKind::ScrollIdentify => 20,
+            ItemKind::ScrollEnchantArmor | ItemKind::ScrollEnchantWeapon => 35,
+            ItemKind::ScrollDestroyArmor | ItemKind::ScrollDestroyWeapon => 15,
+            ItemKind::FoodRation => 8,
+            ItemKind::FoodBread | ItemKind::FoodCheese => 6,
+            ItemKind::FoodApple | ItemKind::FoodJerky | ItemKind::FoodMeat => 5,
+            ItemKind::Lantern => 25,
+            _ if self.is_jewelry() => 45,
+            _ if self.is_weapon() => {
+                let die = self.weapon_dice();
+                18 + (die.count * die.sides) as u32 * 2
+            }
+            _ if self.is_gear() => 14 + self.gear_ac().max(1) as u32 * 2,
+            _ => 10,
+        }
+    }
+
     pub(crate) fn min_depth(self) -> u32 {
         match self {
             ItemKind::RustyDagger
@@ -2695,6 +2717,7 @@ const RESIST_DISEASE: u8 = 8;
 const RESIST_MAGIC: u8 = 16;
 const TILE_STAIRS: u8 = b'>';
 const TILE_STAIRS_UP: u8 = b'<';
+const TILE_SHOPKEEPER: u8 = b'@';
 const TILE_STATUE: u8 = b'&';
 const TILE_BONES: u8 = b'%';
 const TILE_GRAVE: u8 = b'|';
@@ -2849,7 +2872,7 @@ pub(crate) enum HungerStage {
     Starving,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
@@ -2870,6 +2893,43 @@ pub(crate) enum ItemPrompt {
     Examine,
     Pickup,
     Monster,
+    ShopMenu,
+    ShopSell,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum ShopKind {
+    Merchant = 0,
+    Alchemist = 1,
+    Armorer = 2,
+}
+
+impl ShopKind {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Merchant),
+            1 => Some(Self::Alchemist),
+            2 => Some(Self::Armorer),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Merchant => "traveling merchant",
+            Self::Alchemist => "hooded alchemist",
+            Self::Armorer => "dwarven armorer",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shop {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) kind: ShopKind,
+    pub(crate) stock: Vec<Item>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2881,6 +2941,7 @@ pub(crate) struct LevelSnapshot {
     pub(crate) items: Vec<Item>,
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
+    pub(crate) shops: Vec<Shop>,
 }
 
 pub struct DungeonState {
@@ -2921,6 +2982,8 @@ pub struct DungeonState {
     pub(crate) items: Vec<Item>,
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
+    pub(crate) shops: Vec<Shop>,
+    pub(crate) shop_at: Option<usize>,
     pub(crate) inventory: Vec<Gear>,
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
@@ -2991,6 +3054,7 @@ impl DungeonState {
         let chests = spawn_chests(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
         occupied.extend(chests.iter().map(|chest| (chest.x, chest.y)));
         spawn_traps(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
+        let shops = spawn_shops(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
         let mut equipment = [None; SLOT_COUNT];
         let mut starter_lantern = Gear::new(ItemKind::Lantern);
         starter_lantern.letter = b'a';
@@ -3038,6 +3102,8 @@ impl DungeonState {
             items,
             hidden_items,
             chests,
+            shops,
+            shop_at: None,
             unique_mask,
             mythic_mask,
             named_mask,
@@ -3828,6 +3894,7 @@ impl DungeonState {
             TILE_CHEST => "A sturdy wooden chest.",
             TILE_STAIRS => "A staircase leading down.",
             TILE_STAIRS_UP => "A staircase leading up.",
+            TILE_SHOPKEEPER => "A shopkeeper waits here, ready to trade.",
             TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
             TILE_BONES => "Old bones scattered across the floor.",
             TILE_GRAVE => "A cold stone gravestone.",
@@ -4145,6 +4212,13 @@ impl DungeonState {
         self.pickup_list = false;
         self.monster_list = false;
         self.begin_action();
+        if matches!(key, GameKey::Char(0x1b))
+            && matches!(prompt, ItemPrompt::ShopMenu | ItemPrompt::ShopSell)
+        {
+            self.shop_at = None;
+            self.set_message("You leave the shop.");
+            return;
+        }
         let Some(ch) = Self::command_char(key) else {
             self.set_message("Cancelled.");
             return;
@@ -4597,6 +4671,81 @@ impl DungeonState {
                 } else {
                     self.set_message("Cancelled.");
                 }
+            }
+            ItemPrompt::ShopMenu => {
+                if letter == b's' {
+                    self.item_prompt = Some(ItemPrompt::ShopSell);
+                    self.replace_message("Sell which item? [a-z]");
+                    return;
+                }
+                let Some(shop_index) = self.shop_at else {
+                    self.set_message("You leave the shop.");
+                    return;
+                };
+                let index = letter.wrapping_sub(b'a') as usize;
+                let Some(item) = self
+                    .shops
+                    .get(shop_index)
+                    .and_then(|shop| shop.stock.get(index))
+                    .copied()
+                else {
+                    self.set_message("The shop has no such item.");
+                    self.item_prompt = Some(ItemPrompt::ShopMenu);
+                    return;
+                };
+                let price = Self::item_value(&item);
+                let label = self.pickup_item_label(&item);
+                if self.money < price {
+                    self.set_message("You cannot afford that.");
+                    self.item_prompt = Some(ItemPrompt::ShopMenu);
+                    return;
+                }
+                if self.carried_len() >= MAX_CARRY {
+                    self.set_message("Your pack is full.");
+                    self.item_prompt = Some(ItemPrompt::ShopMenu);
+                    return;
+                }
+                if self.acquire_item_for_purchase(item) {
+                    self.money -= price;
+                    if let Some(shop) = self.shops.get_mut(shop_index) {
+                        if index < shop.stock.len() {
+                            shop.stock.remove(index);
+                        }
+                    }
+                    self.set_message(&alloc::format!(
+                        "You buy the {} for {} gold.",
+                        label,
+                        price
+                    ));
+                    self.record_debug(alloc::format!(
+                        "Player bought {} for {} gold ({} remaining).",
+                        label,
+                        price,
+                        self.money
+                    ));
+                } else {
+                    self.set_message("You cannot carry that.");
+                }
+                self.item_prompt = Some(ItemPrompt::ShopMenu);
+            }
+            ItemPrompt::ShopSell => {
+                if let Some((label, price)) = self.sell_carried_item(letter) {
+                    self.money = self.money.saturating_add(price);
+                    self.set_message(&alloc::format!(
+                        "You sell the {} for {} gold.",
+                        label,
+                        price
+                    ));
+                    self.record_debug(alloc::format!(
+                        "Player sold {} for {} gold ({} total).",
+                        label,
+                        price,
+                        self.money
+                    ));
+                } else {
+                    self.set_message("You have no such item to sell.");
+                }
+                self.item_prompt = Some(ItemPrompt::ShopSell);
             }
             ItemPrompt::Monster => {
                 let entries = self.encountered_monsters();
@@ -8661,6 +8810,7 @@ impl DungeonState {
             items: core::mem::take(&mut self.items),
             hidden_items: core::mem::take(&mut self.hidden_items),
             chests: core::mem::take(&mut self.chests),
+            shops: core::mem::take(&mut self.shops),
         };
         self.levels[index] = Some(snapshot);
     }
@@ -8680,6 +8830,8 @@ impl DungeonState {
         self.items = snapshot.items;
         self.hidden_items = snapshot.hidden_items;
         self.chests = snapshot.chests;
+        self.shops = snapshot.shops;
+        self.shop_at = None;
         self.px = pos % W;
         self.py = pos / W;
     }
@@ -8739,6 +8891,13 @@ impl DungeonState {
         );
         occupied.extend(self.chests.iter().map(|chest| (chest.x, chest.y)));
         spawn_traps(
+            &mut tiles,
+            &rooms,
+            self.depth,
+            &mut extras_rng,
+            &occupied,
+        );
+        self.shops = spawn_shops(
             &mut tiles,
             &rooms,
             self.depth,
@@ -9617,6 +9776,7 @@ impl DungeonState {
                 "Run: Shift+arrows",
                 "Get: ,    Look: : or /",
                 "Search: s   Loot: #loot Enter",
+                "Shop: #shop Enter",
                 "Inventory: i",
                 "Equip: w then letter",
                 "Unequip: T then letter",
@@ -9680,6 +9840,27 @@ impl DungeonState {
             return;
         }
 
+        if let Some(shop_index) = self.shop_at {
+            if let Some(shop) = self.shops.get(shop_index) {
+                line(ctx, row, 96, &alloc::format!("SHOP - {}", shop.kind.name()));
+                row += 1;
+                line(ctx, row, 93, &alloc::format!("Gold: {}", self.money));
+                row += 1;
+                for (index, item) in shop.stock.iter().enumerate().take(10) {
+                    let letter = (b'a' + index as u8) as char;
+                    let price = Self::item_value(item);
+                    let label = self.pickup_item_label(item);
+                    let text = alloc::format!("{} - {} ({}g)", letter, label, price);
+                    let short: alloc::string::String = text.chars().take(38).collect();
+                    line(ctx, row, 97, &short);
+                    row += 1;
+                }
+                line(ctx, row, 93, "Buy: letter  Sell: s");
+                row += 1;
+                line(ctx, row, 90, "Esc: leave shop");
+            }
+            return;
+        }
         if self.options.inventory_open {
             line(ctx, row, 96, "INVENTORY");
             row += 1;
@@ -9789,6 +9970,8 @@ impl DungeonState {
                         ItemPrompt::Examine => "Examine which item? [a-z]",
                         ItemPrompt::Pickup => "Pick up which item? [a-z]",
                         ItemPrompt::Monster => "Which monster? [a-r] < >",
+                        ItemPrompt::ShopMenu => "Buy which item? [a-z] s sell",
+                        ItemPrompt::ShopSell => "Sell which item? [a-z]",
                     },
                 );
                 row += 1;
@@ -9951,6 +10134,7 @@ impl DungeonState {
                 TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
+                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', 93),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
                 TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
@@ -9975,6 +10159,7 @@ impl DungeonState {
                 TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
                 TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
+                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', 93),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
                 TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
@@ -10256,6 +10441,235 @@ impl DungeonState {
         } else {
             self.set_message("There are no stairs leading down here.");
         }
+    }
+
+    fn nearby_shop(&self) -> Option<usize> {
+        self.shops.iter().position(|shop| {
+            (shop.x as i32 - self.px as i32)
+                .abs()
+                .max((shop.y as i32 - self.py as i32).abs())
+                <= 1
+        })
+    }
+
+    fn item_value(item: &Item) -> u32 {
+        let mut value = item.kind.base_value() as i32;
+        if item.kind.is_gear() && !item.kind.is_jewelry() {
+            value += item.bonus as i32 * 25;
+        }
+        value = match item.blessing {
+            Blessing::Blessed => value + value / 5,
+            Blessing::Cursed => (value * 2) / 3,
+            Blessing::Uncursed => value,
+        };
+        value.max(1) as u32
+    }
+
+    fn gear_value(gear: &Gear) -> u32 {
+        let mut value = gear.kind.base_value() as i32;
+        if gear.kind.is_gear() && !gear.kind.is_jewelry() {
+            value += gear.bonus as i32 * 25;
+        }
+        if gear.unique > 0 || gear.myth_id > 0 {
+            value += 100;
+        }
+        value = match gear.blessing {
+            Blessing::Blessed => value + value / 5,
+            Blessing::Cursed => (value * 2) / 3,
+            Blessing::Uncursed => value,
+        };
+        value.max(1) as u32
+    }
+
+    fn open_shop(&mut self) {
+        let Some(index) = self.nearby_shop() else {
+            self.set_message("There is no shopkeeper nearby.");
+            return;
+        };
+        self.shop_at = Some(index);
+        self.options.inventory_open = true;
+        self.options.help_open = false;
+        self.options.menu_open = false;
+        self.item_prompt = Some(ItemPrompt::ShopMenu);
+        self.replace_message("Buy an item [a-z], s to sell, Esc to leave.");
+    }
+
+    fn acquire_item_for_purchase(&mut self, item: Item) -> bool {
+        if item.kind.is_potion() {
+            if let Some(stack) = self
+                .potion_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+            {
+                stack.count = stack.count.saturating_add(1);
+                return true;
+            }
+            if let Some(letter) = self.allocate_letter() {
+                self.potion_stacks.push(PotionStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                    myth_id: item.myth_id,
+                });
+                return true;
+            }
+            return false;
+        }
+        if item.kind.is_scroll() {
+            if let Some(stack) = self
+                .scroll_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind)
+            {
+                stack.count = stack.count.saturating_add(1);
+                return true;
+            }
+            if let Some(letter) = self.allocate_letter() {
+                self.scroll_stacks.push(ScrollStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                });
+                return true;
+            }
+            return false;
+        }
+        if item.kind.is_food() || item.is_myth_food() {
+            if let Some(stack) = self
+                .food_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+            {
+                stack.count = stack.count.saturating_add(1);
+                return true;
+            }
+            if let Some(letter) = self.allocate_letter() {
+                self.food_stacks.push(FoodStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                    myth_id: item.myth_id,
+                });
+                return true;
+            }
+            return false;
+        }
+        let Some(mut gear) = item.gear() else {
+            return false;
+        };
+        let Some(letter) = self.allocate_letter() else {
+            return false;
+        };
+        gear.letter = letter;
+        self.inventory.push(gear);
+        true
+    }
+
+    fn sell_carried_item(&mut self, letter: u8) -> Option<(alloc::string::String, u32)> {
+        let Some(shop_index) = self.shop_at else {
+            return None;
+        };
+        let mut sold_item: Option<Item> = None;
+        let result = if let Some(index) = self.carried_index_for_letter(letter) {
+            let gear = self.inventory.remove(index);
+            let label = gear.name();
+            let price = (Self::gear_value(&gear) / 2).max(1);
+            sold_item = Some(Item {
+                x: 0,
+                y: 0,
+                kind: gear.kind,
+                amount: 0,
+                bonus: gear.bonus,
+                unique: gear.unique,
+                myth_id: gear.myth_id,
+                bonus_known: gear.bonus_known,
+                blessing: gear.blessing,
+            });
+            Some((label, price))
+        } else if let Some(index) = self.potion_stack_for_letter(letter) {
+            let stack = self.potion_stacks[index];
+            let label = if let Some(def) = myth_def(stack.myth_id) {
+                alloc::string::String::from(def.name)
+            } else {
+                alloc::string::String::from(stack.kind.name())
+            };
+            let item = Item {
+                x: 0,
+                y: 0,
+                kind: stack.kind,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: stack.myth_id,
+                bonus_known: false,
+                blessing: Blessing::Uncursed,
+            };
+            let price = (Self::item_value(&item) / 2).max(1);
+            self.potion_stacks[index].count -= 1;
+            if self.potion_stacks[index].count == 0 {
+                self.potion_stacks.remove(index);
+            }
+            sold_item = Some(item);
+            Some((label, price))
+        } else if let Some(index) = self.scroll_stack_for_letter(letter) {
+            let stack = self.scroll_stacks[index];
+            let label = self.scroll_stack_name(stack);
+            let item = Item {
+                x: 0,
+                y: 0,
+                kind: stack.kind,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                bonus_known: false,
+                blessing: Blessing::Uncursed,
+            };
+            let price = (Self::item_value(&item) / 2).max(1);
+            self.scroll_stacks[index].count -= 1;
+            if self.scroll_stacks[index].count == 0 {
+                self.scroll_stacks.remove(index);
+            }
+            sold_item = Some(item);
+            Some((label, price))
+        } else if let Some(index) = self.food_stack_for_letter(letter) {
+            let stack = self.food_stacks[index];
+            let label = if let Some(def) = myth_def(stack.myth_id) {
+                alloc::string::String::from(def.name)
+            } else {
+                alloc::string::String::from(stack.kind.name())
+            };
+            let item = Item {
+                x: 0,
+                y: 0,
+                kind: stack.kind,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: stack.myth_id,
+                bonus_known: false,
+                blessing: Blessing::Uncursed,
+            };
+            let price = (Self::item_value(&item) / 2).max(1);
+            self.food_stacks[index].count -= 1;
+            if self.food_stacks[index].count == 0 {
+                self.food_stacks.remove(index);
+            }
+            sold_item = Some(item);
+            Some((label, price))
+        } else {
+            None
+        };
+        if result.is_some() {
+            if let Some(item) = sold_item {
+                if let Some(shop) = self.shops.get_mut(shop_index) {
+                    if shop.stock.len() < 12 {
+                        shop.stock.push(item);
+                    }
+                }
+            }
+        }
+        result
     }
 
     fn try_ascend(&mut self) {
@@ -10675,7 +11089,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 9] = [
+        const COMMANDS: [&[u8]; 10] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -10685,6 +11099,7 @@ impl DungeonState {
             b"#monster",
             b"#pray",
             b"#loot",
+            b"#shop",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -10725,6 +11140,10 @@ impl DungeonState {
                     b"#up" | b"#ascend" => {
                         self.begin_action();
                         self.try_ascend();
+                    }
+                    b"#shop" => {
+                        self.begin_action();
+                        self.open_shop();
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -11241,6 +11660,10 @@ impl DungeonState {
             self.set_message("You open the door.");
             self.record_debug(alloc::string::String::from("Player opened a door."));
             self.end_turn();
+            return;
+        }
+        if self.tiles[index] == TILE_SHOPKEEPER {
+            self.set_message("The shopkeeper nods. Use #shop to trade.");
             return;
         }
         if self.is_walkable(nx as i32, ny as i32) {
@@ -12884,6 +13307,7 @@ impl GameState for DungeonState {
                 self.confirm_quit = false;
                 self.look_cursor = None;
                 self.fire_mode = false;
+                self.shop_at = None;
                 if cancelling_prompt {
                     self.replace_message("Cancelled.");
                 } else if cancelling_fire {
@@ -12946,6 +13370,7 @@ impl GameState for DungeonState {
             } else if matches!(key, GameKey::Char(b'i')) {
                 // Opening/closing UI overlays must not disturb the visible
                 // message page or reset its pagination.
+                self.shop_at = None;
                 self.options.inventory_open = !self.options.inventory_open;
                 if self.options.inventory_open {
                     self.options.help_open = false;
@@ -14585,6 +15010,48 @@ fn spawn_traps<R: RngCore>(
         let kind = TrapKind::from_u8((rng.next_u32() % 6) as u8).unwrap();
         tiles[y * W + x] = trap_tile(kind, true);
     }
+}
+
+fn spawn_shops<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) -> Vec<Shop> {
+    if rooms.is_empty() || rng.next_u32() % 100 >= 40 {
+        return Vec::new();
+    }
+    let room = if rooms.len() > 1 {
+        &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)]
+    } else {
+        &rooms[0]
+    };
+    let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
+        return Vec::new();
+    };
+    if tiles[y * W + x] != TILE_ROOM {
+        return Vec::new();
+    }
+    tiles[y * W + x] = TILE_SHOPKEEPER;
+    let kind = match rng.next_u32() % 3 {
+        0 => ShopKind::Merchant,
+        1 => ShopKind::Alchemist,
+        _ => ShopKind::Armorer,
+    };
+    let mut stock = Vec::new();
+    let mut attempts = 0;
+    while stock.len() < 4 && attempts < 24 {
+        attempts += 1;
+        let mut item = random_loot_item(depth, rng);
+        if item.kind == ItemKind::Gold {
+            continue;
+        }
+        item.x = 0;
+        item.y = 0;
+        stock.push(item);
+    }
+    vec![Shop { x, y, kind, stock }]
 }
 
 fn spawn_chests<R: RngCore>(
@@ -20426,6 +20893,75 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn shops_spawn_trade_and_preserve_stock() {
+        let mut generated_shops = 0usize;
+        for seed in 0..80u64 {
+            generated_shops += DungeonState::new_with_seed(seed).shops.len();
+        }
+        assert!(generated_shops > 5, "expected dungeon shops, got {generated_shops}");
+
+        let mut state = DungeonState::new_with_seed(29);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        state.tiles[10 * W + 11] = TILE_SHOPKEEPER;
+        let sword = Item {
+            x: 0,
+            y: 0,
+            kind: ItemKind::IronLongsword,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: true,
+            blessing: Blessing::Uncursed,
+        };
+        state.shops.push(Shop {
+            x: 11,
+            y: 10,
+            kind: ShopKind::Merchant,
+            stock: vec![sword],
+        });
+        state.money = 100;
+        state.open_shop();
+        assert_eq!(state.shop_at, Some(0));
+        assert_eq!(state.item_prompt, Some(ItemPrompt::ShopMenu));
+        let price = DungeonState::item_value(&sword);
+        assert!(price > 0 && price <= 100, "price {price}");
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        assert_eq!(state.money, 100 - price);
+        assert!(state.shops[0].stock.is_empty());
+        assert_eq!(state.inventory.len(), 1);
+        assert_eq!(state.inventory[0].kind, ItemKind::IronLongsword);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("You buy"), "{msg}");
+
+        state.handle_item_prompt(GameKey::Char(b's'));
+        assert_eq!(state.item_prompt, Some(ItemPrompt::ShopSell));
+        let letter = state.inventory[0].letter;
+        state.handle_item_prompt(GameKey::Char(letter));
+        assert_eq!(state.inventory.len(), 0);
+        assert_eq!(state.shops[0].stock.len(), 1);
+        let sell_price = (price / 2).max(1);
+        assert_eq!(state.money, 100 - price + sell_price);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("You sell"), "{msg}");
+
+        state.money = 0;
+        state.handle_item_prompt(GameKey::Char(0x1b));
+        assert_eq!(state.shop_at, None);
+        state.open_shop();
+        state.handle_item_prompt(GameKey::Char(b'a'));
+        assert_eq!(state.shops[0].stock.len(), 1);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("cannot afford"), "{msg}");
     }
 
     #[test]
