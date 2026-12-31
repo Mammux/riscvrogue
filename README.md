@@ -239,12 +239,22 @@ features implemented by the game:
   equipped items. Choose `$` to drop money: enter the number of coins to drop
   and press Enter (backspace edits the amount, Esc cancels). Potions, scrolls,
   and food stack by type, each with its own sticky inventory letter.
-- `s`: search the nearby area (radius 2) for hidden items and hidden doors.
+- `s`: search the nearby area (radius 2) for hidden items, hidden doors, and
+  hidden traps, and attempt to disarm revealed traps.
   Searching consumes one turn.
 - `.`: wait one turn.
-- `>` while standing on stairs: descend to the next level. `#down` or
-  `#descend` are keyboard-layout-independent aliases (useful on Norwegian
-  keyboards, where `>` needs Shift).
+- `>` while standing on stairs down: descend to the next level. `<` while
+  standing on stairs up: climb back to the previous level. `#down`/`#descend`
+  and `#up`/`#ascend` are keyboard-layout-independent aliases (useful on
+  Norwegian keyboards, where `>` needs Shift). Previously visited levels are
+  preserved in memory and in saves: dropped items, monsters, explored map
+  squares, chests, and traps remain as you left them when you backtrack.
+- `#shop`: trade with an adjacent shopkeeper.
+- `#conduct`: list your intact and broken conducts plus alignment and piety.
+- `#recruit`: attempt to befriend an adjacent monster.
+- `#companions`: list your living companions and their hit points.
+- `#skills`: list skill ranks and unspent skill points.
+- `#train`: choose a skill (`m`, `r`, `a`, or `s`) to raise with one skill point.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
 - `S`: save through the platform save slot, then press Space to quit.
@@ -265,8 +275,8 @@ features implemented by the game:
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
-  also descends, `#ex` examines an item, `#pr` calls on your god, and `#lo`
-  loots a chest. `#d` alone reports ambiguity.
+  also descends, `#u` ascends, `#a` ascends, `#ex` examines an item, `#pr`
+  calls on your god, and `#lo` loots a chest. `#d` alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see a clean
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
   effect, typed AC modifiers, soak values, and lore for unique and legendary
@@ -316,6 +326,14 @@ with `s`, which reveals hidden items and hidden doors within two tiles. The
 ring of seeking grants a 10% chance each turn to perform that search for free.
 The chest contains one to three random items; stand on or next to it and press
 `#loot` to open it, dropping its contents onto the now-empty floor tile.
+
+## Traps
+
+Dungeon levels contain hidden traps: spike, poison needle, teleport, alarm,
+pit, and fire vent traps. Stepping on a trap triggers it and removes it.
+Searching with `s` reveals hidden traps within two tiles; searching again near
+a revealed trap attempts to disarm it based on your Dexterity and level.
+Revealed traps are drawn with distinct symbols and described in look mode.
 
 ## Lighting and vision
 
@@ -485,6 +503,31 @@ item reveals its enhancement, showing `rapier +2` for magical gear or
 `longsword +0` for a mundane item, so unidentified items are never confused
 with known mundane `+0` gear. Identification applies only to that individual
 item; another `rapier +2` found later is unidentified again.
+
+Found magic gear can also be blessed or cursed by a specific god. A blessed
+item gains `+1` to its weapon attack/damage or armor AC, plus its god's
+weapon-specific advantage when applicable; a cursed item suffers `-1` and
+clings to you once equipped, preventing removal until its curse is lifted.
+The god and polarity are hidden like enhancement bonuses and are revealed
+together when the item is identified, for example
+`rapier +2 (blessed by Zeus)` or `longsword +1 (cursed by Duskfather)`.
+Examining an identified item also names the god responsible. Trying to remove
+a cursed equipped item reveals that it cannot be removed.
+
+Every 10 turns, equipped gear blessed by your own patron god raises your
+standing with that god by 1. Gear blessed by a friend or family member of your
+patron also raises standing by 1, while gear blessed by an enemy of your patron
+lowers it by 1, just like gear cursed by your patron. Curses from other gods
+and blessings from neutral gods do not affect standing. Standing is shown in
+the debug overlay and by `#conduct`.
+
+Most gods are neutral toward one another, but some have notable ties:
+
+- **Enemies:** Dawnmother and Duskfather; Zeus and Shango.
+- **Friends:** Odin and Brigid; Hanuman and Maui; Ishtar and Quetzalcoatl.
+- **Family:** Ra and Amaterasu.
+
+All other god pairs are neutral.
 
 An unidentified weapon's enhancement does not apply to attack rolls or damage,
 and unidentified armor still grants its ordinary base AC but not its hidden
@@ -764,7 +807,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 37.
+on the current floor are stored in the save. The save format version is 39.
 
 ## Monsters
 
@@ -830,6 +873,119 @@ gold glyphs and their own names in combat messages:
 - **Nyx the Nightmare** — a depth 10+ venomous manticore.
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
+
+## Death recap, bones, and scoreboards
+
+When you die, the death screen shows a recap with the cause of death, final
+class and level, depth, turns, gold, XP, alignment, piety, intact conducts, and
+a final score. Score is computed from depth, level, gold, XP, piety, and intact
+conducts (`depth*100 + level*75 + gold + XP/10 + piety + intact*25`).
+
+The death also writes a persistent **bones record** (depth, class, level, gold,
+score, and killer summary) and updates a persistent top-10 **scoreboard** in
+kernel block storage. On a later run, when you reach the depth stored in the
+bones record, you find a pile of old bones, some gold, and a hostile skeleton
+that has risen from the fallen adventurer. The death screen displays the top
+five scores from the scoreboard once a run has ended. Bones and score records
+are checksummed; storage failures do not block gameplay.
+
+## Skills and progression
+
+Each level-up grants one skill point (in addition to HP, mana, and level
+benefits). Use `#skills` to inspect your four skills and unspent points, and
+`#train` then `m`, `r`, `a`, or `s` to spend one point raising that skill by one
+rank (maximum rank 5):
+
+- **Melee (`m`)** - each rank adds `+1` to melee attack rolls and melee damage.
+- **Ranged (`r`)** - each rank adds `+1` to ranged attack rolls and ranged
+  damage.
+- **Armor (`a`)** - each rank grants `+1 AC`.
+- **Arcana (`s`)** - each rank adds `+2` maximum mana for spellcasting classes.
+
+Ranks and unspent points are saved with the game and start at rank 0, so
+early-game combat stays identical until you choose to train.
+
+## Companions and factions
+
+Monsters belong to a faction - beast, goblinoid, undead, outsider, or mortal -
+shown in look mode. Hostile monsters of different factions fight each other
+when they are adjacent and the player is nearby, and they also attack your
+companions. Beasts are easiest to befriend, mortals and goblinoids are neutral,
+undead are difficult (but easier for Necromancers), and outsiders are hardest.
+
+Use `#recruit` next to a hostile monster to try to turn it into a companion. The
+chance is based on your Charisma and level, modified by the monster's faction,
+and the attempt uses your normal RNG. Companions fight other monsters, follow
+you whenever you ascend or descend stairs (they are removed from the old level's
+saved state so they never duplicate), and their health and allegiance are saved
+with the current level. `#companions` lists your living companions and their
+hit points. Existing Necromancer Animate Dead and Beastmaster Call Companion
+abilities also create friendly companions.
+
+## Alignment, piety, and conducts
+
+Every character starts **Neutral** with **25 piety** (0-100), shown on the HUD's
+ability line. The Dawnmother favors Lawful characters and the Duskfather favors
+Chaotic characters. Successful prayers shift your alignment toward your patron
+and raise piety (`+5`, plus `+2` when your alignment matches your patron);
+praying before the cooldown expires lowers piety by 3. Slaying undead shifts
+you toward Lawful and grants Dawnmother piety, while Duskfather grants piety for
+slaying the living. High piety (50+) strengthens prayers: Dawnmother heals an
+extra `piety / 10` and Duskfather extends Shield and Bless by one turn per 25
+piety above 25.
+
+Five optional conducts are tracked for the run. Use `#conduct` to check them:
+
+- **vegetarian** - broken by eating meat or jerky.
+- **illiterate** - broken by reading a scroll.
+- **pacifist** - broken by killing a monster.
+- **atheist** - broken by praying.
+- **poverty** - broken by picking up gold.
+
+## Shops and NPCs
+
+Some dungeon levels contain a shopkeeper (`@`). Stand next to the shopkeeper
+and use `#shop` to open the shop panel. Each shop has a small randomized stock
+and its own kind (traveling merchant, hooded alchemist, or dwarven armorer).
+Press a stock letter to buy an item if you have enough gold and pack space;
+press `s` to switch to selling and choose a carried item's letter. Sold items
+are added to the shop's stock. Buying pays the listed price and selling pays
+half the item's value (rounded down, at least 1 gold). Magic, blessings,
+unique items, and mythological objects are worth more. `Esc` leaves the shop.
+
+Shopkeepers block movement, stay on their level, and their remaining stock is
+preserved when you backtrack or save/load.
+
+## Monster special abilities
+
+Several monsters cast ranged special abilities when they have line of sight
+and are 2-6 tiles away, then wait a few turns before using them again:
+
+- Fire imps and kitsune hurl fire bolts (range 5, 3-turn cooldown).
+- Ifrit and dragon whelps breathe fire (range 6, 3-turn cooldown).
+- Liches hurl necrotic bolts that deal heavy damage (range 6, 3-turn cooldown).
+- Zealots call down holy bolts (range 5, 3-turn cooldown).
+- Sphinxes pose a confounding riddle that blinds for 4 turns unless resisted by
+  magic resistance (range 6, 4-turn cooldown).
+- Banshees let out a wailing cry that damages and confuses for 3 turns; magic
+  resistance prevents the confusion (range 5, 4-turn cooldown).
+
+Damage from these abilities is reduced by the usual resistances and gear soak.
+Look at a monster with `/` or inspect its bestiary entry to see its ability.
+
+## Status effects and resistances
+
+Beyond poison and disease, the player can be **confused**, **blinded**, and
+**stunned**. Confusion randomizes movement, blindness reduces vision to the
+immediate adjacent tiles, and stun makes the player lose their next action.
+All three appear in the status line and wear off over turns.
+
+Some gear grants resistances that halve matching incoming damage: flaming
+longswords grant fire resistance, frost longswords grant cold resistance,
+robes grant magic resistance, warding earrings/rings grant magic resistance,
+and runic plate armor grants fire, cold, and magic resistance. Magic
+resistance also protects against confusion, blindness, stun, and disease from
+magical monster attacks.
 
 ## Natural regeneration
 
@@ -1057,10 +1213,12 @@ in saves and shown in the debug overlay.
 
 ### Weapon blessings
 
-Rarely (1% of generated melee weapons), a weapon carries a divine blessing from
-one specific god. Blessed weapons display the god in their name (for example,
-`iron longsword of Zeus`), and examining one describes its effect. Each god
-grants a small weapon-specific advantage:
+Every blessing or curse is tied to one specific god. Random magic gear can be
+blessed or cursed (about 12% each), and a separate rare roll also blesses about
+1% of generated melee weapons. Identified items display the god and polarity in
+their name (for example, `iron longsword +2 (blessed by Zeus)`), and examining
+one describes the god and effect. Each god grants a small weapon-specific
+advantage when blessing a weapon:
 
 | God | Weapon blessing |
 | --- | --- |
@@ -1078,8 +1236,11 @@ grants a small weapon-specific advantage:
 | Maui | `+2` damage while below half HP |
 
 There is also a 2% chance that a successful `#pray` blesses an eligible
-unblessed melee weapon you are wielding with your patron god's blessing.
-Blessings persist through pickup, dropping, and saving.
+unblessed melee weapon you are wielding with your patron god's blessing; this
+immediately identifies the weapon. Cursed gear cannot be blessed by prayer.
+Blessings and curses persist through pickup, dropping, and saving, and using
+gear marked by your patron, their friends or family, or their enemies changes
+your standing with your patron as described above.
 
 ## Class paths (level 10)
 

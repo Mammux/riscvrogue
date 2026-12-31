@@ -69,6 +69,26 @@ pub trait Console {
         None
     }
 
+    /// Persist a bones record from the most recent death.
+    fn save_bones(&mut self, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    /// Load a bones record, if storage is available.
+    fn load_bones(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        None
+    }
+
+    /// Persist the scoreboard blob.
+    fn save_scores(&mut self, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    /// Load the scoreboard blob, if storage is available.
+    fn load_scores(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        None
+    }
+
     /// Convenience: write a whole string.
     fn write_str(&mut self, s: &str) {
         for &b in s.as_bytes() {

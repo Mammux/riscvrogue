@@ -257,11 +257,18 @@ impl DungeonState {
         }
     }
 
-    fn roll_weapon_damage(&mut self, weapon: Option<Gear>, penalized: bool) -> ResolvedDamage {
+    pub(super) fn roll_weapon_damage(&mut self, weapon: Option<Gear>, penalized: bool) -> ResolvedDamage {
         let parts = self.weapon_damage_parts(weapon, penalized);
         let roll = parts.dice.roll(&mut self.rng);
-        let total = parts.total_for(roll);
+        let total = parts.total_for(roll) + self.skill_rank(Skill::Melee);
         ResolvedDamage { parts, roll, total }
+    }
+
+    pub(super) fn resistance_mask(&self) -> u8 {
+        self.equipment
+            .iter()
+            .flatten()
+            .fold(0u8, |mask, gear| mask | gear.resistance_mask())
     }
 
     #[allow(dead_code)]
@@ -420,7 +427,10 @@ impl DungeonState {
             .equipment
             .iter()
             .flatten()
-            .any(|gear| gear.kind.is_weapon() && gear.blessing == Some(God::Amaterasu))
+            .any(|gear| {
+                gear.kind.is_weapon()
+                    && gear.active_blessing() == Blessing::Blessed(God::Amaterasu)
+            })
         {
             ac += 1;
         }
@@ -455,6 +465,7 @@ impl DungeonState {
         if self.class_path == Some(ClassPath::GroveWarden) {
             ac += 1;
         }
+        ac += self.skill_rank(Skill::Armor);
         ac.max(1)
     }
 
@@ -493,9 +504,18 @@ impl DungeonState {
         {
             after_soak -= 1;
         }
+        let mask = self.resistance_mask();
+        let resisted = match damage_type {
+            DamageType::Fire => mask & RESIST_FIRE != 0,
+            DamageType::Cold => mask & RESIST_COLD != 0,
+            DamageType::Poison => mask & RESIST_POISON != 0,
+            DamageType::Unholy | DamageType::Necrotic => mask & RESIST_MAGIC != 0,
+            _ => false,
+        };
         let halved = (self.class == CharacterClass::Paladin && damage_type == DamageType::Holy)
             || (self.class_path == Some(ClassPath::Necromancer)
-                && matches!(damage_type, DamageType::Necrotic | DamageType::Poison));
+                && matches!(damage_type, DamageType::Necrotic | DamageType::Poison))
+            || resisted;
         let final_damage = if halved { after_soak / 2 } else { after_soak };
         (final_damage, soak, halved)
     }
@@ -529,7 +549,7 @@ impl DungeonState {
                 break;
             }
             let (raw_roll, magic_bonus, bless_bonus) = self.player_attack_roll(weapon);
-            let to_hit_bonus = magic_bonus + bless_bonus;
+            let to_hit_bonus = magic_bonus + bless_bonus + self.skill_rank(Skill::Melee);
             let total_roll = raw_roll + to_hit_bonus;
             let weapon_text = match weapon {
                 Some(gear) => {
@@ -744,7 +764,7 @@ impl DungeonState {
         let Some(gear) = weapon else {
             return;
         };
-        let Some(god) = gear.blessing else {
+        let Some(god) = gear.active_blessing().blessed_god() else {
             return;
         };
         match god {
@@ -856,8 +876,13 @@ impl DungeonState {
         let raw_roll = ((self.rng.next_u32() % 20) + 1) as i32;
         let ranger_bonus = if self.class == CharacterClass::Ranger { 2 } else { 0 }
             + if self.class_path == Some(ClassPath::Hunter) { 2 } else { 0 };
-        let total_roll =
-            raw_roll + weapon.to_hit_bonus() + weapon.blessing_to_hit() + range_penalty + ranger_bonus;
+        let ranged_skill = self.skill_rank(Skill::Ranged);
+        let total_roll = raw_roll
+            + weapon.to_hit_bonus()
+            + weapon.blessing_to_hit()
+            + range_penalty
+            + ranger_bonus
+            + ranged_skill;
         let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
         if !hit {
             let mut text = alloc::format!(
@@ -894,7 +919,7 @@ impl DungeonState {
         );
         let parts = self.weapon_damage_parts(Some(weapon), false);
         let roll = parts.dice.roll(&mut self.rng);
-        let mut base_damage = parts.total_for(roll) + weapon_blessing_damage;
+        let mut base_damage = parts.total_for(roll) + weapon_blessing_damage + ranged_skill;
         if self.class == CharacterClass::Ranger {
             base_damage += 2;
         }
@@ -982,6 +1007,15 @@ impl DungeonState {
         kind: MonsterKind,
         monster_name: &str,
     ) {
+            self.break_conduct(CONDUCT_PACIFIST);
+            if kind.is_undead() {
+                self.shift_alignment(true);
+                if matches!(self.god, God::Dawnmother | God::Amaterasu | God::Ra | God::Brigid) {
+                    self.piety = (self.piety + 1).min(100);
+                }
+            } else if matches!(self.god, God::Duskfather | God::Shango | God::Odin) {
+                self.piety = (self.piety + 1).min(100);
+            }
             let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
             self.gain_xp(gained);
             if self.class_path == Some(ClassPath::Berserker) && self.hit_points > 0 {
@@ -1023,7 +1057,8 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: drop.bonus_known,
+                    bonus: drop.bonus,
+                    bonus_known: drop.bonus_known,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                     blessing: drop.blessing,
@@ -1048,7 +1083,8 @@ impl DungeonState {
                     y: my,
                     kind: drop.kind,
                     amount: 0,
-                    bonus: drop.bonus, bonus_known: drop.bonus_known,
+                    bonus: drop.bonus,
+                    bonus_known: drop.bonus_known,
                     unique: drop.unique,
                     myth_id: drop.myth_id,
                     blessing: drop.blessing,
@@ -1074,10 +1110,11 @@ impl DungeonState {
                         y: my,
                         kind: unique.kind,
                         amount: 0,
-                        bonus: unique.bonus, bonus_known: monster_drop_is_identified(unique.kind),
+                        bonus: unique.bonus,
+                        bonus_known: monster_drop_is_identified(unique.kind),
                         unique: unique.unique,
                         myth_id: 0,
-                        blessing: None,
+                        blessing: unique.blessing,
                     });
                     let mut msg = alloc::string::String::from("It drops ");
                     msg.push_str(&name);
@@ -1101,10 +1138,11 @@ impl DungeonState {
                         y: my,
                         kind: myth.kind,
                         amount: 0,
-                        bonus: myth.bonus, bonus_known: monster_drop_is_identified(myth.kind),
+                        bonus: myth.bonus,
+                        bonus_known: monster_drop_is_identified(myth.kind),
                         unique: 0,
                         myth_id: myth.myth_id,
-                        blessing: None,
+                        blessing: myth.blessing,
                     });
                     let msg = alloc::format!("It drops {}!", name);
                     self.set_message(&msg);
@@ -1126,7 +1164,7 @@ impl DungeonState {
                     bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                 });
                 self.set_message(&alloc::format!("It drops {}.", label));
                 self.record_debug(alloc::format!(
@@ -1139,7 +1177,7 @@ impl DungeonState {
                 if self.rng.next_u32() % 100 < 25 {
                     let label = alloc::format!("{} {}", food.article(), food.name());
                     self.items.push(Item {
-                        blessing: None,
+                        blessing: Blessing::Uncursed,
                         x: mx,
                         y: my,
                         kind: food,
@@ -1169,7 +1207,7 @@ impl DungeonState {
                     bonus: 0, bonus_known: false,
                     unique: 0,
                     myth_id: 0,
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                 });
                 self.set_message(&alloc::format!("It drops a {}.", label));
                 self.record_debug(alloc::format!(

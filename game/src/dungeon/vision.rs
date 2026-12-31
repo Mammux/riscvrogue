@@ -153,6 +153,23 @@ impl DungeonState {
             }
         }
 
+        if self.blinded_turns > 0 {
+            for value in visible.iter_mut() {
+                *value = false;
+            }
+            for yy in (py - 1)..=(py + 1) {
+                for xx in (px - 1)..=(px + 1) {
+                    if xx < 0 || yy < 0 || xx >= W as i32 || yy >= H as i32 {
+                        continue;
+                    }
+                    let index = (yy as usize) * W + xx as usize;
+                    if !is_opaque(self.tiles[index]) || (xx == px && yy == py) {
+                        visible[index] = true;
+                    }
+                }
+            }
+        }
+
         visible[self.py * W + self.px] = true;
 
         // Reveal walls that border a visible open square (floor, corridor,

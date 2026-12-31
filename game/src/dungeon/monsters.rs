@@ -381,6 +381,119 @@ impl MonsterKind {
             _ => None,
         }
     }
+
+    pub(crate) fn faction(self) -> Faction {
+        match self {
+            MonsterKind::Rat
+            | MonsterKind::Bat
+            | MonsterKind::Snake
+            | MonsterKind::Wolf
+            | MonsterKind::GiantSpider
+            | MonsterKind::Griffin
+            | MonsterKind::Manticore
+            | MonsterKind::Taniwha
+            | MonsterKind::Bunyip => Faction::Beast,
+            MonsterKind::Goblin
+            | MonsterKind::Orc
+            | MonsterKind::Ogre
+            | MonsterKind::Troll
+            | MonsterKind::Hobgoblin
+            | MonsterKind::Bugbear
+            | MonsterKind::GoblinArcher
+            | MonsterKind::OrcArcher
+            | MonsterKind::FrostTroll => Faction::Goblinoid,
+            MonsterKind::Wraith
+            | MonsterKind::Skeleton
+            | MonsterKind::Lich
+            | MonsterKind::Jiangshi
+            | MonsterKind::Dullahan
+            | MonsterKind::Banshee
+            | MonsterKind::Draugr
+            | MonsterKind::Rusalka => Faction::Undead,
+            MonsterKind::FireImp
+            | MonsterKind::Kitsune
+            | MonsterKind::Sphinx
+            | MonsterKind::Rakshasa
+            | MonsterKind::Oni
+            | MonsterKind::Ifrit
+            | MonsterKind::Wendigo
+            | MonsterKind::FeatheredSerpent => Faction::Outsider,
+            _ => Faction::Mortal,
+        }
+    }
+
+    pub(crate) fn special_ability(self) -> Option<MonsterSpell> {
+        match self {
+            MonsterKind::FireImp | MonsterKind::Kitsune => Some(MonsterSpell::FireBolt),
+            MonsterKind::Ifrit | MonsterKind::DragonWhelp => Some(MonsterSpell::FireBreath),
+            MonsterKind::Lich => Some(MonsterSpell::NecroticBolt),
+            MonsterKind::Zealot => Some(MonsterSpell::HolyBolt),
+            MonsterKind::Sphinx => Some(MonsterSpell::Riddle),
+            MonsterKind::Banshee => Some(MonsterSpell::Wail),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Faction {
+    Player,
+    Beast,
+    Goblinoid,
+    Undead,
+    Outsider,
+    Mortal,
+}
+
+impl Faction {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Player => "player",
+            Self::Beast => "beast",
+            Self::Goblinoid => "goblinoid",
+            Self::Undead => "undead",
+            Self::Outsider => "outsider",
+            Self::Mortal => "mortal",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum MonsterSpell {
+    FireBolt,
+    FireBreath,
+    NecroticBolt,
+    HolyBolt,
+    Riddle,
+    Wail,
+}
+
+impl MonsterSpell {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::FireBolt => "fire bolt",
+            Self::FireBreath => "fire breath",
+            Self::NecroticBolt => "necrotic bolt",
+            Self::HolyBolt => "holy bolt",
+            Self::Riddle => "confounding riddle",
+            Self::Wail => "wailing cry",
+        }
+    }
+
+    pub(crate) fn range(self) -> i32 {
+        match self {
+            Self::FireBolt | Self::HolyBolt | Self::Wail => 5,
+            Self::FireBreath | Self::NecroticBolt | Self::Riddle => 6,
+        }
+    }
+
+    pub(crate) fn cooldown(self) -> u8 {
+        match self {
+            Self::FireBolt => 2,
+            Self::FireBreath | Self::NecroticBolt | Self::HolyBolt => 3,
+            Self::Riddle | Self::Wail => 4,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -418,7 +531,7 @@ pub(super) fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
     NAMED_MONSTERS.get(id as usize - 1)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Monster {
     pub(crate) x: usize,
     pub(crate) y: usize,
@@ -426,6 +539,7 @@ pub struct Monster {
     pub(crate) max_hp: i32,
     pub(crate) attack: i32,
     pub(crate) energy: u16,
+    pub(crate) ability_cooldown: u8,
     pub(crate) name_id: u8,
     pub(crate) legend_id: u16,
     pub(crate) sleep_turns: u8,
@@ -445,7 +559,7 @@ impl Monster {
             hp,
             max_hp: hp,
             attack: def.attack + bonus / 2,
-            energy: 0,
+            energy: 0, ability_cooldown: 0,
             name_id: 0,
             legend_id: 0,
             sleep_turns: 0,
@@ -490,5 +604,13 @@ impl Monster {
 
     pub(crate) fn has_proper_name(&self) -> bool {
         self.name_id > 0 || self.legend_id > 0
+    }
+
+    pub(crate) fn faction(&self) -> Faction {
+        if self.friendly {
+            Faction::Player
+        } else {
+            self.kind.faction()
+        }
     }
 }

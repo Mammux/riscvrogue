@@ -158,7 +158,10 @@ def test_serial_console_and_loading():
             machine.expect(text, start)
 
     type_and_expect(b"y", b"Game loaded.", b"Warrior")
-    machine.process.stdin.write(b"#quit\ny")
+    for byte in b"#quit\ny":
+        machine.process.stdin.write(bytes([byte]))
+        machine.process.stdin.flush()
+        time.sleep(0.05)
     machine.expect_exit()
 
 

@@ -15,11 +15,81 @@ pub(super) const TILE_DOOR_OPEN: u8 = b'\'';
 pub(super) const TILE_HIDDEN_DOOR: u8 = 0x01;
 pub(super) const TILE_CHEST: u8 = b'"';
 pub(super) const TILE_STAIRS: u8 = b'>';
+pub(super) const TILE_STAIRS_UP: u8 = b'<';
+pub(super) const TILE_SHOPKEEPER: u8 = b'@';
 pub(super) const TILE_STATUE: u8 = b'&';
 pub(super) const TILE_BONES: u8 = b'%';
 pub(super) const TILE_GRAVE: u8 = b'|';
 pub(super) const TILE_WEB: u8 = b'~';
 pub(super) const TILE_CAMPFIRE: u8 = b'^';
+const TILE_TRAP_REVEALED_BASE: u8 = 0x80;
+const TILE_TRAP_HIDDEN_BASE: u8 = 0x90;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum TrapKind {
+    Spike = 0,
+    PoisonNeedle = 1,
+    Teleport = 2,
+    Alarm = 3,
+    Pit = 4,
+    FireVent = 5,
+}
+
+impl TrapKind {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Spike),
+            1 => Some(Self::PoisonNeedle),
+            2 => Some(Self::Teleport),
+            3 => Some(Self::Alarm),
+            4 => Some(Self::Pit),
+            5 => Some(Self::FireVent),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Spike => "spike trap",
+            Self::PoisonNeedle => "poison needle trap",
+            Self::Teleport => "teleport trap",
+            Self::Alarm => "alarm trap",
+            Self::Pit => "pit trap",
+            Self::FireVent => "fire vent",
+        }
+    }
+
+    pub(crate) fn glyph(self) -> u8 {
+        match self {
+            Self::Spike => b'^',
+            Self::PoisonNeedle => b'!',
+            Self::Teleport => b'*',
+            Self::Alarm => b'!',
+            Self::Pit => b'v',
+            Self::FireVent => b'~',
+        }
+    }
+}
+
+pub(super) fn trap_tile(kind: TrapKind, hidden: bool) -> u8 {
+    let base = if hidden {
+        TILE_TRAP_HIDDEN_BASE
+    } else {
+        TILE_TRAP_REVEALED_BASE
+    };
+    base + kind as u8
+}
+
+pub(super) fn trap_from_tile(tile: u8) -> Option<(TrapKind, bool)> {
+    if tile >= TILE_TRAP_REVEALED_BASE && tile < TILE_TRAP_REVEALED_BASE + 6 {
+        Some((TrapKind::from_u8(tile - TILE_TRAP_REVEALED_BASE)?, false))
+    } else if tile >= TILE_TRAP_HIDDEN_BASE && tile < TILE_TRAP_HIDDEN_BASE + 6 {
+        Some((TrapKind::from_u8(tile - TILE_TRAP_HIDDEN_BASE)?, true))
+    } else {
+        None
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum RoomTheme {
@@ -184,13 +254,33 @@ const MAX_LEVEL_ATTEMPTS: u64 = 32;
 
 /// The run seed is advanced before every descent, so the seed that generates
 /// floor `depth` depends on all preceding floors.
-fn level_seed_at_depth(mut seed: u64, depth: u32) -> u64 {
+pub(super) fn level_seed_at_depth(mut seed: u64, depth: u32) -> u64 {
     for next_depth in 2..=depth {
         seed = seed
             .wrapping_mul(6364136223846793005)
             .wrapping_add(next_depth as u64);
     }
     seed
+}
+
+pub(super) fn find_up_stairs_location(rooms: &[Room], tiles: &[u8]) -> (usize, usize) {
+    let preferred = rooms.first().map(Room::center).unwrap_or((2, 2));
+    let px = preferred.0.clamp(1, W as i32 - 2) as usize;
+    let py = preferred.1.clamp(1, H as i32 - 2) as usize;
+    if is_room_floor(tiles[py * W + px]) && tiles[py * W + px] != TILE_STAIRS {
+        return (px, py);
+    }
+    for room in rooms {
+        for y in (room.y1 + 1)..room.y2 {
+            for x in (room.x1 + 1)..room.x2 {
+                let tile = tiles[(y as usize) * W + x as usize];
+                if is_room_floor(tile) && tile != TILE_STAIRS {
+                    return (x as usize, y as usize);
+                }
+            }
+        }
+    }
+    (px, py)
 }
 
 pub(super) fn level_kind_at_depth(seed: u64, depth: u32) -> LevelKind {
@@ -1149,11 +1239,15 @@ pub(super) fn is_opaque(tile: u8) -> bool {
 }
 
 pub(super) fn is_walkable_tile(tile: u8) -> bool {
-    is_room_floor(tile) || matches!(tile, TILE_CORRIDOR | TILE_DOOR_OPEN | TILE_STAIRS)
+    is_room_floor(tile)
+        || matches!(
+            tile,
+            TILE_CORRIDOR | TILE_DOOR_OPEN | TILE_STAIRS | TILE_STAIRS_UP
+        )
 }
 
 pub(super) fn is_room_floor(tile: u8) -> bool {
-    matches!(tile, TILE_ROOM | TILE_BONES | TILE_WEB)
+    trap_from_tile(tile).is_some() || matches!(tile, TILE_ROOM | TILE_BONES | TILE_WEB)
 }
 
 fn add_walls_around_open_tiles(tiles: &mut [u8]) {

@@ -12,6 +12,25 @@ pub(super) const GOD_STANDING_START: i32 = 0;
 pub(super) const PRAY_EARLY_STANDING_PENALTY: i32 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum GodRelation {
+    Enemy,
+    Neutral,
+    Friend,
+    Family,
+}
+
+impl GodRelation {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Enemy => "enemy",
+            Self::Neutral => "neutral",
+            Self::Friend => "friend",
+            Self::Family => "family",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum God {
     Dawnmother = 0,
@@ -93,6 +112,63 @@ impl God {
             Self::Shango => "strikes nearby foes with thunder, grants Bless",
             Self::Brigid => "heals 30% HP, cures ailments, sates hunger",
             Self::Maui => "heals 20% HP, sates hunger, grants Bless",
+        }
+    }
+
+    /// Notable ties between patron gods. All unlisted pairs are neutral.
+    pub(crate) fn relationships(self) -> &'static [(GodRelation, God)] {
+        match self {
+            Self::Dawnmother => &[(GodRelation::Enemy, Self::Duskfather)],
+            Self::Duskfather => &[(GodRelation::Enemy, Self::Dawnmother)],
+            Self::Zeus => &[(GodRelation::Enemy, Self::Shango)],
+            Self::Shango => &[(GodRelation::Enemy, Self::Zeus)],
+            Self::Odin => &[(GodRelation::Friend, Self::Brigid)],
+            Self::Brigid => &[(GodRelation::Friend, Self::Odin)],
+            Self::Hanuman => &[(GodRelation::Friend, Self::Maui)],
+            Self::Maui => &[(GodRelation::Friend, Self::Hanuman)],
+            Self::Ishtar => &[(GodRelation::Friend, Self::Quetzalcoatl)],
+            Self::Quetzalcoatl => &[(GodRelation::Friend, Self::Ishtar)],
+            Self::Ra => &[(GodRelation::Family, Self::Amaterasu)],
+            Self::Amaterasu => &[(GodRelation::Family, Self::Ra)],
+        }
+    }
+
+    pub(crate) fn relation_to(self, other: Self) -> GodRelation {
+        if self == other {
+            return GodRelation::Neutral;
+        }
+        self.relationships()
+            .iter()
+            .find(|(_, god)| *god == other)
+            .map(|(relation, _)| *relation)
+            .unwrap_or(GodRelation::Neutral)
+    }
+
+    pub(crate) fn relation_summary(self) -> alloc::string::String {
+        let mut text = alloc::string::String::new();
+        for (relation, god) in self.relationships() {
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            text.push_str(relation.label());
+            text.push(' ');
+            text.push_str(god.label());
+        }
+        if text.is_empty() {
+            text.push_str("none");
+        }
+        text
+    }
+
+    pub(crate) fn favored_alignment(self) -> Option<Alignment> {
+        match self {
+            Self::Dawnmother | Self::Amaterasu | Self::Ra | Self::Brigid => {
+                Some(Alignment::Lawful)
+            }
+            Self::Duskfather | Self::Odin | Self::Shango | Self::Ishtar => {
+                Some(Alignment::Chaotic)
+            }
+            _ => None,
         }
     }
 
@@ -280,7 +356,7 @@ impl DungeonState {
                         gear.kind.is_weapon()
                             && !gear.kind.is_ranged_weapon()
                             && !gear.is_named()
-                            && gear.blessing.is_none()
+                            && gear.blessing == Blessing::Uncursed
                     })
                     .unwrap_or(false)
             })
@@ -294,7 +370,8 @@ impl DungeonState {
         let slot = candidates[(self.rng.next_u32() as usize) % candidates.len()];
         let god = self.god;
         let old_name = self.equipment[slot].unwrap().name();
-        self.equipment[slot].as_mut().unwrap().blessing = Some(god);
+        self.equipment[slot].as_mut().unwrap().blessing = Blessing::Blessed(god);
+        self.equipment[slot].as_mut().unwrap().bonus_known = true;
         self.set_message(&alloc::format!(
             "Your devotion is rewarded: {} is blessed by {}!",
             old_name,
@@ -317,11 +394,13 @@ impl DungeonState {
     }
 
     pub(super) fn pray(&mut self) -> bool {
+        self.break_conduct(CONDUCT_ATHEIST);
         if self.pray_cooldown > 0 {
             let remaining = self.pray_cooldown;
             self.pray_cooldown = self
                 .pray_cooldown
                 .saturating_add(PRAY_EARLY_PENALTY_TURNS);
+            self.piety = (self.piety - 3).max(0);
             let standing_before = self.god_standing;
             self.god_standing = self
                 .god_standing
@@ -346,10 +425,22 @@ impl DungeonState {
             return false;
         }
         let god = self.god;
+        match god.favored_alignment() {
+            Some(Alignment::Lawful) => self.shift_alignment(true),
+            Some(Alignment::Chaotic) => self.shift_alignment(false),
+            _ => {}
+        }
+        self.piety = (self.piety + 5).min(100);
+        if god.favored_alignment() == Some(self.alignment) {
+            self.piety = (self.piety + 2).min(100);
+        }
         match god {
             God::Dawnmother => {
                 let before = self.hit_points;
-                let heal = (self.max_hp() / 2).max(12);
+                let mut heal = (self.max_hp() / 2).max(12);
+                if self.piety >= 50 {
+                    heal += self.piety / 10;
+                }
                 self.hit_points = (self.hit_points + heal).min(self.max_hp());
                 let restored = self.hit_points - before;
                 let cured = self.poisoned_turns > 0 || self.diseased;
@@ -376,8 +467,12 @@ impl DungeonState {
                 ));
             }
             God::Duskfather => {
-                self.shield_turns = self.shield_turns.max(6);
-                self.bless_turns = self.bless_turns.max(6);
+                let mut duration = 6u8;
+                if self.piety >= 50 {
+                    duration = duration.saturating_add(((self.piety - 25) / 25) as u8);
+                }
+                self.shield_turns = self.shield_turns.max(duration);
+                self.bless_turns = self.bless_turns.max(duration);
                 self.set_message(
                     "The Duskfather answers your prayer, shrouding you in shadow and guiding your strikes.",
                 );

@@ -221,6 +221,8 @@ impl DungeonState {
             let tile = self.tile(self.px, self.py);
             let text = match tile {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
+                TILE_STAIRS_UP => "You are standing on a staircase leading up.",
+                TILE_SHOPKEEPER => "A shopkeeper waits here, ready to trade.",
                 TILE_DOOR => "You are standing at a closed door.",
                 TILE_DOOR_OPEN => "You are standing in an open doorway.",
                 TILE_CHEST => "You are standing beside a chest.",
@@ -254,6 +256,8 @@ impl DungeonState {
         msg.push('.');
         if self.tile(self.px, self.py) == TILE_STAIRS {
             msg.push_str(" A staircase leads down here.");
+        } else if self.tile(self.px, self.py) == TILE_STAIRS_UP {
+            msg.push_str(" A staircase leads up here.");
         }
         self.set_message(&msg);
     }
@@ -296,7 +300,7 @@ impl DungeonState {
         }
     }
 
-    fn monster_look_text(monster: &Monster) -> alloc::string::String {
+    pub(super) fn monster_look_text(monster: &Monster) -> alloc::string::String {
         let (name, description, kind) = if let Some(legend) = monster.legend() {
             (legend.name, legend.description, legend.base)
         } else if let Some(def) = named_def(monster.name_id) {
@@ -307,14 +311,20 @@ impl DungeonState {
             let def = monster.kind.def();
             (def.name, def.description, monster.kind)
         };
+        let spell = kind
+            .special_ability()
+            .map(|spell| alloc::format!(" It can cast {}.", spell.name()))
+            .unwrap_or_default();
         alloc::format!(
-            "{}: {} (HP {}/{}, attack {}, AC {}).",
+            "{}: {} (HP {}/{}, attack {}, AC {}, {} faction).{}",
             name,
             description,
             monster.hp.max(0),
             monster.max_hp,
             monster.attack,
-            kind.def().ac
+            kind.def().ac,
+            monster.faction().label(),
+            spell
         )
     }
 
@@ -342,6 +352,19 @@ impl DungeonState {
     }
 
     pub(super) fn terrain_look_text(tile: u8) -> &'static str {
+        if let Some((kind, hidden)) = trap_from_tile(tile) {
+            if hidden {
+                return "An open dungeon floor.";
+            }
+            return match kind {
+                TrapKind::Spike => "A spike trap is here.",
+                TrapKind::PoisonNeedle => "A poison needle trap is here.",
+                TrapKind::Teleport => "A teleport trap is here.",
+                TrapKind::Alarm => "An alarm trap is here.",
+                TrapKind::Pit => "A pit trap is here.",
+                TrapKind::FireVent => "A fire vent trap is here.",
+            };
+        }
         match tile {
             TILE_WALL | TILE_HIDDEN_DOOR => "A rough stone wall.",
             TILE_ROCK => "Solid unworked rock.",
@@ -351,6 +374,8 @@ impl DungeonState {
             TILE_DOOR_OPEN => "An open doorway.",
             TILE_CHEST => "A sturdy wooden chest.",
             TILE_STAIRS => "A staircase leading down.",
+            TILE_STAIRS_UP => "A staircase leading up.",
+            TILE_SHOPKEEPER => "A shopkeeper waits here, ready to trade.",
             TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
             TILE_BONES => "Old bones scattered across the floor.",
             TILE_GRAVE => "A cold stone gravestone.",

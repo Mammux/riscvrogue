@@ -116,6 +116,7 @@ impl DungeonState {
         }
         let item = self.items.remove(index);
         let stored = if item.kind == ItemKind::Gold {
+            self.break_conduct(CONDUCT_POVERTY);
             self.money = self.money.saturating_add(self.gold_value(&item));
             Ok(())
         } else if item.is_myth_food() || item.kind.is_food() {
@@ -258,7 +259,7 @@ impl DungeonState {
         while remaining > 0 {
             let chunk = remaining.min(u16::MAX as u32) as u16;
             self.items.push(Item {
-                blessing: None,
+                blessing: Blessing::Uncursed,
                 x: self.px,
                 y: self.py,
                 kind: ItemKind::Gold,
@@ -338,7 +339,7 @@ impl DungeonState {
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { blessing: None, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
+        self.items.push(Item { blessing: Blessing::Uncursed, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
         let msg = if let Some(def) = myth_def(myth_id) {
             alloc::format!("You drop {}.", def.name)
         } else {
@@ -363,7 +364,7 @@ impl DungeonState {
             self.scroll_stacks.remove(index);
         }
         self.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: self.px,
             y: self.py,
             kind,
@@ -393,7 +394,7 @@ impl DungeonState {
             self.food_stacks.remove(index);
         }
         self.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: self.px,
             y: self.py,
             kind,
@@ -453,7 +454,7 @@ impl DungeonState {
             .fold(0u16, |sum, stack| sum.saturating_add(stack.count))
     }
 
-    fn allocate_letter(&self) -> Option<u8> {
+    pub(super) fn allocate_letter(&self) -> Option<u8> {
         (b'a'..=b'z').find(|letter| !self.letter_in_use(*letter))
     }
 
@@ -514,6 +515,19 @@ impl DungeonState {
         msg.push_str(" (");
         msg.push_str(target.label());
         msg.push_str(").");
+        if gear.blessing.is_cursed() {
+            if let Blessing::Cursed(god) = gear.blessing {
+                msg.push_str(&alloc::format!(
+                    " A terrible curse from {} takes hold!",
+                    god.label()
+                ));
+            }
+        } else if let Blessing::Blessed(god) = gear.blessing {
+            msg.push_str(&alloc::format!(
+                " You feel {}'s warm blessing.",
+                god.label()
+            ));
+        }
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player equipped {} ({}).", gear.name(), target.label()));
         true
@@ -523,6 +537,17 @@ impl DungeonState {
         let Some(gear) = self.equipment.get(slot_index).copied().flatten() else {
             return false;
         };
+        if gear.blessing.is_cursed() {
+            self.set_message(&alloc::format!(
+                "The {} clings tightly to you!",
+                gear.name()
+            ));
+            self.record_debug(alloc::format!(
+                "Player could not remove cursed {}.",
+                gear.name()
+            ));
+            return false;
+        }
         if self.carried_len() >= MAX_CARRY {
             self.set_message("Your pack is full.");
             return false;
@@ -689,17 +714,28 @@ impl DungeonState {
                 gear.hunger_increase_percent()
             ));
         }
-        if let Some(god) = gear.blessing {
-            text.push_str(&alloc::format!(
-                "It carries the blessing of {}: {}. ",
-                god.label(),
-                god.weapon_blessing_help()
-            ));
+        if gear.bonus_known {
+            if let Blessing::Blessed(god) = gear.blessing {
+                text.push_str(&alloc::format!(
+                    "It carries the blessing of {}: {}. ",
+                    god.label(),
+                    god.weapon_blessing_help()
+                ));
+            }
         }
+        let blessing_note = if gear.bonus_known {
+            gear.blessing
+                .phrase()
+                .map(|phrase| alloc::format!(" It is {}.", phrase))
+                .unwrap_or_default()
+        } else {
+            alloc::string::String::new()
+        };
 
         if kind == ItemKind::Lantern {
-            return Some(alloc::string::String::from(
-                "A hand-held lantern that shines in the dark. It extends light radius by 5 squares while carried in a hand.",
+            return Some(alloc::format!(
+                "A hand-held lantern that shines in the dark. It extends light radius by 5 squares while carried in a hand.{}",
+                blessing_note
             ));
         }
 
@@ -738,7 +774,7 @@ impl DungeonState {
             } else if gear.needs_identification() {
                 let magical = if kind.is_magic() { "magical " } else { "" };
                 text.push_str(&alloc::format!(
-                    "The {}{} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}; its enhancement bonus has not been identified.",
+                    "The {}{} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}; its enhancement bonus and blessing have not been identified.",
                     magical,
                     gear.name(),
                     gear.damage_type().label(),
@@ -786,6 +822,7 @@ impl DungeonState {
             if kind.is_weapon() && gear.damage_type() == DamageType::Fire {
                 text.push_str(" It burns brightly and lights the surrounding squares.");
             }
+            text.push_str(&blessing_note);
             return Some(alloc::string::String::from(text.trim_end()));
         }
 
@@ -796,9 +833,17 @@ impl DungeonState {
             .unwrap_or_default();
         if kind.is_jewelry() {
             let unknown_suffix = if gear.needs_identification() {
-                " Its enhancement bonus has not been identified."
+                " Its enhancement bonus and blessing have not been identified."
             } else {
                 ""
+            };
+            let jewelry_blessing = if gear.bonus_known {
+                gear.blessing
+                    .phrase()
+                    .map(|phrase| alloc::format!(" It is {}.", phrase))
+                    .unwrap_or_default()
+            } else {
+                alloc::string::String::new()
             };
             let mut effects = alloc::string::String::new();
             if total_ac > 0 {
@@ -821,28 +866,31 @@ impl DungeonState {
             }
             if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 || gear.search_chance() > 0 {
                 return Some(alloc::format!(
-                    "{}{} {}{}",
+                    "{}{} {}{}{}",
                     myth_intro,
                     if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is jewelry.", gear.name()) },
                     text.trim_end(),
-                    unknown_suffix
+                    unknown_suffix,
+                    jewelry_blessing
                 ));
             }
             if effects.is_empty() {
                 return Some(alloc::format!(
-                    "{}{}{}",
+                    "{}{}{}{}",
                     myth_intro,
                     if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is inert jewelry.", gear.name()) },
-                    unknown_suffix
+                    unknown_suffix,
+                    jewelry_blessing
                 ));
             }
             return Some(alloc::format!(
-                "{}{} {} grants {}.{}",
+                "{}{} {} grants {}.{}{}",
                 myth_intro,
                 if gear.myth_id > 0 { "Legendary jewelry" } else { "The jewelry" },
                 gear.name(),
                 effects,
-                unknown_suffix
+                unknown_suffix,
+                jewelry_blessing
             ));
         }
 
@@ -873,7 +921,7 @@ impl DungeonState {
         } else if gear.needs_identification() {
             let magical = if kind.is_magic() { "magical " } else { "" };
             text.push_str(&alloc::format!(
-                "The {}{} gives {} base AC; its enhancement bonus has not been identified.",
+                "The {}{} gives {} base AC; its enhancement bonus and blessing have not been identified.",
                 magical,
                 gear.name(),
                 kind.gear_ac()
@@ -949,6 +997,7 @@ impl DungeonState {
             }
             text.push('.');
         }
+        text.push_str(&blessing_note);
         Some(alloc::string::String::from(text.trim()))
     }
 
@@ -963,6 +1012,9 @@ impl DungeonState {
         };
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
+        if matches!(kind, ItemKind::FoodMeat | ItemKind::FoodJerky) {
+            self.break_conduct(CONDUCT_VEGETARIAN);
+        }
         self.food_stacks[index].count -= 1;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
@@ -1018,6 +1070,7 @@ impl DungeonState {
             return false;
         };
         let kind = self.scroll_stacks[index].kind;
+        self.break_conduct(CONDUCT_ILLITERATE);
         let was_identified = self.is_scroll_identified(kind);
         let old_name = self.scroll_display_name(kind, was_identified);
         let new_name = self.scroll_display_name(kind, true);

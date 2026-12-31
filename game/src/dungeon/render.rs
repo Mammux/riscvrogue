@@ -93,8 +93,15 @@ impl DungeonState {
             }
         };
         let ability_line = alloc::format!(
-            " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {}",
-            strength, dex, con, int, wis, cha
+            " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {} | {} P{}",
+            strength,
+            dex,
+            con,
+            int,
+            wis,
+            cha,
+            self.alignment.label(),
+            self.piety.clamp(0, 100)
         );
         (hp_part, rest_part, ability_line)
     }
@@ -117,7 +124,14 @@ impl DungeonState {
     pub(super) fn condition_status(&self) -> Option<alloc::string::String> {
         let overweight = self.is_overweight();
         let hunger = self.hunger_status_text();
-        if self.poisoned_turns == 0 && !self.diseased && !overweight && hunger.is_none() {
+        if self.poisoned_turns == 0
+            && !self.diseased
+            && self.confused_turns == 0
+            && self.blinded_turns == 0
+            && self.stunned_turns == 0
+            && !overweight
+            && hunger.is_none()
+        {
             return None;
         }
         let mut text = alloc::string::String::from(" Status:");
@@ -145,6 +159,27 @@ impl DungeonState {
                 text.push(',');
             }
             text.push_str(" Diseased");
+            any = true;
+        }
+        if self.confused_turns > 0 {
+            if any {
+                text.push(',');
+            }
+            text.push_str(" Confused");
+            any = true;
+        }
+        if self.blinded_turns > 0 {
+            if any {
+                text.push(',');
+            }
+            text.push_str(" Blinded");
+            any = true;
+        }
+        if self.stunned_turns > 0 {
+            if any {
+                text.push(',');
+            }
+            text.push_str(" Stunned");
             any = true;
         }
         if let Some(hunger) = hunger {
@@ -296,12 +331,15 @@ impl DungeonState {
                 "Drop: d then item/$",
                 "Quaff: q   Read: r   Wait: .",
                 "Cast: c (Wiz/Pal/Clr)",
-                "Stairs: > or #down Enter",
+                "Stairs: >/< or #down/#up",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
                 "Debug: D   Examine: #examine",
                 "Monster lore: #monster Enter",
                 "Pray: #pray Enter",
+                "Shop: #shop  Conducts: #conduct",
+                "Recruit: #recruit  Companions: #companions",
+                "Skills: #skills  Train: #train",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -367,6 +405,27 @@ impl DungeonState {
             return;
         }
 
+        if let Some(shop_index) = self.shop_at {
+            if let Some(shop) = self.shops.get(shop_index) {
+                line(ctx, row, 96, &alloc::format!("SHOP - {}", shop.kind.name()));
+                row += 1;
+                line(ctx, row, 93, &alloc::format!("Gold: {}", self.money));
+                row += 1;
+                for (index, item) in shop.stock.iter().enumerate().take(10) {
+                    let letter = (b'a' + index as u8) as char;
+                    let price = Self::item_value(item);
+                    let label = self.pickup_item_label(item);
+                    let text = alloc::format!("{} - {} ({}g)", letter, label, price);
+                    let short: alloc::string::String = text.chars().take(38).collect();
+                    line(ctx, row, 97, &short);
+                    row += 1;
+                }
+                line(ctx, row, 93, "Buy: letter  Sell: s");
+                row += 1;
+                line(ctx, row, 90, "Esc: leave shop");
+            }
+            return;
+        }
         if self.options.inventory_open {
             line(ctx, row, 96, "INVENTORY");
             row += 1;
@@ -522,6 +581,9 @@ impl DungeonState {
                         ItemPrompt::SurveyCairn => "Survey cairn: [k]it or [b]earings?",
                         ItemPrompt::TollHouse => "Toll house: [p]ay or [r]efuse?",
                         ItemPrompt::Cellar => "Cellar: [d]rink or [t]ake bottle?",
+                        ItemPrompt::ShopMenu => "Buy which item? [a-z] s sell",
+                        ItemPrompt::ShopSell => "Sell which item? [a-z]",
+                        ItemPrompt::Train => "Train which skill? [m/r/a/s]",
                     },
                 );
                 row += 1;
@@ -696,8 +758,26 @@ impl DungeonState {
         // Keep the top row clear of rounded display corners.
         ctx.put_char(b'\n');
         ctx.set_sgr(91);
-        ctx.print(" You are dead.\n\n");
+        ctx.print(" You are dead.\n");
         ctx.reset_style();
+        if let Some(recap) = &self.death_recap {
+            let cause: alloc::string::String = recap.killer.chars().take(70).collect();
+            writeln!(ctx, " Cause: {}", cause);
+            write!(
+                ctx,
+                " {} Piety {}   Conducts intact {}/5   Score {}\n\n",
+                recap.alignment.label(),
+                recap.piety,
+                recap.conducts_intact,
+                compact_count(recap.score as u64)
+            );
+        } else {
+            write!(
+                ctx,
+                " Score: {}\n\n",
+                compact_count(self.current_score() as u64)
+            );
+        }
         let max_hp = compact_count(self.max_hp().max(0) as u64);
         write!(
             ctx,
@@ -738,10 +818,41 @@ impl DungeonState {
         if any_thread {
             ctx.put_char(b'\n');
         }
+        if !self.scoreboard.is_empty() {
+            ctx.print(" High scores:\n");
+            for (index, entry) in self.scoreboard.iter().take(5).enumerate() {
+                let cause: alloc::string::String = entry.killer.chars().take(28).collect();
+                write!(
+                    ctx,
+                    "  {}. {}  {} L{} D{}  {}\n",
+                    index + 1,
+                    compact_count(entry.score as u64),
+                    entry.class.short_label(),
+                    entry.level,
+                    entry.depth,
+                    cause
+                );
+            }
+            ctx.put_char(b'\n');
+        }
         ctx.print(" Press SPACE to leave the game.\n");
     }
 
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
+        if let Some((kind, hidden)) = trap_from_tile(tile) {
+            if hidden {
+                if self.options.graphical_tiles {
+                    let color = if self.options.color && !visible { 32 } else { 92 };
+                    self.draw_tile(ctx, 0xFA, color);
+                } else {
+                    let color = if self.options.color && !visible { 32 } else { 92 };
+                    self.draw_tile(ctx, b'.', color);
+                }
+            } else {
+                self.draw_tile(ctx, kind.glyph(), 91);
+            }
+            return;
+        }
         if self.options.graphical_tiles {
             match tile {
                 TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
@@ -753,6 +864,8 @@ impl DungeonState {
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
                 TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
+                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
+                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', 93),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
                 TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
@@ -776,6 +889,8 @@ impl DungeonState {
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
                 TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
+                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
+                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', 93),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
                 TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
@@ -864,6 +979,11 @@ impl DungeonState {
             self.god.label(),
             self.god_standing,
             self.pray_cooldown
+        );
+        write!(
+            ctx,
+            " Patron relations: {}\n",
+            self.god.relation_summary()
         );
         write!(
             ctx,

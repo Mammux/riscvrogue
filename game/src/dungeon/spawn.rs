@@ -589,7 +589,7 @@ fn place_item<R: RngCore>(
     unique: u8,
     amount: u16,
     myth_id: u16,
-    blessing: Option<God>,
+    blessing: Blessing,
 ) -> bool {
     for _ in 0..16 {
         let x = rand_range_i32(rng, room.x1 + 1, room.x2) as usize;
@@ -682,17 +682,35 @@ fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
     let roll = rng.next_u32() % 100;
     let (kind, amount, bonus, blessing, bonus_known) = if roll < 40 {
         let gear = random_magic_gear(depth, rng);
-        (gear.kind, 0, gear.bonus, gear.blessing, gear.bonus_known)
+        (
+            gear.kind,
+            0,
+            gear.bonus,
+            gear.blessing,
+            gear.bonus_known,
+        )
     } else if roll < 65 {
         let amount = (3 + rng.next_u32() % (15 + depth * 5)) as u16;
-        (ItemKind::Gold, amount, 0, None, false)
+        (ItemKind::Gold, amount, 0, Blessing::Uncursed, false)
     } else if roll < 80 {
-        (random_potion_kind(depth, rng), 0, 0, None, false)
+        (
+            random_potion_kind(depth, rng),
+            0,
+            0,
+            Blessing::Uncursed,
+            false,
+        )
     } else if roll < 92 {
-        (random_food_kind(rng), 0, 0, None, false)
+        (
+            random_food_kind(rng),
+            0,
+            0,
+            Blessing::Uncursed,
+            false,
+        )
     } else {
         let kind = scroll_kind_for_roll(rng.next_u32() % 100).unwrap_or(ItemKind::Potion);
-        (kind, 0, 0, None, false)
+        (kind, 0, 0, Blessing::Uncursed, false)
     };
     Item {
         x: 0,
@@ -727,6 +745,72 @@ pub(super) fn spawn_hidden_items<R: RngCore>(
         }
     }
     hidden
+}
+
+pub(super) fn spawn_traps<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) {
+    if rooms.len() <= 1 {
+        return;
+    }
+    let count = ((1 + depth / 2) as usize).min(6);
+    for _ in 0..count {
+        let room = &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)];
+        let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
+            continue;
+        };
+        if tiles[y * W + x] != TILE_ROOM {
+            continue;
+        }
+        let kind = TrapKind::from_u8((rng.next_u32() % 6) as u8).unwrap();
+        tiles[y * W + x] = trap_tile(kind, true);
+    }
+}
+
+pub(super) fn spawn_shops<R: RngCore>(
+    tiles: &mut [u8],
+    rooms: &[Room],
+    depth: u32,
+    rng: &mut R,
+    occupied: &[(usize, usize)],
+) -> Vec<Shop> {
+    if rooms.is_empty() || rng.next_u32() % 100 >= 40 {
+        return Vec::new();
+    }
+    let room = if rooms.len() > 1 {
+        &rooms[1 + (rng.next_u32() as usize) % (rooms.len() - 1)]
+    } else {
+        &rooms[0]
+    };
+    let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) else {
+        return Vec::new();
+    };
+    if tiles[y * W + x] != TILE_ROOM {
+        return Vec::new();
+    }
+    tiles[y * W + x] = TILE_SHOPKEEPER;
+    let kind = match rng.next_u32() % 3 {
+        0 => ShopKind::Merchant,
+        1 => ShopKind::Alchemist,
+        _ => ShopKind::Armorer,
+    };
+    let mut stock = Vec::new();
+    let mut attempts = 0;
+    while stock.len() < 4 && attempts < 24 {
+        attempts += 1;
+        let mut item = random_loot_item(depth, rng);
+        if item.kind == ItemKind::Gold {
+            continue;
+        }
+        item.x = 0;
+        item.y = 0;
+        stock.push(item);
+    }
+    vec![Shop { x, y, kind, stock }]
 }
 
 pub(super) fn spawn_chests<R: RngCore>(
@@ -878,7 +962,7 @@ pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut
             && (roll >> 16) % 100 < WEAPON_BLESSING_CHANCE
         {
             let god = God::ALL[((roll >> 8) as usize) % God::ALL.len()];
-            gear.blessing = Some(god);
+            gear.blessing = Blessing::Blessed(god);
         }
         gear
     } else {
@@ -890,7 +974,19 @@ pub(crate) fn roll_magic_bonus<R: RngCore>(kind: ItemKind, depth: u32, rng: &mut
 
 pub(super) fn random_magic_gear<R: RngCore>(depth: u32, rng: &mut R) -> Gear {
     let kind = random_gear_loot(depth, rng);
-    roll_magic_bonus(kind, depth, rng)
+    let mut gear = roll_magic_bonus(kind, depth, rng);
+    if gear.blessing == Blessing::Uncursed {
+        let roll = rng.next_u32() % 100;
+        if roll < 24 {
+            let god = God::ALL[(rng.next_u32() as usize) % God::ALL.len()];
+            gear.blessing = if roll < 12 {
+                Blessing::Cursed(god)
+            } else {
+                Blessing::Blessed(god)
+            };
+        }
+    }
+    gear
 }
 
 fn random_potion_kind<R: RngCore>(depth: u32, rng: &mut R) -> ItemKind {
@@ -1049,15 +1145,48 @@ pub(super) fn spawn_items<R: RngCore>(
         }
         if rng.next_u32() % 100 < 35 {
             let kind = random_potion_kind(depth, rng);
-            place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0, None);
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                kind,
+                0,
+                0,
+                0,
+                0,
+                Blessing::Uncursed,
+            );
         }
         if rng.next_u32() % 100 < 40 {
             let amount = (3 + rng.next_u32() % (20 + depth * 5)) as u16;
-            place_item(tiles, &mut items, room, rng, ItemKind::Gold, 0, 0, amount, 0, None);
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                ItemKind::Gold,
+                0,
+                0,
+                amount,
+                0,
+                Blessing::Uncursed,
+            );
         }
         if rng.next_u32() % 100 < 25 {
             let food = random_food_kind(rng);
-            place_item(tiles, &mut items, room, rng, food, 0, 0, 0, 0, None);
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                food,
+                0,
+                0,
+                0,
+                0,
+                Blessing::Uncursed,
+            );
         }
         if rng.next_u32() % 100 < 45 {
             let gear = random_magic_gear(depth, rng);
@@ -1098,7 +1227,18 @@ pub(super) fn spawn_items<R: RngCore>(
             let start = (rng.next_u32() as usize) % room_count;
             for offset in 0..room_count {
                 let room = &rooms[1 + (start + offset) % room_count];
-                if place_item(tiles, &mut items, room, rng, kind, 0, 0, 0, 0, None) {
+                if place_item(
+                    tiles,
+                    &mut items,
+                    room,
+                    rng,
+                    kind,
+                    0,
+                    0,
+                    0,
+                    0,
+                    Blessing::Uncursed,
+                ) {
                     break;
                 }
             }

@@ -423,7 +423,7 @@ impl DungeonState {
                 bonus: 0,
                 unique: 0,
                 myth_id: 0,
-                blessing: None,
+                blessing: Blessing::Uncursed,
                 bonus_known: false,
             };
             if self.add_potion(&potion).is_ok() {

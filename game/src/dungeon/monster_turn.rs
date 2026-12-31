@@ -3,6 +3,215 @@
 use super::*;
 
 impl DungeonState {
+    fn try_faction_skirmish(
+        &mut self,
+        index: usize,
+        mx: i32,
+        my: i32,
+        kind: MonsterKind,
+        attack: i32,
+        name: &'static str,
+        proper: bool,
+    ) -> bool {
+        let player_distance = (self.px as i32 - mx)
+            .abs()
+            .max((self.py as i32 - my).abs());
+        if player_distance > 8 {
+            return false;
+        }
+        let attacker_faction = kind.faction();
+        let mut target: Option<(usize, i32)> = None;
+        for (other_index, other) in self.monsters.iter().enumerate() {
+            if other_index == index || !other.is_alive() {
+                continue;
+            }
+            let hostile_to_player = other.friendly;
+            let rival_faction = !other.friendly && other.kind.faction() != attacker_faction;
+            if !hostile_to_player && !rival_faction {
+                continue;
+            }
+            let distance = (other.x as i32 - mx)
+                .abs()
+                .max((other.y as i32 - my).abs());
+            if distance <= 1 && target.map(|(_, best)| distance < best).unwrap_or(true) {
+                target = Some((other_index, distance));
+            }
+        }
+        let Some((target_index, _)) = target else {
+            return false;
+        };
+        let target_kind = self.monsters[target_index].kind;
+        let target_name = self.monsters[target_index].name();
+        let target_friendly = self.monsters[target_index].friendly;
+        let target_x = self.monsters[target_index].x;
+        let target_y = self.monsters[target_index].y;
+        let mut damage = Dice::new(1, 6).roll(&mut self.rng) + (attack / 2).max(1);
+        damage = (damage - target_kind.damage_soak()).max(0);
+        self.monsters[target_index].hp -= damage;
+        if damage > 0 {
+            self.monsters[target_index].sleep_turns = 0;
+        }
+        let dead = self.monsters[target_index].hp <= 0;
+        let subject = Self::monster_subject(name, proper);
+        let target_ref = if target_friendly {
+            alloc::format!("your {}", target_name)
+        } else {
+            alloc::format!("the {}", target_name)
+        };
+        self.set_message(&alloc::format!(
+            "{} attacks {} for {} damage!",
+            subject, target_ref, damage
+        ));
+        self.record_debug(alloc::format!(
+            "{} attacked {} (different faction) for {} damage (hp {}).",
+            capitalize(name),
+            target_name,
+            damage,
+            self.monsters[target_index].hp.max(0)
+        ));
+        if dead {
+            self.handle_monster_death(target_x, target_y, target_kind, target_name);
+        }
+        true
+    }
+
+    fn try_monster_spell(
+        &mut self,
+        index: usize,
+        mx: i32,
+        my: i32,
+        px: i32,
+        py: i32,
+        kind: MonsterKind,
+        name: &'static str,
+        proper: bool,
+    ) -> bool {
+        let Some(spell) = kind.special_ability() else {
+            return false;
+        };
+        if self.monsters[index].ability_cooldown > 0 {
+            return false;
+        }
+        let distance = (px - mx).abs().max((py - my).abs());
+        if distance < 2 || distance > spell.range() {
+            return false;
+        }
+        if !self.has_line_of_sight(mx, my, px, py) {
+            return false;
+        }
+        let depth = self.depth as i32;
+        let subject = Self::monster_subject(name, proper);
+        let msg;
+        let debug;
+        match spell {
+            MonsterSpell::FireBolt
+            | MonsterSpell::FireBreath
+            | MonsterSpell::NecroticBolt
+            | MonsterSpell::HolyBolt => {
+                let (raw, damage_type) = match spell {
+                    MonsterSpell::FireBolt => (
+                        Dice::new(1, 6).roll(&mut self.rng) + depth / 3,
+                        DamageType::Fire,
+                    ),
+                    MonsterSpell::FireBreath => (
+                        Dice::new(2, 6).roll(&mut self.rng) + depth / 4,
+                        DamageType::Fire,
+                    ),
+                    MonsterSpell::NecroticBolt => (
+                        Dice::new(2, 6).roll(&mut self.rng) + depth / 2,
+                        DamageType::Necrotic,
+                    ),
+                    MonsterSpell::HolyBolt => (
+                        Dice::new(1, 8).roll(&mut self.rng) + depth / 3,
+                        DamageType::Holy,
+                    ),
+                    _ => unreachable!(),
+                };
+                let (dealt, soak, halved) = self.mitigate_incoming(raw, damage_type);
+                self.apply_damage(dealt);
+                let verb = match spell {
+                    MonsterSpell::FireBreath => "breathes fire at you",
+                    MonsterSpell::NecroticBolt => "hurls a bolt of necrotic energy at you",
+                    MonsterSpell::HolyBolt => "calls down a bolt of holy light",
+                    _ => "hurls a bolt of fire at you",
+                };
+                let mut text = alloc::format!("{} {} for {} damage!", subject, verb, dealt);
+                if dealt == 0 && soak > 0 {
+                    text.push_str(" Your gear absorbs it.");
+                } else if halved {
+                    text.push_str(" Your resistance halves the damage.");
+                }
+                debug = alloc::format!(
+                    "{} cast {} for {} raw {} damage; player took {} (soak {}, halved {}).",
+                    capitalize(name),
+                    spell.name(),
+                    raw,
+                    damage_type.label(),
+                    dealt,
+                    soak,
+                    halved
+                );
+                msg = text;
+            }
+            MonsterSpell::Riddle => {
+                if self.resistance_mask() & RESIST_MAGIC != 0 {
+                    msg = alloc::format!(
+                        "{} poses a confounding riddle, but your mind wards it off.",
+                        subject
+                    );
+                    debug = alloc::format!(
+                        "{} cast {} but magic resistance protected the player.",
+                        capitalize(name),
+                        spell.name()
+                    );
+                } else {
+                    self.blinded_turns = self.blinded_turns.max(4);
+                    msg = alloc::format!(
+                        "{} poses a confounding riddle! You are blinded.",
+                        subject
+                    );
+                    debug = alloc::format!(
+                        "{} cast {}, blinding the player for 4 turns.",
+                        capitalize(name),
+                        spell.name()
+                    );
+                }
+            }
+            MonsterSpell::Wail => {
+                let raw = Dice::new(1, 4).roll(&mut self.rng) + depth / 4;
+                let (dealt, soak, halved) = self.mitigate_incoming(raw, DamageType::Necrotic);
+                self.apply_damage(dealt);
+                if self.resistance_mask() & RESIST_MAGIC == 0 {
+                    self.confused_turns = self.confused_turns.max(3);
+                    msg = alloc::format!(
+                        "{} lets out a wailing cry for {} damage! You are confused.",
+                        subject,
+                        dealt
+                    );
+                } else {
+                    msg = alloc::format!(
+                        "{} lets out a wailing cry for {} damage, but your mind holds firm.",
+                        subject,
+                        dealt
+                    );
+                }
+                debug = alloc::format!(
+                    "{} cast {} for {} raw necrotic damage; player took {} (soak {}, halved {}).",
+                    capitalize(name),
+                    spell.name(),
+                    raw,
+                    dealt,
+                    soak,
+                    halved
+                );
+            }
+        }
+        self.monsters[index].ability_cooldown = spell.cooldown();
+        self.set_message(&msg);
+        self.record_debug(debug);
+        true
+    }
+
     pub(super) fn monster_turn(&mut self, index: usize) {
         if index >= self.monsters.len() || !self.monsters[index].is_alive() {
             return;
@@ -14,6 +223,9 @@ impl DungeonState {
         if self.monsters[index].sleep_turns > 0 {
             self.monsters[index].sleep_turns -= 1;
             return;
+        }
+        if self.monsters[index].ability_cooldown > 0 {
+            self.monsters[index].ability_cooldown -= 1;
         }
         let curse_penalty = if self.monsters[index].curse_turns > 0 {
             self.monsters[index].curse_turns -= 1;
@@ -86,13 +298,35 @@ impl DungeonState {
                         "Player is poisoned for 6 turns.",
                     ));
                 }
-                if kind == MonsterKind::Bat && !self.diseased && self.rng.next_u32() % 100 < 40 {
+                let mask = self.resistance_mask();
+                if kind == MonsterKind::Bat
+                    && !self.diseased
+                    && mask & RESIST_DISEASE == 0
+                    && self.rng.next_u32() % 100 < 40
+                {
                     self.diseased = true;
                     self.hit_points = self.hit_points.min(self.max_hp());
                     msg.push_str(" You feel diseased.");
                     self.record_debug(alloc::string::String::from(
                         "Player contracted a disease (-2 CON while diseased).",
                     ));
+                }
+                if mask & RESIST_MAGIC == 0 {
+                    match kind {
+                        MonsterKind::Banshee => {
+                            self.confused_turns = self.confused_turns.max(3);
+                            msg.push_str(" The wail leaves you confused.");
+                        }
+                        MonsterKind::Sphinx => {
+                            self.blinded_turns = self.blinded_turns.max(4);
+                            msg.push_str(" The riddle sears your eyes.");
+                        }
+                        MonsterKind::Oni => {
+                            self.stunned_turns = self.stunned_turns.max(1);
+                            msg.push_str(" The blow leaves you stunned.");
+                        }
+                        _ => {}
+                    }
                 }
                 self.set_message(&msg);
                 let venom_note = if venom > 0 {
@@ -157,6 +391,12 @@ impl DungeonState {
             return;
         }
         let distance = dx.abs().max(dy.abs());
+        if self.try_faction_skirmish(index, mx, my, kind, attack, name, proper) {
+            return;
+        }
+        if self.try_monster_spell(index, mx, my, px, py, kind, name, proper) {
+            return;
+        }
         let profile = kind.ranged_profile();
         if let Some(profile) = profile {
             if profile.band(distance) != RangeBand::Impossible
@@ -283,8 +523,11 @@ impl DungeonState {
             }
             let dead = self.monsters[target_index].hp <= 0;
             // Beastmasters call a living companion; every other ally was
-            // raised by a Necromancer.
-            let ally = if self.class_path == Some(ClassPath::Beastmaster) {
+            // raised by a Necromancer unless it was recruited.
+            let ally = if self.class_path == Some(ClassPath::Beastmaster)
+                || (self.class_path != Some(ClassPath::Necromancer)
+                    && kind.faction() != Faction::Undead)
+            {
                 self.monsters[index].name()
             } else {
                 "undead ally"

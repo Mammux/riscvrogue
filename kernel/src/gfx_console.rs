@@ -566,6 +566,22 @@ impl game::io::Console for FramebufferConsole {
     fn load_options(&mut self) -> Option<alloc::vec::Vec<u8>> {
         crate::storage::load_options()
     }
+
+    fn save_bones(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_bones(bytes)
+    }
+
+    fn load_bones(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_bones()
+    }
+
+    fn save_scores(&mut self, bytes: &[u8]) -> bool {
+        crate::storage::store_scores(bytes)
+    }
+
+    fn load_scores(&mut self) -> Option<alloc::vec::Vec<u8>> {
+        crate::storage::load_scores()
+    }
 }
 
 #[derive(Clone, Copy)]

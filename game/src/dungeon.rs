@@ -71,7 +71,7 @@ pub(crate) enum HungerStage {
     Starving,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ItemPrompt {
     Equip,
     Unequip,
@@ -90,7 +90,161 @@ pub(crate) enum ItemPrompt {
     SurveyCairn,
     TollHouse,
     Cellar,
+    ShopMenu,
+    ShopSell,
+    Train,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum Skill {
+    Melee = 0,
+    Ranged = 1,
+    Armor = 2,
+    Arcana = 3,
+}
+
+impl Skill {
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        SKILL_NAMES[self.index()].0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum Alignment {
+    Chaotic = 0,
+    Neutral = 1,
+    Lawful = 2,
+}
+
+impl Alignment {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Chaotic),
+            1 => Some(Self::Neutral),
+            2 => Some(Self::Lawful),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Chaotic => "Chaotic",
+            Self::Neutral => "Neutral",
+            Self::Lawful => "Lawful",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum ShopKind {
+    Merchant = 0,
+    Alchemist = 1,
+    Armorer = 2,
+}
+
+impl ShopKind {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Merchant),
+            1 => Some(Self::Alchemist),
+            2 => Some(Self::Armorer),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Merchant => "traveling merchant",
+            Self::Alchemist => "hooded alchemist",
+            Self::Armorer => "dwarven armorer",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shop {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) kind: ShopKind,
+    pub(crate) stock: Vec<Item>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DeathRecap {
+    pub(crate) class_title: alloc::string::String,
+    pub(crate) level: u32,
+    pub(crate) depth: u32,
+    pub(crate) turn: u64,
+    pub(crate) gold: u32,
+    pub(crate) xp: i32,
+    pub(crate) score: u32,
+    pub(crate) killer: alloc::string::String,
+    pub(crate) alignment: Alignment,
+    pub(crate) piety: i32,
+    pub(crate) conducts_intact: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BonesRecord {
+    pub(crate) depth: u32,
+    pub(crate) class: CharacterClass,
+    pub(crate) level: u32,
+    pub(crate) gold: u32,
+    pub(crate) score: u32,
+    pub(crate) killer: alloc::string::String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ScoreEntry {
+    pub(crate) score: u32,
+    pub(crate) depth: u32,
+    pub(crate) level: u32,
+    pub(crate) class: CharacterClass,
+    pub(crate) killer: alloc::string::String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LevelSnapshot {
+    pub(crate) seed: u64,
+    pub(crate) turn: u64,
+    pub(crate) tiles: Vec<u8>,
+    pub(crate) explored: Vec<bool>,
+    pub(crate) lit: Vec<bool>,
+    pub(crate) monsters: Vec<Monster>,
+    pub(crate) items: Vec<Item>,
+    pub(crate) hidden_items: Vec<Item>,
+    pub(crate) chests: Vec<Chest>,
+    pub(crate) shops: Vec<Shop>,
+    pub(crate) plot_sites: Vec<plotlines::PlotSite>,
+}
+
+const BLESSING_STANDING_INTERVAL: u64 = 10;
+const SKILL_MAX_RANK: u8 = 5;
+const SKILL_NAMES: [(&str, &str); 4] = [
+    ("Melee", "m"),
+    ("Ranged", "r"),
+    ("Armor", "a"),
+    ("Arcana", "s"),
+];
+const CONDUCT_VEGETARIAN: u8 = 1;
+const CONDUCT_ILLITERATE: u8 = 2;
+const CONDUCT_PACIFIST: u8 = 4;
+const CONDUCT_ATHEIST: u8 = 8;
+const CONDUCT_POVERTY: u8 = 16;
+const CONDUCT_NAMES: [(&str, u8); 5] = [
+    ("vegetarian", CONDUCT_VEGETARIAN),
+    ("illiterate", CONDUCT_ILLITERATE),
+    ("pacifist", CONDUCT_PACIFIST),
+    ("atheist", CONDUCT_ATHEIST),
+    ("poverty", CONDUCT_POVERTY),
+];
 
 pub struct DungeonState {
     pub(crate) tiles: Vec<u8>,
@@ -113,6 +267,7 @@ pub struct DungeonState {
     pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
+    pub(crate) levels: Vec<Option<LevelSnapshot>>,
     pub(crate) speed: u8,
     pub(crate) unique_mask: u32,
     pub(crate) mythic_mask: Vec<u64>,
@@ -121,6 +276,11 @@ pub struct DungeonState {
     pub(crate) class_path: Option<ClassPath>,
     pub(crate) god: God,
     pub(crate) god_standing: i32,
+    pub(crate) alignment: Alignment,
+    pub(crate) piety: i32,
+    pub(crate) conducts_broken: u8,
+    pub(crate) skills: [u8; 4],
+    pub(crate) skill_points: u16,
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -130,6 +290,8 @@ pub struct DungeonState {
     pub(crate) items: Vec<Item>,
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
+    pub(crate) shops: Vec<Shop>,
+    pub(crate) shop_at: Option<usize>,
     pub(crate) threads: Vec<plotlines::ThreadSlot>,
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
     pub(crate) inventory: Vec<Gear>,
@@ -141,6 +303,9 @@ pub struct DungeonState {
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
+    pub(crate) confused_turns: u8,
+    pub(crate) blinded_turns: u8,
+    pub(crate) stunned_turns: u8,
     pub(crate) shield_turns: u8,
     pub(crate) divine_ward_turns: u8,
     pub(crate) bless_turns: u8,
@@ -173,6 +338,10 @@ pub struct DungeonState {
     pub(crate) look_cursor: Option<(usize, usize)>,
     pub(crate) fire_mode: bool,
     pub(crate) autorunning: bool,
+    pub(crate) death_recap: Option<DeathRecap>,
+    pub(crate) scoreboard: Vec<ScoreEntry>,
+    pub(crate) pending_bones: Option<BonesRecord>,
+    pub(crate) bones_checked: bool,
 }
 
 impl DungeonState {
@@ -200,6 +369,9 @@ impl DungeonState {
             spawn_hidden_items(&tiles, &rooms, 1, &mut extras_rng, &occupied);
         occupied.extend(hidden_items.iter().map(|item| (item.x, item.y)));
         let chests = spawn_chests(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
+        occupied.extend(chests.iter().map(|chest| (chest.x, chest.y)));
+        spawn_traps(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
+        let shops = spawn_shops(&mut tiles, &rooms, 1, &mut extras_rng, &occupied);
         let mut equipment = [None; SLOT_COUNT];
         let mut starter_lantern = Gear::new(ItemKind::Lantern);
         starter_lantern.letter = b'a';
@@ -230,11 +402,17 @@ impl DungeonState {
             keymap_dirty: true,
             seed,
             depth: 1,
+            levels: Vec::new(),
             speed: 10,
             class: CharacterClass::Warrior,
             class_path: None,
             god,
             god_standing: GOD_STANDING_START,
+            alignment: Alignment::Neutral,
+            piety: 25,
+            conducts_broken: 0,
+            skills: [0; 4],
+            skill_points: 0,
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -244,6 +422,8 @@ impl DungeonState {
             items,
             hidden_items,
             chests,
+            shops,
+            shop_at: None,
             threads,
             plot_sites: Vec::new(),
             unique_mask,
@@ -258,6 +438,9 @@ impl DungeonState {
             satiety: MAX_SATIETY,
             poisoned_turns: 0,
             diseased: false,
+            confused_turns: 0,
+            blinded_turns: 0,
+            stunned_turns: 0,
             shield_turns: 0,
             divine_ward_turns: 0,
             bless_turns: 0,
@@ -290,6 +473,10 @@ impl DungeonState {
             look_cursor: None,
             fire_mode: false,
             autorunning: false,
+            death_recap: None,
+            scoreboard: Vec::new(),
+            pending_bones: None,
+            bones_checked: false,
         };
         state.place_plot_sites(&rooms);
         state
@@ -297,6 +484,733 @@ impl DungeonState {
 
     pub(crate) fn stairs_pos(&self) -> Option<(usize, usize)> {
         self.tiles.iter().position(|&t| t == TILE_STAIRS).map(|i| (i % W, i / W))
+    }
+
+    pub(crate) fn up_stairs_pos(&self) -> Option<(usize, usize)> {
+        self.tiles
+            .iter()
+            .position(|&t| t == TILE_STAIRS_UP)
+            .map(|i| (i % W, i / W))
+    }
+
+    fn take_companions(&mut self) -> Vec<Monster> {
+        let mut companions = Vec::new();
+        let mut remaining = Vec::with_capacity(self.monsters.len());
+        for monster in self.monsters.drain(..) {
+            if monster.is_alive() && monster.friendly {
+                companions.push(monster);
+            } else {
+                remaining.push(monster);
+            }
+        }
+        self.monsters = remaining;
+        companions
+    }
+
+    fn find_free_spot_near_player(&self) -> Option<(usize, usize)> {
+        for radius in 1i32..=4 {
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx.abs().max(dy.abs()) != radius {
+                        continue;
+                    }
+                    let nx = self.px as i32 + dx;
+                    let ny = self.py as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
+                        continue;
+                    }
+                    let ux = nx as usize;
+                    let uy = ny as usize;
+                    if self.find_monster_at(ux, uy).is_none() && self.is_walkable(nx, ny) {
+                        return Some((ux, uy));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn place_companions(&mut self, companions: Vec<Monster>) {
+        for mut companion in companions {
+            if let Some((x, y)) = self.find_free_spot_near_player() {
+                companion.x = x;
+                companion.y = y;
+            } else {
+                companion.x = self.px;
+                companion.y = self.py;
+            }
+            companion.energy = 0;
+            companion.sleep_turns = 0;
+            self.monsters.push(companion);
+        }
+    }
+
+    fn try_recruit_companion(&mut self) -> bool {
+        let mut target: Option<(usize, i32)> = None;
+        for (index, monster) in self.monsters.iter().enumerate() {
+            if !monster.is_alive() || monster.friendly {
+                continue;
+            }
+            let distance = (monster.x as i32 - self.px as i32)
+                .abs()
+                .max((monster.y as i32 - self.py as i32).abs());
+            if distance <= 1 && target.map(|(_, best)| distance < best).unwrap_or(true) {
+                target = Some((index, distance));
+            }
+        }
+        let Some((index, _)) = target else {
+            self.set_message("There is no adjacent monster to recruit.");
+            return false;
+        };
+        let kind = self.monsters[index].kind;
+        let name = self.monsters[index].name();
+        let mut chance = 20 + self.charisma.max(0) * 3 + self.level as i32 * 2;
+        chance += match kind.faction() {
+            Faction::Beast => 20,
+            Faction::Goblinoid | Faction::Mortal => 0,
+            Faction::Undead => {
+                if self.class_path == Some(ClassPath::Necromancer) {
+                    30
+                } else {
+                    -25
+                }
+            }
+            Faction::Outsider => -30,
+            Faction::Player => 0,
+        };
+        let chance = chance.clamp(5, 90) as u32;
+        if self.rng.next_u32() % 100 < chance {
+            self.monsters[index].friendly = true;
+            self.monsters[index].sleep_turns = 0;
+            self.monsters[index].energy = 0;
+            self.set_message(&alloc::format!(
+                "The {} joins your cause! ({} chance)",
+                name, chance
+            ));
+            self.record_debug(alloc::format!(
+                "Recruited {} ({} faction) with {}% chance.",
+                name,
+                kind.faction().label(),
+                chance
+            ));
+            true
+        } else {
+            self.set_message(&alloc::format!(
+                "The {} refuses your offer. ({} chance)",
+                name, chance
+            ));
+            self.record_debug(alloc::format!(
+                "Failed to recruit {} ({}% chance).",
+                name,
+                chance
+            ));
+            false
+        }
+    }
+
+    fn companion_report(&self) -> Vec<alloc::string::String> {
+        let mut lines = Vec::new();
+        for monster in &self.monsters {
+            if monster.is_alive() && monster.friendly {
+                lines.push(alloc::format!(
+                    "{}: HP {}/{} ({}).",
+                    monster.name(),
+                    monster.hp.max(0),
+                    monster.max_hp,
+                    monster.kind.faction().label()
+                ));
+            }
+        }
+        if lines.is_empty() {
+            lines.push(alloc::string::String::from("You have no companions."));
+        }
+        lines
+    }
+
+    fn shift_alignment(&mut self, toward_lawful: bool) {
+        self.alignment = match (self.alignment, toward_lawful) {
+            (Alignment::Lawful, _) => Alignment::Lawful,
+            (Alignment::Chaotic, _) => Alignment::Chaotic,
+            (Alignment::Neutral, true) => Alignment::Lawful,
+            (Alignment::Neutral, false) => Alignment::Chaotic,
+        };
+    }
+
+    fn break_conduct(&mut self, bit: u8) {
+        if self.conducts_broken & bit != 0 {
+            return;
+        }
+        self.conducts_broken |= bit;
+        if let Some((name, _)) = CONDUCT_NAMES.iter().find(|(_, value)| *value == bit) {
+            self.record_debug(alloc::format!("Conduct broken: {}.", name));
+        }
+    }
+
+    fn conduct_lines(&self) -> Vec<alloc::string::String> {
+        let mut lines = Vec::new();
+        for (name, bit) in CONDUCT_NAMES {
+            let status = if self.conducts_broken & bit == 0 {
+                "intact"
+            } else {
+                "broken"
+            };
+            lines.push(alloc::format!("Conduct: {} - {}.", name, status));
+        }
+        lines.push(alloc::format!(
+            "Alignment: {}  Piety: {}/100.",
+            self.alignment.label(),
+            self.piety.clamp(0, 100)
+        ));
+        lines.push(alloc::format!(
+            "Patron: {}  Standing: {}. Relations: {}.",
+            self.god.label(),
+            self.god_standing,
+            self.god.relation_summary()
+        ));
+        lines
+    }
+
+    fn tick_blessing_standing(&mut self) {
+        if self.turn == 0 || self.turn % BLESSING_STANDING_INTERVAL != 0 {
+            return;
+        }
+        let mut delta = 0i32;
+        for gear in self.equipment.iter().flatten() {
+            match gear.blessing {
+                Blessing::Blessed(god) if god == self.god => delta += 1,
+                Blessing::Blessed(god)
+                    if matches!(
+                        self.god.relation_to(god),
+                        GodRelation::Friend | GodRelation::Family
+                    ) =>
+                {
+                    delta += 1;
+                }
+                Blessing::Blessed(god)
+                    if self.god.relation_to(god) == GodRelation::Enemy =>
+                {
+                    delta -= 1;
+                }
+                Blessing::Cursed(god) if god == self.god => delta -= 1,
+                _ => {}
+            }
+        }
+        if delta == 0 {
+            return;
+        }
+        let before = self.god_standing;
+        self.god_standing = (self.god_standing + delta).clamp(-100, 100);
+        if self.god_standing != before {
+            self.record_debug(alloc::format!(
+                "{} {} by equipped gear; standing {} -> {}.",
+                self.god.label(),
+                if delta > 0 { "is pleased" } else { "is displeased" },
+                before,
+                self.god_standing
+            ));
+        }
+    }
+
+    fn skill_rank(&self, skill: Skill) -> i32 {
+        self.skills[skill.index()] as i32
+    }
+
+    fn train_skill(&mut self, skill: Skill) -> bool {
+        if self.skill_points == 0 {
+            self.set_message("You have no skill points to spend.");
+            return false;
+        }
+        let index = skill.index();
+        if self.skills[index] >= SKILL_MAX_RANK {
+            self.set_message(&alloc::format!("{} is already mastered.", skill.label()));
+            return false;
+        }
+        self.skills[index] += 1;
+        self.skill_points -= 1;
+        self.set_message(&alloc::format!(
+            "Your {} skill rises to rank {}.",
+            skill.label(),
+            self.skills[index]
+        ));
+        self.record_debug(alloc::format!(
+            "Trained {} to rank {} ({} skill points left).",
+            skill.label(),
+            self.skills[index],
+            self.skill_points
+        ));
+        true
+    }
+
+    fn skill_lines(&self) -> Vec<alloc::string::String> {
+        let mut lines = Vec::new();
+        for (index, (name, key)) in SKILL_NAMES.iter().enumerate() {
+            lines.push(alloc::format!(
+                "{} [{}]: rank {}/{}{}",
+                name,
+                key,
+                self.skills[index],
+                SKILL_MAX_RANK,
+                if self.skills[index] >= SKILL_MAX_RANK {
+                    " (mastered)"
+                } else {
+                    ""
+                }
+            ));
+        }
+        lines.push(alloc::format!(
+            "Unspent skill points: {}.",
+            self.skill_points
+        ));
+        lines
+    }
+
+    fn trigger_trap_at(&mut self, x: usize, y: usize) -> bool {
+        let index = y * W + x;
+        let Some((kind, _)) = trap_from_tile(self.tiles[index]) else {
+            return false;
+        };
+        self.tiles[index] = TILE_ROOM;
+        self.record_debug(alloc::format!(
+            "Player triggered a {} at ({}, {}).",
+            kind.name(),
+            x,
+            y
+        ));
+        match kind {
+            TrapKind::Spike => {
+                let damage = 3 + self.depth as i32 / 2;
+                self.apply_damage(damage);
+                self.set_message(&alloc::format!(
+                    "A spike trap stabs you for {} damage!",
+                    damage
+                ));
+            }
+            TrapKind::PoisonNeedle => {
+                self.apply_damage(1);
+                self.poisoned_turns = self.poisoned_turns.max(6);
+                self.set_message("A poison needle pricks you!");
+            }
+            TrapKind::Teleport => {
+                for _ in 0..200 {
+                    let tx = (self.rng.next_u32() as usize) % W;
+                    let ty = (self.rng.next_u32() as usize) % H;
+                    if self.is_walkable(tx as i32, ty as i32)
+                        && self.find_monster_at(tx, ty).is_none()
+                    {
+                        self.px = tx;
+                        self.py = ty;
+                        break;
+                    }
+                }
+                self.set_message("A teleport trap flashes and hurls you elsewhere!");
+            }
+            TrapKind::Alarm => {
+                for monster in &mut self.monsters {
+                    if monster.is_alive() {
+                        monster.sleep_turns = 0;
+                    }
+                }
+                self.set_message("An alarm shrieks through the dungeon!");
+            }
+            TrapKind::Pit => {
+                let damage = 2 + (self.rng.next_u32() % 3) as i32;
+                self.apply_damage(damage);
+                self.set_message(&alloc::format!(
+                    "You fall into a pit for {} damage!",
+                    damage
+                ));
+            }
+            TrapKind::FireVent => {
+                let raw = 3 + self.depth as i32 / 2;
+                let (dealt, soak, halved) =
+                    self.mitigate_incoming(raw, DamageType::Fire);
+                self.apply_damage(dealt);
+                let _ = (soak, halved);
+                self.set_message(&alloc::format!(
+                    "A vent erupts with flame for {} damage!",
+                    dealt
+                ));
+            }
+        }
+        true
+    }
+
+    fn nearby_shop(&self) -> Option<usize> {
+        self.shops.iter().position(|shop| {
+            (shop.x as i32 - self.px as i32)
+                .abs()
+                .max((shop.y as i32 - self.py as i32).abs())
+                <= 1
+        })
+    }
+
+    fn item_value(item: &Item) -> u32 {
+        let mut value = item.kind.base_value() as i32;
+        if item.kind.is_gear() && !item.kind.is_jewelry() {
+            value += item.bonus as i32 * 25;
+        }
+        if item.blessing.god().is_some() {
+            value += 50;
+        }
+        value = match item.blessing {
+            Blessing::Blessed(_) => value + value / 5,
+            Blessing::Cursed(_) => (value * 2) / 3,
+            Blessing::Uncursed => value,
+        };
+        value.max(1) as u32
+    }
+
+    fn gear_value(gear: &Gear) -> u32 {
+        let mut value = gear.kind.base_value() as i32;
+        if gear.kind.is_gear() && !gear.kind.is_jewelry() {
+            value += gear.bonus as i32 * 25;
+        }
+        if gear.unique > 0 || gear.myth_id > 0 {
+            value += 100;
+        }
+        if gear.blessing.god().is_some() {
+            value += 50;
+        }
+        value = match gear.blessing {
+            Blessing::Blessed(_) => value + value / 5,
+            Blessing::Cursed(_) => (value * 2) / 3,
+            Blessing::Uncursed => value,
+        };
+        value.max(1) as u32
+    }
+
+    fn open_shop(&mut self) {
+        let Some(index) = self.nearby_shop() else {
+            self.set_message("There is no shopkeeper nearby.");
+            return;
+        };
+        self.shop_at = Some(index);
+        self.options.inventory_open = true;
+        self.options.help_open = false;
+        self.options.menu_open = false;
+        self.item_prompt = Some(ItemPrompt::ShopMenu);
+        self.replace_message("Buy an item [a-z], s to sell, Esc to leave.");
+    }
+
+    fn acquire_item_for_purchase(&mut self, item: Item) -> bool {
+        if item.kind.is_potion() {
+            if let Some(stack) = self
+                .potion_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+            {
+                stack.count = stack.count.saturating_add(1);
+                return true;
+            }
+            if let Some(letter) = self.allocate_letter() {
+                self.potion_stacks.push(PotionStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                    myth_id: item.myth_id,
+                });
+                return true;
+            }
+            return false;
+        }
+        if item.kind.is_scroll() {
+            if let Some(stack) = self
+                .scroll_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind)
+            {
+                stack.count = stack.count.saturating_add(1);
+                return true;
+            }
+            if let Some(letter) = self.allocate_letter() {
+                self.scroll_stacks.push(ScrollStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                });
+                return true;
+            }
+            return false;
+        }
+        if item.kind.is_food() || item.is_myth_food() {
+            if let Some(stack) = self
+                .food_stacks
+                .iter_mut()
+                .find(|stack| stack.kind == item.kind && stack.myth_id == item.myth_id)
+            {
+                stack.count = stack.count.saturating_add(1);
+                return true;
+            }
+            if let Some(letter) = self.allocate_letter() {
+                self.food_stacks.push(FoodStack {
+                    kind: item.kind,
+                    count: 1,
+                    letter,
+                    myth_id: item.myth_id,
+                });
+                return true;
+            }
+            return false;
+        }
+        let Some(mut gear) = item.gear() else {
+            return false;
+        };
+        let Some(letter) = self.allocate_letter() else {
+            return false;
+        };
+        gear.letter = letter;
+        self.inventory.push(gear);
+        true
+    }
+
+    fn sell_carried_item(&mut self, letter: u8) -> Option<(alloc::string::String, u32)> {
+        let Some(shop_index) = self.shop_at else {
+            return None;
+        };
+        let mut sold_item: Option<Item> = None;
+        let result = if let Some(index) = self.carried_index_for_letter(letter) {
+            let gear = self.inventory.remove(index);
+            let label = gear.name();
+            let price = (Self::gear_value(&gear) / 2).max(1);
+            sold_item = Some(Item {
+                x: 0,
+                y: 0,
+                kind: gear.kind,
+                amount: 0,
+                bonus: gear.bonus,
+                unique: gear.unique,
+                myth_id: gear.myth_id,
+                blessing: gear.blessing,
+                bonus_known: gear.bonus_known,
+            });
+            Some((label, price))
+        } else if let Some(index) = self.potion_stack_for_letter(letter) {
+            let stack = self.potion_stacks[index];
+            let label = if let Some(def) = myth_def(stack.myth_id) {
+                alloc::string::String::from(def.name)
+            } else {
+                alloc::string::String::from(stack.kind.name())
+            };
+            let item = Item {
+                x: 0,
+                y: 0,
+                kind: stack.kind,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: stack.myth_id,
+                blessing: Blessing::Uncursed,
+                bonus_known: false,
+            };
+            let price = (Self::item_value(&item) / 2).max(1);
+            self.potion_stacks[index].count -= 1;
+            if self.potion_stacks[index].count == 0 {
+                self.potion_stacks.remove(index);
+            }
+            sold_item = Some(item);
+            Some((label, price))
+        } else if let Some(index) = self.scroll_stack_for_letter(letter) {
+            let stack = self.scroll_stacks[index];
+            let label = self.scroll_stack_name(stack);
+            let item = Item {
+                x: 0,
+                y: 0,
+                kind: stack.kind,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: 0,
+                blessing: Blessing::Uncursed,
+                bonus_known: false,
+            };
+            let price = (Self::item_value(&item) / 2).max(1);
+            self.scroll_stacks[index].count -= 1;
+            if self.scroll_stacks[index].count == 0 {
+                self.scroll_stacks.remove(index);
+            }
+            sold_item = Some(item);
+            Some((label, price))
+        } else if let Some(index) = self.food_stack_for_letter(letter) {
+            let stack = self.food_stacks[index];
+            let label = if let Some(def) = myth_def(stack.myth_id) {
+                alloc::string::String::from(def.name)
+            } else {
+                alloc::string::String::from(stack.kind.name())
+            };
+            let item = Item {
+                x: 0,
+                y: 0,
+                kind: stack.kind,
+                amount: 0,
+                bonus: 0,
+                unique: 0,
+                myth_id: stack.myth_id,
+                blessing: Blessing::Uncursed,
+                bonus_known: false,
+            };
+            let price = (Self::item_value(&item) / 2).max(1);
+            self.food_stacks[index].count -= 1;
+            if self.food_stacks[index].count == 0 {
+                self.food_stacks.remove(index);
+            }
+            sold_item = Some(item);
+            Some((label, price))
+        } else {
+            None
+        };
+        if result.is_some() {
+            if let Some(item) = sold_item {
+                if let Some(shop) = self.shops.get_mut(shop_index) {
+                    if shop.stock.len() < 12 {
+                        shop.stock.push(item);
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    fn current_score(&self) -> u32 {
+        let intact = CONDUCT_NAMES
+            .iter()
+            .filter(|(_, bit)| self.conducts_broken & bit == 0)
+            .count() as u32;
+        self.depth
+            .saturating_mul(100)
+            .saturating_add(self.level.saturating_mul(75))
+            .saturating_add(self.money)
+            .saturating_add((self.xp.max(0) as u32) / 10)
+            .saturating_add(self.piety.clamp(0, 100) as u32)
+            .saturating_add(intact * 25)
+    }
+
+    fn finalize_death(&mut self) -> DeathRecap {
+        if let Some(recap) = &self.death_recap {
+            return recap.clone();
+        }
+        let killer = self
+            .messages
+            .last()
+            .map(|message| alloc::string::String::from_utf8_lossy(message).into_owned())
+            .unwrap_or_else(|| alloc::string::String::from("the dungeon"));
+        let intact = CONDUCT_NAMES
+            .iter()
+            .filter(|(_, bit)| self.conducts_broken & bit == 0)
+            .count() as u8;
+        let recap = DeathRecap {
+            class_title: alloc::string::String::from(self.class_title()),
+            level: self.level,
+            depth: self.depth,
+            turn: self.turn,
+            gold: self.money,
+            xp: self.xp,
+            score: self.current_score(),
+            killer,
+            alignment: self.alignment,
+            piety: self.piety.clamp(0, 100),
+            conducts_intact: intact,
+        };
+        self.death_recap = Some(recap.clone());
+        self.record_debug(alloc::format!(
+            "Death at depth {} on turn {}; killer/cause: {}; final score {}.",
+            recap.depth,
+            recap.turn,
+            recap.killer,
+            recap.score
+        ));
+        recap
+    }
+
+    fn try_spawn_bones(&mut self) -> bool {
+        let Some(record) = self.pending_bones.clone() else {
+            return false;
+        };
+        if record.depth != self.depth {
+            return false;
+        }
+        let position = self.find_free_spot_near_player().or_else(|| {
+            self.tiles.iter().position(|&tile| tile == TILE_ROOM).map(|index| {
+                (index % W, index / W)
+            })
+        });
+        let Some((x, y)) = position else {
+            return false;
+        };
+        self.pending_bones = None;
+        self.tiles[y * W + x] = TILE_BONES;
+        let gold = (record.gold / 4).clamp(1, 50) as u16;
+        self.items.push(Item {
+            x,
+            y,
+            kind: ItemKind::Gold,
+            amount: gold,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            blessing: Blessing::Uncursed,
+            bonus_known: false,
+        });
+        let mut skeleton = Monster::new(MonsterKind::Skeleton, x, y, self.depth);
+        let bonus_hp = ((record.level as i32).max(1) * 2)
+            .saturating_add((record.score / 100) as i32);
+        skeleton.max_hp = skeleton.max_hp.saturating_add(bonus_hp);
+        skeleton.hp = skeleton.max_hp;
+        skeleton.attack = skeleton.attack.saturating_add((record.level as i32) / 4);
+        skeleton.sleep_turns = 0;
+        self.monsters.push(skeleton);
+        self.set_message(&alloc::format!(
+            "You find the bones of a fallen {}! Its remains stir.",
+            record.killer
+        ));
+        self.record_debug(alloc::format!(
+            "Loaded bones at depth {}: class {}, level {}, score {}, gold {}.",
+            record.depth,
+            record.class.label(),
+            record.level,
+            record.score,
+            record.gold
+        ));
+        true
+    }
+
+    fn load_bones_from_storage<C: Console + ?Sized>(&mut self, console: &mut C) {
+        if let Some(bytes) = console.load_bones() {
+            if let Some(record) = crate::save::decode_bones(&bytes) {
+                self.pending_bones = Some(record);
+                self.try_spawn_bones();
+            }
+        }
+    }
+
+    fn record_death_and_store<C: Console + ?Sized>(&mut self, console: &mut C) {
+        if self.death_recap.is_some() {
+            return;
+        }
+        let recap = self.finalize_death();
+        let bones = BonesRecord {
+            depth: recap.depth,
+            class: self.class,
+            level: recap.level,
+            gold: recap.gold,
+            score: recap.score,
+            killer: recap.killer.clone(),
+        };
+        let _ = console.save_bones(&crate::save::encode_bones(&bones));
+        let mut scores = console
+            .load_scores()
+            .and_then(|bytes| crate::save::decode_scores(&bytes))
+            .unwrap_or_default();
+        scores.push(ScoreEntry {
+            score: recap.score,
+            depth: recap.depth,
+            level: recap.level,
+            class: self.class,
+            killer: recap.killer.clone(),
+        });
+        scores.sort_by(|a, b| b.score.cmp(&a.score));
+        scores.truncate(10);
+        self.scoreboard = scores.clone();
+        let _ = console.save_scores(&crate::save::encode_scores(&scores));
     }
 
     fn set_message(&mut self, text: &str) {
@@ -402,12 +1316,108 @@ impl DungeonState {
         self.pickup_list = false;
         self.monster_list = false;
         self.begin_action();
+        if matches!(key, GameKey::Char(0x1b))
+            && matches!(prompt, ItemPrompt::ShopMenu | ItemPrompt::ShopSell)
+        {
+            self.shop_at = None;
+            self.set_message("You leave the shop.");
+            return;
+        }
         let Some(ch) = Self::command_char(key) else {
             self.set_message("Cancelled.");
             return;
         };
         let letter = ch.to_ascii_lowercase();
         match prompt {
+            ItemPrompt::Train => {
+                let skill = match letter {
+                    b'm' => Some(Skill::Melee),
+                    b'r' => Some(Skill::Ranged),
+                    b'a' => Some(Skill::Armor),
+                    b's' => Some(Skill::Arcana),
+                    _ => None,
+                };
+                if let Some(skill) = skill {
+                    self.train_skill(skill);
+                } else {
+                    self.set_message("Cancelled.");
+                }
+            }
+            ItemPrompt::ShopMenu => {
+                if letter == b's' {
+                    self.item_prompt = Some(ItemPrompt::ShopSell);
+                    self.replace_message("Sell which item? [a-z]");
+                    return;
+                }
+                let Some(shop_index) = self.shop_at else {
+                    self.set_message("You leave the shop.");
+                    return;
+                };
+                let index = letter.wrapping_sub(b'a') as usize;
+                let Some(item) = self
+                    .shops
+                    .get(shop_index)
+                    .and_then(|shop| shop.stock.get(index))
+                    .copied()
+                else {
+                    self.set_message("The shop has no such item.");
+                    self.item_prompt = Some(ItemPrompt::ShopMenu);
+                    return;
+                };
+                let price = Self::item_value(&item);
+                let label = self.pickup_item_label(&item);
+                if self.money < price {
+                    self.set_message("You cannot afford that.");
+                    self.item_prompt = Some(ItemPrompt::ShopMenu);
+                    return;
+                }
+                if self.carried_len() >= MAX_CARRY {
+                    self.set_message("Your pack is full.");
+                    self.item_prompt = Some(ItemPrompt::ShopMenu);
+                    return;
+                }
+                if self.acquire_item_for_purchase(item) {
+                    self.money -= price;
+                    if let Some(shop) = self.shops.get_mut(shop_index) {
+                        if index < shop.stock.len() {
+                            shop.stock.remove(index);
+                        }
+                    }
+                    self.set_message(&alloc::format!(
+                        "You buy the {} for {} gold.",
+                        label,
+                        price
+                    ));
+                    self.record_debug(alloc::format!(
+                        "Player bought {} for {} gold ({} remaining).",
+                        label,
+                        price,
+                        self.money
+                    ));
+                } else {
+                    self.set_message("You cannot carry that.");
+                }
+                self.item_prompt = Some(ItemPrompt::ShopMenu);
+            }
+            ItemPrompt::ShopSell => {
+                if let Some((label, price)) = self.sell_carried_item(letter) {
+                    self.money = self.money.saturating_add(price);
+                    self.set_message(&alloc::format!(
+                        "You sell the {} for {} gold.",
+                        label,
+                        price
+                    ));
+                    self.record_debug(alloc::format!(
+                        "Player sold {} for {} gold ({} total).",
+                        label,
+                        price,
+                        self.money
+                    ));
+                } else {
+                    self.set_message("You have no such item to sell.");
+                }
+                self.item_prompt = Some(ItemPrompt::ShopSell);
+            }
             ItemPrompt::SurveyCairn => {
                 if matches!(letter, b'k' | b'b') {
                     if self.resolve_survey_cairn(letter) {
@@ -614,11 +1624,72 @@ impl DungeonState {
         }
     }
 
-    fn descend(&mut self) {
+    fn store_current_level(&mut self) {
+        let index = self.depth.saturating_sub(1) as usize;
+        if self.levels.len() <= index {
+            self.levels.resize(index + 1, None);
+        }
+        let snapshot = LevelSnapshot {
+            seed: self.seed,
+            turn: self.turn,
+            tiles: core::mem::take(&mut self.tiles),
+            explored: core::mem::take(&mut self.explored),
+            lit: core::mem::take(&mut self.lit),
+            monsters: core::mem::take(&mut self.monsters),
+            items: core::mem::take(&mut self.items),
+            hidden_items: core::mem::take(&mut self.hidden_items),
+            chests: core::mem::take(&mut self.chests),
+            shops: core::mem::take(&mut self.shops),
+            plot_sites: core::mem::take(&mut self.plot_sites),
+        };
+        self.levels[index] = Some(snapshot);
+    }
+
+    fn restore_level_snapshot(&mut self, snapshot: LevelSnapshot, marker: u8) {
+        let fallback = (self.py * W + self.px).min(W * H - 1);
+        let pos = snapshot
+            .tiles
+            .iter()
+            .position(|&tile| tile == marker)
+            .or_else(|| snapshot.tiles.iter().position(|&tile| tile == TILE_ROOM))
+            .unwrap_or(fallback);
+        self.seed = snapshot.seed;
+        self.turn = snapshot.turn;
+        self.tiles = snapshot.tiles;
+        self.explored = snapshot.explored;
+        self.lit = snapshot.lit;
+        self.monsters = snapshot.monsters;
+        self.items = snapshot.items;
+        self.hidden_items = snapshot.hidden_items;
+        self.chests = snapshot.chests;
+        self.shops = snapshot.shops;
+        self.plot_sites = snapshot.plot_sites;
+        self.shop_at = None;
+        self.px = pos % W;
+        self.py = pos / W;
+    }
+
+    pub(crate) fn descend(&mut self) {
+        let companions = self.take_companions();
+        self.store_current_level();
         self.depth += 1;
+        let target_index = self.depth.saturating_sub(1) as usize;
+        if let Some(snapshot) = self
+            .levels
+            .get_mut(target_index)
+            .and_then(|slot| slot.take())
+        {
+            self.restore_level_snapshot(snapshot, TILE_STAIRS_UP);
+            self.place_companions(companions);
+            self.set_message("You descend deeper into the dungeon.");
+            let depth = self.depth;
+            self.record_debug(alloc::format!("Player descended to depth {}.", depth));
+            return;
+        }
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
         let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
-        let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
+        let (px, py) = find_up_stairs_location(&rooms, &tiles);
+        tiles[py * W + px] = TILE_STAIRS_UP;
         let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
         let mut named_mask = self.named_mask;
         self.monsters = spawn_monsters(
@@ -642,7 +1713,7 @@ impl DungeonState {
             .map(|item| (item.x, item.y))
             .chain(self.monsters.iter().map(|monster| (monster.x, monster.y)))
             .collect();
-        occupied.push((px as usize, py as usize));
+        occupied.push((px, py));
         self.hidden_items =
             spawn_hidden_items(&tiles, &rooms, self.depth, &mut extras_rng, &occupied);
         occupied.extend(self.hidden_items.iter().map(|item| (item.x, item.y)));
@@ -653,17 +1724,55 @@ impl DungeonState {
             &mut extras_rng,
             &occupied,
         );
+        occupied.extend(self.chests.iter().map(|chest| (chest.x, chest.y)));
+        spawn_traps(&mut tiles, &rooms, self.depth, &mut extras_rng, &occupied);
+        self.shops = spawn_shops(&mut tiles, &rooms, self.depth, &mut extras_rng, &occupied);
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
-        self.px = px as usize;
-        self.py = py as usize;
+        self.px = px;
+        self.py = py;
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
         self.place_plot_sites(&rooms);
         self.apply_completed_chart();
+        self.place_companions(companions);
+        self.try_spawn_bones();
         let depth = self.depth;
         self.record_debug(alloc::format!("Player descended to depth {}.", depth));
+    }
+
+    pub(crate) fn ascend(&mut self) {
+        if self.depth <= 1 {
+            self.set_message("There are no stairs leading up from here.");
+            return;
+        }
+        let companions = self.take_companions();
+        self.store_current_level();
+        self.depth -= 1;
+        let target_index = self.depth.saturating_sub(1) as usize;
+        if let Some(snapshot) = self
+            .levels
+            .get_mut(target_index)
+            .and_then(|slot| slot.take())
+        {
+            self.restore_level_snapshot(snapshot, TILE_STAIRS);
+            self.place_companions(companions);
+            self.set_message("You climb back up the stairs.");
+            let depth = self.depth;
+            self.record_debug(alloc::format!("Player ascended to depth {}.", depth));
+        } else {
+            self.depth += 1;
+            self.set_message("The way up is blocked.");
+            if let Some(snapshot) = self
+                .levels
+                .get_mut(self.depth.saturating_sub(1) as usize)
+                .and_then(|slot| slot.take())
+            {
+                self.restore_level_snapshot(snapshot, TILE_STAIRS_UP);
+            }
+            self.place_companions(companions);
+        }
     }
 
     fn tile(&self, x: usize, y: usize) -> u8 {
@@ -695,11 +1804,19 @@ impl DungeonState {
         if self.stairs_pos() == Some((self.px, self.py)) {
             self.descend();
         } else {
-            self.set_message("There are no stairs here.");
+            self.set_message("There are no stairs leading down here.");
         }
     }
 
-    fn perform_search(&mut self, announce_empty: bool) -> (usize, usize) {
+    fn try_ascend(&mut self) {
+        if self.up_stairs_pos() == Some((self.px, self.py)) {
+            self.ascend();
+        } else {
+            self.set_message("There are no stairs leading up here.");
+        }
+    }
+
+    fn perform_search(&mut self, announce_empty: bool) -> (usize, usize, usize, usize) {
         let px = self.px as i32;
         let py = self.py as i32;
         let mut found_items: Vec<alloc::string::String> = Vec::new();
@@ -718,6 +1835,9 @@ impl DungeonState {
         self.hidden_items = remaining;
 
         let mut found_doors = 0usize;
+        let mut found_traps = 0usize;
+        let mut disarmed_traps = 0usize;
+        let mut disarm_candidates: Vec<(usize, usize)> = Vec::new();
         let min_x = (px - SEARCH_RADIUS).max(0);
         let max_x = (px + SEARCH_RADIUS).min(W as i32 - 1);
         let min_y = (py - SEARCH_RADIUS).max(0);
@@ -725,16 +1845,38 @@ impl DungeonState {
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 let index = (y as usize) * W + x as usize;
-                if self.tiles[index] == TILE_HIDDEN_DOOR {
+                let tile = self.tiles[index];
+                if tile == TILE_HIDDEN_DOOR {
                     self.tiles[index] = TILE_DOOR;
                     self.explored[index] = true;
                     found_doors += 1;
+                } else if let Some((kind, hidden)) = trap_from_tile(tile) {
+                    if hidden {
+                        self.tiles[index] = trap_tile(kind, false);
+                        self.explored[index] = true;
+                        found_traps += 1;
+                    } else {
+                        disarm_candidates.push((x as usize, y as usize));
+                    }
                 }
+            }
+        }
+        let disarm_chance = (20 + self.dexterity.max(0) * 2 + self.level as i32 * 2)
+            .clamp(10, 90) as u32;
+        for (x, y) in disarm_candidates {
+            if self.rng.next_u32() % 100 < disarm_chance {
+                self.tiles[y * W + x] = TILE_ROOM;
+                disarmed_traps += 1;
             }
         }
 
         let found_item_count = found_items.len();
-        if announce_empty || found_item_count > 0 || found_doors > 0 {
+        if announce_empty
+            || found_item_count > 0
+            || found_doors > 0
+            || found_traps > 0
+            || disarmed_traps > 0
+        {
             let mut msg = alloc::string::String::from("You search the area.");
             if !found_items.is_empty() {
                 msg.push_str(&alloc::format!(
@@ -757,17 +1899,37 @@ impl DungeonState {
                     if found_doors == 1 { "" } else { "s" }
                 ));
             }
-            if found_items.is_empty() && found_doors == 0 {
+            if found_traps > 0 {
+                msg.push_str(&alloc::format!(
+                    " You spot {} hidden trap{}.",
+                    found_traps,
+                    if found_traps == 1 { "" } else { "s" }
+                ));
+            }
+            if disarmed_traps > 0 {
+                msg.push_str(&alloc::format!(
+                    " You disarm {} trap{}.",
+                    disarmed_traps,
+                    if disarmed_traps == 1 { "" } else { "s" }
+                ));
+            }
+            if found_item_count == 0
+                && found_doors == 0
+                && found_traps == 0
+                && disarmed_traps == 0
+            {
                 msg.push_str(" You find nothing hidden.");
             }
             self.set_message(&msg);
             self.record_debug(alloc::format!(
-                "Search found {} hidden item(s) and {} hidden door(s).",
+                "Search found {} hidden item(s), {} hidden door(s), {} trap(s), and disarmed {} trap(s).",
                 found_item_count,
-                found_doors
+                found_doors,
+                found_traps,
+                disarmed_traps
             ));
         }
-        (found_item_count, found_doors)
+        (found_item_count, found_doors, found_traps, disarmed_traps)
     }
 
     fn search(&mut self) {
@@ -783,12 +1945,14 @@ impl DungeonState {
             .max()
             .unwrap_or(0);
         if chance > 0 && self.rng.next_u32() % 100 < chance {
-            let (items, doors) = self.perform_search(false);
-            if items > 0 || doors > 0 {
+            let (items, doors, traps, disarmed) = self.perform_search(false);
+            if items > 0 || doors > 0 || traps > 0 || disarmed > 0 {
                 self.record_debug(alloc::format!(
-                    "Ring of seeking triggered a free search, finding {} item(s) and {} door(s).",
+                    "Ring of seeking triggered a free search, finding {} item(s), {} door(s), {} trap(s), disarming {}.",
                     items,
-                    doors
+                    doors,
+                    traps,
+                    disarmed
                 ));
             }
         }
@@ -840,14 +2004,22 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 7] = [
+        const COMMANDS: [&[u8]; 15] = [
             b"#quit",
             b"#down",
             b"#descend",
+            b"#up",
+            b"#ascend",
             b"#examine",
             b"#monster",
             b"#pray",
             b"#loot",
+            b"#shop",
+            b"#conduct",
+            b"#recruit",
+            b"#companions",
+            b"#skills",
+            b"#train",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -884,6 +2056,40 @@ impl DungeonState {
                     b"#down" | b"#descend" => {
                         self.begin_action();
                         self.try_descend();
+                    }
+                    b"#up" | b"#ascend" => {
+                        self.begin_action();
+                        self.try_ascend();
+                    }
+                    b"#shop" => {
+                        self.begin_action();
+                        self.open_shop();
+                    }
+                    b"#conduct" => {
+                        self.begin_action();
+                        for line in self.conduct_lines() {
+                            self.set_message(&line);
+                        }
+                    }
+                    b"#recruit" => {
+                        self.begin_action();
+                        self.try_recruit_companion();
+                    }
+                    b"#companions" => {
+                        self.begin_action();
+                        for line in self.companion_report() {
+                            self.set_message(&line);
+                        }
+                    }
+                    b"#skills" => {
+                        self.begin_action();
+                        for line in self.skill_lines() {
+                            self.set_message(&line);
+                        }
+                    }
+                    b"#train" => {
+                        self.item_prompt = Some(ItemPrompt::Train);
+                        self.replace_message("Train which skill? m melee, r ranged, a armor, s arcana");
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -1028,7 +2234,23 @@ impl DungeonState {
         (self.speed as i32 + bonus + path_bonus - penalty).clamp(1, 99) as u8
     }
 
-    fn player_move(&mut self, dx: i32, dy: i32) {
+    fn player_move(&mut self, mut dx: i32, mut dy: i32) {
+        if self.confused_turns > 0 && (dx != 0 || dy != 0) {
+            const DIRECTIONS: [(i32, i32); 8] = [
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
+            ];
+            let direction = DIRECTIONS[(self.rng.next_u32() as usize) % DIRECTIONS.len()];
+            dx = direction.0;
+            dy = direction.1;
+            self.set_message("You stumble in your confusion.");
+        }
         let nx = self.px as i32 + dx;
         let ny = self.py as i32 + dy;
         if nx < 0 || ny < 0 || nx >= W as i32 || ny >= H as i32 {
@@ -1046,6 +2268,10 @@ impl DungeonState {
             return;
         }
         let index = ny * W + nx;
+        if self.tiles[index] == TILE_SHOPKEEPER {
+            self.set_message("The shopkeeper nods. Use #shop to trade.");
+            return;
+        }
         if self.tiles[index] == TILE_DOOR {
             // Opening a door uses the turn; the player remains in place and
             // can step through on a later turn.
@@ -1058,6 +2284,7 @@ impl DungeonState {
         if self.is_walkable(nx as i32, ny as i32) {
             self.px = nx;
             self.py = ny;
+            let _trapped = self.trigger_trap_at(nx, ny);
             let _ = self.auto_pickup_at_player();
             self.trigger_plot_site();
             self.end_turn();
@@ -1087,6 +2314,7 @@ impl DungeonState {
             let hunger_before_step = self.hunger_stage();
             self.px = nx as usize;
             self.py = ny as usize;
+            let trapped = self.trigger_trap_at(nx as usize, ny as usize);
             let _ = self.auto_pickup_at_player();
 
             // Reveal what the character passes through during the run, not
@@ -1095,7 +2323,7 @@ impl DungeonState {
             self.update_explored(&visibility);
             self.note_visible_monsters(&visibility);
             self.end_turn();
-            if self.is_dead() {
+            if trapped || self.is_dead() {
                 break;
             }
             // Stop immediately when a new hunger stage is reached during the
@@ -1109,8 +2337,8 @@ impl DungeonState {
             }
 
             let tile = self.tile(self.px, self.py);
-            // Arriving at stairs down always ends the run.
-            if tile == TILE_STAIRS {
+            // Arriving at stairs down or up always ends the run.
+            if matches!(tile, TILE_STAIRS | TILE_STAIRS_UP) {
                 break;
             }
             // Leaving a room through its door continues into the tunnel
@@ -1119,6 +2347,7 @@ impl DungeonState {
             if tile == TILE_DOOR_OPEN
                 && previous_tile != TILE_ROOM
                 && previous_tile != TILE_STAIRS
+                && previous_tile != TILE_STAIRS_UP
             {
                 break;
             }
@@ -1307,6 +2536,7 @@ impl DungeonState {
         if !self.is_dead() {
             self.tick_path_end_of_turn();
             self.tick_timed_buffs();
+            self.tick_blessing_standing();
             self.tick_ring_search();
         }
     }
@@ -1394,6 +2624,24 @@ impl DungeonState {
         if self.path_cooldown > 0 {
             self.path_cooldown -= 1;
         }
+        if self.confused_turns > 0 {
+            self.confused_turns -= 1;
+            if self.confused_turns == 0 {
+                self.record_debug(alloc::string::String::from("Confusion ended."));
+            }
+        }
+        if self.blinded_turns > 0 {
+            self.blinded_turns -= 1;
+            if self.blinded_turns == 0 {
+                self.record_debug(alloc::string::String::from("Blindness ended."));
+            }
+        }
+        if self.stunned_turns > 0 {
+            self.stunned_turns -= 1;
+            if self.stunned_turns == 0 {
+                self.record_debug(alloc::string::String::from("Stun ended."));
+            }
+        }
     }
 
     fn find_monster_at(&self, x: usize, y: usize) -> Option<usize> {
@@ -1450,6 +2698,10 @@ impl DungeonState {
 impl GameState for DungeonState {
     fn tick<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) -> TickResult {
         self.apply_options(ctx);
+        if !self.bones_checked {
+            self.bones_checked = true;
+            self.load_bones_from_storage(ctx.console_mut());
+        }
 
         if !self.startup_save_checked {
             self.startup_save_checked = true;
@@ -1547,6 +2799,9 @@ impl GameState for DungeonState {
         }
 
         if self.is_dead() {
+            if self.death_recap.is_none() {
+                self.record_death_and_store(ctx.console_mut());
+            }
             self.render_dead(ctx);
             return match ctx.poll_key() {
                 Some(GameKey::Char(b' ')) => TickResult::Quit,
@@ -1562,6 +2817,16 @@ impl GameState for DungeonState {
             if key.is_some() {
                 self.acknowledge_messages();
             }
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+
+        if self.stunned_turns > 0 && key.is_some() {
+            self.begin_action();
+            self.set_message("You are stunned and cannot act.");
+            self.end_turn();
+            self.finish_action();
+            self.apply_options(ctx);
             self.render_current(ctx);
             return TickResult::Continue;
         }
@@ -1591,6 +2856,7 @@ impl GameState for DungeonState {
                     self.confirm_quit = false;
                     self.look_cursor = None;
                     self.fire_mode = false;
+                    self.shop_at = None;
                     if cancelling_prompt {
                         self.replace_message("Cancelled.");
                     } else if cancelling_fire {
@@ -1669,6 +2935,7 @@ impl GameState for DungeonState {
             } else if matches!(key, GameKey::Char(b'i')) {
                 // Opening/closing UI overlays must not disturb the visible
                 // message page or reset its pagination.
+                self.shop_at = None;
                 self.options.inventory_open = !self.options.inventory_open;
                 if self.options.inventory_open {
                     self.options.help_open = false;
@@ -1784,6 +3051,9 @@ impl GameState for DungeonState {
                     }
                     GameKey::Char(b'>') => {
                         self.try_descend();
+                    }
+                    GameKey::Char(b'<') => {
+                        self.try_ascend();
                     }
                     GameKey::Char(b'S') => {
                         let bytes = crate::save::encode(self);

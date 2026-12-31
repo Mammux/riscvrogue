@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 37;
+const VERSION: u16 = 39;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -39,15 +39,24 @@ fn push_i32(out: &mut Vec<u8>, value: i32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn blessing_code(blessing: Option<God>) -> u8 {
-    blessing.map(|god| god as u8 + 1).unwrap_or(0)
+fn blessing_code(blessing: Blessing) -> u8 {
+    let god_count = God::ALL.len() as u8;
+    match blessing {
+        Blessing::Uncursed => 0,
+        Blessing::Blessed(god) => 1 + god as u8,
+        Blessing::Cursed(god) => 1 + god_count + god as u8,
+    }
 }
 
-fn decode_blessing(code: u8) -> Option<Option<God>> {
-    if code == 0 {
-        Some(None)
-    } else {
-        Some(Some(God::from_u8(code - 1)?))
+fn decode_blessing(code: u8) -> Option<Blessing> {
+    let god_count = God::ALL.len() as u8;
+    match code {
+        0 => Some(Blessing::Uncursed),
+        value if value <= god_count => Some(Blessing::Blessed(God::from_u8(value - 1)?)),
+        value if value <= god_count * 2 => {
+            Some(Blessing::Cursed(God::from_u8(value - 1 - god_count)?))
+        }
+        _ => None,
     }
 }
 
@@ -76,6 +85,78 @@ fn push_gear(out: &mut Vec<u8>, gear: &Gear) {
     out.push(blessing_code(gear.blessing));
 }
 
+fn push_monster(out: &mut Vec<u8>, monster: &Monster) {
+    out.push(monster.kind as u8);
+    out.push(monster.x as u8);
+    out.push(monster.y as u8);
+    push_i32(out, monster.hp);
+    push_i32(out, monster.max_hp);
+    push_i32(out, monster.attack);
+    push_u16(out, monster.energy);
+    out.push(monster.ability_cooldown);
+    out.push(monster.sleep_turns);
+    out.push(monster.curse_turns);
+    out.push(monster.friendly as u8);
+    out.push(monster.name_id);
+    push_u16(out, monster.legend_id);
+}
+
+fn push_shop(out: &mut Vec<u8>, shop: &Shop) {
+    out.push(shop.x as u8);
+    out.push(shop.y as u8);
+    out.push(shop.kind as u8);
+    push_u16(out, shop.stock.len() as u16);
+    for item in &shop.stock {
+        push_item(out, item);
+    }
+}
+
+fn push_plot_sites(out: &mut Vec<u8>, sites: &[PlotSite]) {
+    out.push(sites.len() as u8);
+    for site in sites {
+        out.push(site.x as u8);
+        out.push(site.y as u8);
+        out.push(site.kind as u8);
+    }
+}
+
+fn push_level_snapshot(out: &mut Vec<u8>, level: &LevelSnapshot) {
+    push_u64(out, level.seed);
+    push_u64(out, level.turn);
+    push_u16(out, level.tiles.len() as u16);
+    out.extend_from_slice(&level.tiles);
+    push_u16(out, level.explored.len() as u16);
+    out.extend(level.explored.iter().map(|&value| value as u8));
+    push_u16(out, level.lit.len() as u16);
+    out.extend(level.lit.iter().map(|&value| value as u8));
+    push_u16(out, level.monsters.len() as u16);
+    for monster in &level.monsters {
+        push_monster(out, monster);
+    }
+    push_u16(out, level.items.len() as u16);
+    for item in &level.items {
+        push_item(out, item);
+    }
+    push_u16(out, level.hidden_items.len() as u16);
+    for item in &level.hidden_items {
+        push_item(out, item);
+    }
+    push_u16(out, level.chests.len() as u16);
+    for chest in &level.chests {
+        out.push(chest.x as u8);
+        out.push(chest.y as u8);
+        out.push(chest.contents.len() as u8);
+        for item in &chest.contents {
+            push_item(out, item);
+        }
+    }
+    push_u16(out, level.shops.len() as u16);
+    for shop in &level.shops {
+        push_shop(out, shop);
+    }
+    push_plot_sites(out, &level.plot_sites);
+}
+
 pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
@@ -98,6 +179,11 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.god as u8);
     push_u16(&mut payload, state.pray_cooldown);
     push_i32(&mut payload, state.god_standing);
+    payload.push(state.alignment as u8);
+    push_i32(&mut payload, state.piety);
+    payload.push(state.conducts_broken);
+    payload.extend_from_slice(&state.skills);
+    push_u16(&mut payload, state.skill_points);
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
@@ -137,6 +223,9 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
+    payload.push(state.confused_turns);
+    payload.push(state.blinded_turns);
+    payload.push(state.stunned_turns);
     payload.push(state.shield_turns);
     payload.push(state.divine_ward_turns);
     payload.push(state.bless_turns);
@@ -152,18 +241,7 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.extend(state.lit.iter().map(|&l| l as u8));
     push_u16(&mut payload, state.monsters.len() as u16);
     for monster in &state.monsters {
-        payload.push(monster.kind as u8);
-        payload.push(monster.x as u8);
-        payload.push(monster.y as u8);
-        push_i32(&mut payload, monster.hp);
-        push_i32(&mut payload, monster.max_hp);
-        push_i32(&mut payload, monster.attack);
-        push_u16(&mut payload, monster.energy);
-        payload.push(monster.sleep_turns);
-        payload.push(monster.curse_turns);
-        payload.push(monster.friendly as u8);
-        payload.push(monster.name_id);
-        push_u16(&mut payload, monster.legend_id);
+        push_monster(&mut payload, monster);
     }
     push_u16(&mut payload, state.items.len() as u16);
     for item in &state.items {
@@ -181,6 +259,10 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         for item in &chest.contents {
             push_item(&mut payload, item);
         }
+    }
+    push_u16(&mut payload, state.shops.len() as u16);
+    for shop in &state.shops {
+        push_shop(&mut payload, shop);
     }
     push_u16(&mut payload, state.inventory.len() as u16);
     for gear in &state.inventory {
@@ -201,11 +283,16 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(thread.flags);
         payload.extend_from_slice(&thread.sites);
     }
-    payload.push(state.plot_sites.len() as u8);
-    for site in &state.plot_sites {
-        payload.push(site.x as u8);
-        payload.push(site.y as u8);
-        payload.push(site.kind as u8);
+    push_plot_sites(&mut payload, &state.plot_sites);
+    push_u16(&mut payload, state.levels.len() as u16);
+    for slot in &state.levels {
+        match slot {
+            Some(level) => {
+                payload.push(1);
+                push_level_snapshot(&mut payload, level);
+            }
+            None => payload.push(0),
+        }
     }
     let start = state.message_shown.min(state.messages.len());
     let visible = &state.messages[start..];
@@ -282,7 +369,17 @@ impl<'a> Reader<'a> {
         let unique = self.u8()?;
         let myth_id = self.myth_id()?;
         let blessing = decode_blessing(self.u8()?)?;
-        Some(Item { x, y, kind, amount, bonus, unique, myth_id, blessing, bonus_known })
+        Some(Item {
+            x,
+            y,
+            kind,
+            amount,
+            bonus,
+            unique,
+            myth_id,
+            blessing,
+            bonus_known,
+        })
     }
     /// A count followed by that many items.
     fn items(&mut self) -> Option<Vec<Item>> {
@@ -302,12 +399,268 @@ impl<'a> Reader<'a> {
         gear.blessing = decode_blessing(self.u8()?)?;
         Some(gear)
     }
+    fn monster(&mut self) -> Option<Monster> {
+        let kind = MonsterKind::from_u8(self.u8()?)?;
+        let (x, y) = self.position()?;
+        let hp = self.i32()?;
+        let max_hp = self.i32()?;
+        let attack = self.i32()?;
+        let energy = self.u16()?;
+        let ability_cooldown = self.u8()?;
+        let sleep_turns = self.u8()?;
+        let curse_turns = self.u8()?;
+        let friendly = self.u8()? != 0;
+        let name_id = self.u8()?;
+        if name_id as usize > NAMED_MONSTERS.len() {
+            return None;
+        }
+        let legend_id = self.u16()?;
+        if legend_id as usize > LEGENDS.len() {
+            return None;
+        }
+        Some(Monster {
+            x,
+            y,
+            hp,
+            max_hp,
+            attack,
+            energy,
+            ability_cooldown,
+            name_id,
+            legend_id,
+            sleep_turns,
+            curse_turns,
+            friendly,
+            kind,
+        })
+    }
+    fn shop(&mut self) -> Option<Shop> {
+        let (x, y) = self.position()?;
+        let kind = ShopKind::from_u8(self.u8()?)?;
+        let stock_len = self.u16()? as usize;
+        if stock_len > 12 {
+            return None;
+        }
+        let stock = (0..stock_len).map(|_| self.item()).collect::<Option<Vec<_>>>()?;
+        Some(Shop {
+            x,
+            y,
+            kind,
+            stock,
+        })
+    }
+    fn plot_sites(&mut self) -> Option<Vec<PlotSite>> {
+        let site_len = self.u8()? as usize;
+        if site_len > W * H {
+            return None;
+        }
+        let mut sites = Vec::with_capacity(site_len);
+        for _ in 0..site_len {
+            let x = self.u8()? as usize;
+            let y = self.u8()? as usize;
+            if x >= W || y >= H {
+                return None;
+            }
+            let kind = PlotSiteKind::from_u8(self.u8()?)?;
+            if sites
+                .iter()
+                .any(|site: &PlotSite| site.x == x && site.y == y)
+            {
+                return None;
+            }
+            sites.push(PlotSite { x, y, kind });
+        }
+        Some(sites)
+    }
+    fn level_snapshot(&mut self) -> Option<LevelSnapshot> {
+        let seed = self.u64()?;
+        let turn = self.u64()?;
+        let tile_len = self.u16()? as usize;
+        if tile_len != W * H {
+            return None;
+        }
+        let tiles = self.take(tile_len)?.to_vec();
+        let explored_len = self.u16()? as usize;
+        if explored_len != W * H {
+            return None;
+        }
+        let explored: Vec<bool> =
+            self.take(explored_len)?.iter().map(|&b| b != 0).collect();
+        let lit_len = self.u16()? as usize;
+        if lit_len != W * H {
+            return None;
+        }
+        let lit: Vec<bool> = self.take(lit_len)?.iter().map(|&b| b != 0).collect();
+        let monster_len = self.u16()? as usize;
+        if monster_len > W * H {
+            return None;
+        }
+        let monsters = (0..monster_len)
+            .map(|_| self.monster())
+            .collect::<Option<Vec<_>>>()?;
+        let items = self.items()?;
+        let hidden_items = self.items()?;
+        let chest_len = self.u16()? as usize;
+        if chest_len > W * H {
+            return None;
+        }
+        let mut chests = Vec::with_capacity(chest_len);
+        for _ in 0..chest_len {
+            let (x, y) = self.position()?;
+            let contents_len = self.u8()? as usize;
+            if contents_len == 0 || contents_len > 3 {
+                return None;
+            }
+            let contents = (0..contents_len)
+                .map(|_| self.item())
+                .collect::<Option<Vec<_>>>()?;
+            chests.push(Chest { x, y, contents });
+        }
+        let shop_len = self.u16()? as usize;
+        if shop_len > 64 {
+            return None;
+        }
+        let shops = (0..shop_len)
+            .map(|_| self.shop())
+            .collect::<Option<Vec<_>>>()?;
+        let plot_sites = self.plot_sites()?;
+        Some(LevelSnapshot {
+            seed,
+            turn,
+            tiles,
+            explored,
+            lit,
+            monsters,
+            items,
+            hidden_items,
+            chests,
+            shops,
+            plot_sites,
+        })
+    }
     fn bonus(&mut self) -> Option<u8> {
         self.u8().filter(|&bonus| bonus <= 6)
     }
     fn myth_id(&mut self) -> Option<u16> {
         self.u16().filter(|&id| id as usize <= MYTH_ITEMS.len())
     }
+}
+
+fn push_recap_string(out: &mut Vec<u8>, text: &str) {
+    let bytes = text.as_bytes();
+    let len = bytes.len().min(120);
+    push_u16(out, len as u16);
+    out.extend_from_slice(&bytes[..len]);
+}
+
+fn read_recap_string(r: &mut Reader) -> Option<alloc::string::String> {
+    let len = r.u16()? as usize;
+    if len > 120 {
+        return None;
+    }
+    let bytes = r.take(len)?;
+    core::str::from_utf8(bytes)
+        .ok()
+        .map(alloc::string::String::from)
+}
+
+pub(crate) fn encode_bones(bones: &BonesRecord) -> Vec<u8> {
+    let mut body = Vec::new();
+    push_u32(&mut body, bones.depth);
+    body.push(bones.class as u8);
+    push_u32(&mut body, bones.level);
+    push_u32(&mut body, bones.gold);
+    push_u32(&mut body, bones.score);
+    push_recap_string(&mut body, &bones.killer);
+    let mut out = Vec::with_capacity(12 + body.len());
+    out.extend_from_slice(b"RSB1");
+    out.extend_from_slice(&body);
+    push_u64(&mut out, checksum(&body));
+    out
+}
+
+pub(crate) fn decode_bones(bytes: &[u8]) -> Option<BonesRecord> {
+    if bytes.len() < 12 || &bytes[..4] != b"RSB1" {
+        return None;
+    }
+    let body = &bytes[4..bytes.len() - 8];
+    let mut sum = [0u8; 8];
+    sum.copy_from_slice(&bytes[bytes.len() - 8..]);
+    if checksum(body) != u64::from_le_bytes(sum) {
+        return None;
+    }
+    let mut r = Reader { bytes: body, pos: 0 };
+    let depth = r.u32()?;
+    let class = CharacterClass::from_u8(r.u8()?)?;
+    let level = r.u32()?;
+    let gold = r.u32()?;
+    let score = r.u32()?;
+    let killer = read_recap_string(&mut r)?;
+    if depth == 0 || level == 0 || r.remaining() != 0 {
+        return None;
+    }
+    Some(BonesRecord {
+        depth,
+        class,
+        level,
+        gold,
+        score,
+        killer,
+    })
+}
+
+pub(crate) fn encode_scores(entries: &[ScoreEntry]) -> Vec<u8> {
+    let mut body = Vec::new();
+    let count = entries.len().min(10);
+    body.push(count as u8);
+    for entry in entries.iter().take(count) {
+        push_u32(&mut body, entry.score);
+        push_u32(&mut body, entry.depth);
+        push_u32(&mut body, entry.level);
+        body.push(entry.class as u8);
+        push_recap_string(&mut body, &entry.killer);
+    }
+    let mut out = Vec::with_capacity(12 + body.len());
+    out.extend_from_slice(b"RSC1");
+    out.extend_from_slice(&body);
+    push_u64(&mut out, checksum(&body));
+    out
+}
+
+pub(crate) fn decode_scores(bytes: &[u8]) -> Option<Vec<ScoreEntry>> {
+    if bytes.len() < 12 || &bytes[..4] != b"RSC1" {
+        return None;
+    }
+    let body = &bytes[4..bytes.len() - 8];
+    let mut sum = [0u8; 8];
+    sum.copy_from_slice(&bytes[bytes.len() - 8..]);
+    if checksum(body) != u64::from_le_bytes(sum) {
+        return None;
+    }
+    let mut r = Reader { bytes: body, pos: 0 };
+    let count = r.u8()? as usize;
+    if count > 10 {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let score = r.u32()?;
+        let depth = r.u32()?;
+        let level = r.u32()?;
+        let class = CharacterClass::from_u8(r.u8()?)?;
+        let killer = read_recap_string(&mut r)?;
+        entries.push(ScoreEntry {
+            score,
+            depth,
+            level,
+            class,
+            killer,
+        });
+    }
+    if r.remaining() != 0 {
+        return None;
+    }
+    Some(entries)
 }
 
 pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
@@ -373,6 +726,24 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     let god = God::from_u8(r.u8()?)?;
     let pray_cooldown = r.u16()?;
     let god_standing = r.i32()?;
+    let alignment = Alignment::from_u8(r.u8()?)?;
+    let piety = r.i32()?;
+    if !(0..=100).contains(&piety) {
+        return None;
+    }
+    let conducts_broken = r.u8()?;
+    if conducts_broken & !0b1_1111 != 0 {
+        return None;
+    }
+    let mut skills = [0u8; 4];
+    for skill in &mut skills {
+        let rank = r.u8()?;
+        if rank > 5 {
+            return None;
+        }
+        *skill = rank;
+    }
+    let skill_points = r.u16()?;
     let level = r.u32()?;
     if level == 0 {
         return None;
@@ -469,6 +840,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
+    let confused_turns = r.u8()?;
+    let blinded_turns = r.u8()?;
+    let stunned_turns = r.u8()?;
     let shield_turns = r.u8()?;
     let divine_ward_turns = r.u8()?;
     let bless_turns = r.u8()?;
@@ -499,24 +873,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     }
     let mut monsters = Vec::with_capacity(monster_len);
     for _ in 0..monster_len {
-        let kind = MonsterKind::from_u8(r.u8()?)?;
-        let (x, y) = r.position()?;
-        let hp = r.i32()?;
-        let max_hp = r.i32()?;
-        let attack = r.i32()?;
-        let energy = r.u16()?;
-        let sleep_turns = r.u8()?;
-        let curse_turns = r.u8()?;
-        let friendly = r.u8()? != 0;
-        let name_id = r.u8()?;
-        if name_id as usize > NAMED_MONSTERS.len() {
-            return None;
-        }
-        let legend_id = r.u16()?;
-        if legend_id as usize > LEGENDS.len() {
-            return None;
-        }
-        monsters.push(Monster { x, y, hp, max_hp, attack, energy, name_id, legend_id, sleep_turns, curse_turns, friendly, kind });
+        monsters.push(r.monster()?);
     }
 
     let items = r.items()?;
@@ -536,6 +893,14 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         let contents = (0..contents_len).map(|_| r.item()).collect::<Option<Vec<_>>>()?;
         chests.push(Chest { x, y, contents });
     }
+
+    let shop_len = r.u16()? as usize;
+    if shop_len > 64 {
+        return None;
+    }
+    let shops = (0..shop_len)
+        .map(|_| r.shop())
+        .collect::<Option<Vec<_>>>()?;
 
     let inv_len = r.u16()? as usize;
     if inv_len > MAX_CARRY {
@@ -568,25 +933,18 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         threads.push(thread);
     }
-    let site_len = r.u8()? as usize;
-    if site_len > W * H {
+    let plot_sites = r.plot_sites()?;
+    let level_count = r.u16()? as usize;
+    if level_count > (depth as usize).saturating_add(64).min(512) {
         return None;
     }
-    let mut plot_sites = Vec::with_capacity(site_len);
-    for _ in 0..site_len {
-        let x = r.u8()? as usize;
-        let y = r.u8()? as usize;
-        if x >= W || y >= H {
-            return None;
+    let mut levels = Vec::with_capacity(level_count);
+    for _ in 0..level_count {
+        if r.u8()? != 0 {
+            levels.push(Some(r.level_snapshot()?));
+        } else {
+            levels.push(None);
         }
-        let kind = PlotSiteKind::from_u8(r.u8()?)?;
-        if plot_sites
-            .iter()
-            .any(|site: &PlotSite| site.x == x && site.y == y)
-        {
-            return None;
-        }
-        plot_sites.push(PlotSite { x, y, kind });
     }
     let message_count = r.u16()? as usize;
     if message_count > 64 {
@@ -622,6 +980,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         keymap_dirty: true,
         seed,
         depth,
+        levels,
         unique_mask,
         mythic_mask,
         named_mask,
@@ -634,6 +993,11 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         class_path,
         god,
         god_standing,
+        alignment,
+        piety,
+        conducts_broken,
+        skills,
+        skill_points,
         pray_cooldown,
         level,
         choosing_class: false,
@@ -643,6 +1007,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         items,
         hidden_items,
         chests,
+        shops,
+        shop_at: None,
         threads,
         plot_sites,
         inventory,
@@ -654,6 +1020,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         satiety,
         poisoned_turns,
         diseased,
+        confused_turns,
+        blinded_turns,
+        stunned_turns,
         shield_turns,
         divine_ward_turns,
         bless_turns,
@@ -682,6 +1051,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         look_cursor: None,
         fire_mode: false,
         autorunning: false,
+        death_recap: None,
+        scoreboard: Vec::new(),
+        pending_bones: None,
+        bones_checked: true,
     })
 }
 
@@ -797,7 +1170,7 @@ mod tests {
         armor.letter = b'b';
         state.equipment[5] = Some(armor);
         state.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: 2,
             y: 2,
             kind: ItemKind::ChainMail,
@@ -808,7 +1181,7 @@ mod tests {
             bonus_known: true,
         });
         state.hidden_items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: 4,
             y: 5,
             kind: ItemKind::Potion,
@@ -823,7 +1196,7 @@ mod tests {
             y: 7,
             contents: vec![
                 Item {
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                     x: 6,
                     y: 7,
                     kind: ItemKind::Gold,
@@ -834,7 +1207,7 @@ mod tests {
                     bonus_known: false,
                 },
                 Item {
-                    blessing: None,
+                    blessing: Blessing::Uncursed,
                     x: 6,
                     y: 7,
                     kind: ItemKind::FoodApple,
@@ -1001,7 +1374,7 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 1,
-            energy: 0,
+            energy: 0, ability_cooldown: 0,
             sleep_turns: 7,
             curse_turns: 4,
             friendly: true,
@@ -1041,25 +1414,28 @@ mod tests {
             bonus: 1,
             unique: 0,
             myth_id: 0,
-            blessing: Some(God::Zeus),
+            blessing: Blessing::Blessed(God::Zeus),
             bonus_known: true,
         });
         let mut inventory_weapon = Gear::new(ItemKind::Rapier);
         inventory_weapon.letter = b'a';
-        inventory_weapon.blessing = Some(God::Brigid);
+        inventory_weapon.blessing = Blessing::Cursed(God::Brigid);
         state.inventory.push(inventory_weapon);
         let mut equipped_weapon = Gear::new(ItemKind::IronLongsword);
-        equipped_weapon.blessing = Some(God::Odin);
+        equipped_weapon.blessing = Blessing::Blessed(God::Odin);
         state.equipment[GearSlot::RightHand.index()] = Some(equipped_weapon);
         let bytes = encode(&state);
         let loaded = decode(&bytes).expect("valid save");
-        assert_eq!(loaded.items[0].blessing, Some(God::Zeus));
-        assert_eq!(loaded.inventory[0].blessing, Some(God::Brigid));
+        assert_eq!(loaded.items[0].blessing, Blessing::Blessed(God::Zeus));
+        assert_eq!(
+            loaded.inventory[0].blessing,
+            Blessing::Cursed(God::Brigid)
+        );
         assert_eq!(
             loaded.equipment[GearSlot::RightHand.index()]
                 .unwrap()
                 .blessing,
-            Some(God::Odin)
+            Blessing::Blessed(God::Odin)
         );
         assert_eq!(encode(&loaded), bytes);
     }
@@ -1101,7 +1477,7 @@ mod tests {
         gear.letter = b'a';
         state.inventory.push(gear);
         state.items.push(Item {
-            blessing: None,
+            blessing: Blessing::Uncursed,
             x: 3,
             y: 4,
             kind: ItemKind::TowerShield,
@@ -1202,4 +1578,126 @@ mod tests {
         assert_eq!(encode(&loaded), bytes);
     }
 
+#[test]
+fn round_trip_preserves_new_systems_state() {
+    let mut state = DungeonState::new_with_seed(0x9876);
+    state.alignment = Alignment::Lawful;
+    state.piety = 61;
+    state.conducts_broken = 0b01010;
+    state.skills = [1, 2, 3, 4];
+    state.skill_points = 5;
+    state.confused_turns = 2;
+    state.blinded_turns = 3;
+    state.stunned_turns = 1;
+    state.descend();
+    state.tiles[6 * W + 6] = b'%';
+    state.shops.push(Shop {
+        x: 2,
+        y: 3,
+        kind: ShopKind::Merchant,
+        stock: vec![Item {
+            x: 0,
+            y: 0,
+            kind: ItemKind::IronLongsword,
+            amount: 0,
+            bonus: 1,
+            unique: 0,
+            myth_id: 0,
+            blessing: Blessing::Blessed(God::Zeus),
+            bonus_known: true,
+        }],
+    });
+    state.ascend();
+    let mut gear = Gear::with_bonus(ItemKind::ChainMail, 2);
+    gear.blessing = Blessing::Cursed(God::Duskfather);
+    gear.letter = b'a';
+    state.inventory.push(gear);
+
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("valid save with new systems");
+    assert_eq!(loaded.alignment, Alignment::Lawful);
+    assert_eq!(loaded.piety, 61);
+    assert_eq!(loaded.conducts_broken, 0b01010);
+    assert_eq!(loaded.skills, [1, 2, 3, 4]);
+    assert_eq!(loaded.skill_points, 5);
+    assert_eq!(loaded.confused_turns, 2);
+    assert_eq!(loaded.blinded_turns, 3);
+    assert_eq!(loaded.stunned_turns, 1);
+    assert_eq!(loaded.inventory[0].blessing, Blessing::Cursed(God::Duskfather));
+    assert_eq!(loaded.levels, state.levels);
+    let snapshot = loaded.levels[1].as_ref().expect("deep level snapshot");
+    assert_eq!(
+        snapshot.shops[0].stock[0].blessing,
+        Blessing::Blessed(God::Zeus)
+    );
+    let mut restored = loaded;
+    restored.descend();
+    assert_eq!(restored.depth, 2);
+    assert_eq!(restored.tiles[6 * W + 6], b'%');
+}
+
+#[test]
+fn bones_and_scoreboard_codecs_round_trip_and_validate() {
+    let bones = BonesRecord {
+        depth: 4,
+        class: CharacterClass::Cleric,
+        level: 7,
+        gold: 123,
+        score: 987,
+        killer: alloc::string::String::from("an ogre clubs you."),
+    };
+    let encoded = encode_bones(&bones);
+    assert_eq!(decode_bones(&encoded), Some(bones));
+    let mut corrupt = encoded.clone();
+    corrupt[5] ^= 0xFF;
+    assert!(decode_bones(&corrupt).is_none());
+    assert!(decode_bones(&encoded[..encoded.len() - 1]).is_none());
+
+    let entries = vec![
+        ScoreEntry {
+            score: 500,
+            depth: 3,
+            level: 5,
+            class: CharacterClass::Rogue,
+            killer: alloc::string::String::from("poison"),
+        },
+        ScoreEntry {
+            score: 1200,
+            depth: 6,
+            level: 9,
+            class: CharacterClass::Wizard,
+            killer: alloc::string::String::from("a lich drains the life from you."),
+        },
+    ];
+    let encoded = encode_scores(&entries);
+    assert_eq!(decode_scores(&encoded), Some(entries));
+    let mut corrupt = encoded.clone();
+    corrupt[7] ^= 0x55;
+    assert!(decode_scores(&corrupt).is_none());
+    assert!(encode_scores(&[]).len() >= 12);
+}
+
+#[test]
+fn round_trip_preserves_previous_dungeon_levels() {
+    let mut state = DungeonState::new_with_seed(0x5678);
+    state.descend();
+    state.tiles[7 * W + 7] = b'%';
+    state.shops.push(Shop {
+        x: 2,
+        y: 3,
+        kind: ShopKind::Armorer,
+        stock: Vec::new(),
+    });
+    state.ascend();
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("valid save with levels");
+    assert_eq!(loaded.depth, 1);
+    assert_eq!(loaded.levels, state.levels);
+    assert!(loaded.levels.get(1).and_then(|slot| slot.as_ref()).is_some());
+    let mut restored = loaded;
+    restored.descend();
+    assert_eq!(restored.depth, 2);
+    assert_eq!(restored.tiles[7 * W + 7], b'%');
+    assert!(restored.up_stairs_pos().is_some());
+}
 }
