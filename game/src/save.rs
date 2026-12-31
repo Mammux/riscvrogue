@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScrollStack, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 35;
+const VERSION: u16 = 36;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -205,6 +205,78 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
             }
         }
     }
+    push_u16(&mut payload, state.levels.len() as u16);
+    for slot in &state.levels {
+        match slot {
+            Some(level) => {
+                payload.push(1);
+                push_u16(&mut payload, level.tiles.len() as u16);
+                payload.extend_from_slice(&level.tiles);
+                push_u16(&mut payload, level.explored.len() as u16);
+                payload.extend(level.explored.iter().map(|&value| value as u8));
+                push_u16(&mut payload, level.lit.len() as u16);
+                payload.extend(level.lit.iter().map(|&value| value as u8));
+                push_u16(&mut payload, level.monsters.len() as u16);
+                for monster in &level.monsters {
+                    payload.push(monster.kind as u8);
+                    payload.push(monster.x as u8);
+                    payload.push(monster.y as u8);
+                    push_i32(&mut payload, monster.hp);
+                    push_i32(&mut payload, monster.max_hp);
+                    push_i32(&mut payload, monster.attack);
+                    push_u16(&mut payload, monster.energy);
+                    payload.push(monster.ability_cooldown);
+                    payload.push(monster.sleep_turns);
+                    payload.push(monster.curse_turns);
+                    payload.push(monster.friendly as u8);
+                    payload.push(monster.name_id);
+                    push_u16(&mut payload, monster.legend_id);
+                }
+                push_u16(&mut payload, level.items.len() as u16);
+                for item in &level.items {
+                    payload.push(item.kind as u8);
+                    payload.push(item.x as u8);
+                    payload.push(item.y as u8);
+                    push_u16(&mut payload, item.amount);
+                    payload.push(item.bonus);
+                    payload.push(item.bonus_known as u8);
+                    payload.push(item.blessing as u8);
+                    payload.push(item.unique);
+                    push_u16(&mut payload, item.myth_id);
+                }
+                push_u16(&mut payload, level.hidden_items.len() as u16);
+                for item in &level.hidden_items {
+                    payload.push(item.kind as u8);
+                    payload.push(item.x as u8);
+                    payload.push(item.y as u8);
+                    push_u16(&mut payload, item.amount);
+                    payload.push(item.bonus);
+                    payload.push(item.bonus_known as u8);
+                    payload.push(item.blessing as u8);
+                    payload.push(item.unique);
+                    push_u16(&mut payload, item.myth_id);
+                }
+                push_u16(&mut payload, level.chests.len() as u16);
+                for chest in &level.chests {
+                    payload.push(chest.x as u8);
+                    payload.push(chest.y as u8);
+                    payload.push(chest.contents.len() as u8);
+                    for item in &chest.contents {
+                        payload.push(item.kind as u8);
+                        payload.push(item.x as u8);
+                        payload.push(item.y as u8);
+                        push_u16(&mut payload, item.amount);
+                        payload.push(item.bonus);
+                        payload.push(item.bonus_known as u8);
+                        payload.push(item.blessing as u8);
+                        payload.push(item.unique);
+                        push_u16(&mut payload, item.myth_id);
+                    }
+                }
+            }
+            None => payload.push(0),
+        }
+    }
     let start = state.message_shown.min(state.messages.len());
     let visible = &state.messages[start..];
     push_u16(&mut payload, visible.len().min(u16::MAX as usize) as u16);
@@ -258,6 +330,75 @@ impl<'a> Reader<'a> {
     fn remaining(&self) -> usize {
         self.bytes.len().saturating_sub(self.pos)
     }
+}
+
+fn read_save_monster(r: &mut Reader) -> Option<Monster> {
+    let kind = MonsterKind::from_u8(r.u8()?)?;
+    let x = r.u8()? as usize;
+    let y = r.u8()? as usize;
+    if x >= W || y >= H {
+        return None;
+    }
+    let hp = r.i32()?;
+    let max_hp = r.i32()?;
+    let attack = r.i32()?;
+    let energy = r.u16()?;
+    let ability_cooldown = r.u8()?;
+    let sleep_turns = r.u8()?;
+    let curse_turns = r.u8()?;
+    let friendly = r.u8()? != 0;
+    let name_id = r.u8()?;
+    if name_id as usize > NAMED_MONSTERS.len() {
+        return None;
+    }
+    let legend_id = r.u16()?;
+    if legend_id as usize > LEGENDS.len() {
+        return None;
+    }
+    Some(Monster {
+        x,
+        y,
+        hp,
+        max_hp,
+        attack,
+        energy,
+        ability_cooldown,
+        sleep_turns,
+        curse_turns,
+        friendly,
+        name_id,
+        legend_id,
+        kind,
+    })
+}
+
+fn read_save_item(r: &mut Reader) -> Option<Item> {
+    let kind = ItemKind::from_u8(r.u8()?)?;
+    let x = r.u8()? as usize;
+    let y = r.u8()? as usize;
+    if x >= W || y >= H {
+        return None;
+    }
+    let amount = r.u16()?;
+    let bonus = r.u8()?;
+    let bonus_known = r.u8()? != 0;
+    let blessing = Blessing::from_u8(r.u8()?)?;
+    let unique = r.u8()?;
+    let myth_id = r.u16()?;
+    if bonus > 6 || myth_id as usize > MYTH_ITEMS.len() {
+        return None;
+    }
+    Some(Item {
+        x,
+        y,
+        kind,
+        amount,
+        bonus,
+        unique,
+        myth_id,
+        bonus_known,
+        blessing,
+    })
 }
 
 pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
@@ -628,6 +769,90 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
             *slot = Some(gear);
         }
     }
+    let level_count = r.u16()? as usize;
+    if level_count > (depth as usize).saturating_add(64).min(512) {
+        return None;
+    }
+    let mut levels = Vec::with_capacity(level_count);
+    for _ in 0..level_count {
+        let present = r.u8()?;
+        if present == 0 {
+            levels.push(None);
+            continue;
+        }
+        let tile_len = r.u16()? as usize;
+        if tile_len != W * H {
+            return None;
+        }
+        let level_tiles = r.take(tile_len)?.to_vec();
+        let explored_len = r.u16()? as usize;
+        if explored_len != W * H {
+            return None;
+        }
+        let level_explored: Vec<bool> =
+            r.take(explored_len)?.iter().map(|&b| b != 0).collect();
+        let lit_len = r.u16()? as usize;
+        if lit_len != W * H {
+            return None;
+        }
+        let level_lit: Vec<bool> = r.take(lit_len)?.iter().map(|&b| b != 0).collect();
+
+        let monster_len = r.u16()? as usize;
+        if monster_len > W * H {
+            return None;
+        }
+        let mut level_monsters = Vec::with_capacity(monster_len);
+        for _ in 0..monster_len {
+            level_monsters.push(read_save_monster(&mut r)?);
+        }
+        let item_len = r.u16()? as usize;
+        if item_len > W * H {
+            return None;
+        }
+        let mut level_items = Vec::with_capacity(item_len);
+        for _ in 0..item_len {
+            level_items.push(read_save_item(&mut r)?);
+        }
+        let hidden_len = r.u16()? as usize;
+        if hidden_len > W * H {
+            return None;
+        }
+        let mut level_hidden = Vec::with_capacity(hidden_len);
+        for _ in 0..hidden_len {
+            level_hidden.push(read_save_item(&mut r)?);
+        }
+        let chest_len = r.u16()? as usize;
+        if chest_len > W * H {
+            return None;
+        }
+        let mut level_chests = Vec::with_capacity(chest_len);
+        for _ in 0..chest_len {
+            let x = r.u8()? as usize;
+            let y = r.u8()? as usize;
+            if x >= W || y >= H {
+                return None;
+            }
+            let contents_len = r.u8()? as usize;
+            if contents_len == 0 || contents_len > 3 {
+                return None;
+            }
+            let mut contents = Vec::with_capacity(contents_len);
+            for _ in 0..contents_len {
+                contents.push(read_save_item(&mut r)?);
+            }
+            level_chests.push(Chest { x, y, contents });
+        }
+        levels.push(Some(LevelSnapshot {
+            tiles: level_tiles,
+            explored: level_explored,
+            lit: level_lit,
+            monsters: level_monsters,
+            items: level_items,
+            hidden_items: level_hidden,
+            chests: level_chests,
+        }));
+    }
+
     let message_count = r.u16()? as usize;
     if message_count > 64 {
         return None;
@@ -662,6 +887,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         keymap_dirty: true,
         seed,
         depth,
+        levels,
         unique_mask,
         mythic_mask,
         named_mask,
@@ -951,6 +1177,24 @@ mod tests {
         assert!(decode(&bytes[..bytes.len() - 3]).is_none());
         assert!(decode(b"not a save").is_none());
     }
+    #[test]
+    fn round_trip_preserves_previous_dungeon_levels() {
+        let mut state = DungeonState::new_with_seed(0x5678);
+        state.descend();
+        state.tiles[7 * W + 7] = b'%';
+        state.ascend();
+        let bytes = encode(&state);
+        let loaded = decode(&bytes).expect("valid save with levels");
+        assert_eq!(loaded.depth, 1);
+        assert_eq!(loaded.levels, state.levels);
+        assert!(loaded.levels.get(1).and_then(|slot| slot.as_ref()).is_some());
+        let mut restored = loaded;
+        restored.descend();
+        assert_eq!(restored.depth, 2);
+        assert_eq!(restored.tiles[7 * W + 7], b'%');
+        assert!(restored.up_stairs_pos().is_some());
+    }
+
     #[test]
     fn options_round_trip_and_default_keymap_is_no() {
         let mut options = DisplayOptions::default();

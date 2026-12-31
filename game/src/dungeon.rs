@@ -2404,7 +2404,7 @@ fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
     NAMED_MONSTERS.get(id as usize - 1)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Monster {
     pub(crate) x: usize,
     pub(crate) y: usize,
@@ -2694,6 +2694,7 @@ const RESIST_POISON: u8 = 4;
 const RESIST_DISEASE: u8 = 8;
 const RESIST_MAGIC: u8 = 16;
 const TILE_STAIRS: u8 = b'>';
+const TILE_STAIRS_UP: u8 = b'<';
 const TILE_STATUE: u8 = b'&';
 const TILE_BONES: u8 = b'%';
 const TILE_GRAVE: u8 = b'|';
@@ -2871,6 +2872,17 @@ pub(crate) enum ItemPrompt {
     Monster,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LevelSnapshot {
+    pub(crate) tiles: Vec<u8>,
+    pub(crate) explored: Vec<bool>,
+    pub(crate) lit: Vec<bool>,
+    pub(crate) monsters: Vec<Monster>,
+    pub(crate) items: Vec<Item>,
+    pub(crate) hidden_items: Vec<Item>,
+    pub(crate) chests: Vec<Chest>,
+}
+
 pub struct DungeonState {
     pub(crate) tiles: Vec<u8>,
     pub(crate) explored: Vec<bool>,
@@ -2892,6 +2904,7 @@ pub struct DungeonState {
     pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
+    pub(crate) levels: Vec<Option<LevelSnapshot>>,
     pub(crate) speed: u8,
     pub(crate) unique_mask: u32,
     pub(crate) mythic_mask: Vec<u64>,
@@ -3011,6 +3024,7 @@ impl DungeonState {
             keymap_dirty: true,
             seed,
             depth: 1,
+            levels: Vec::new(),
             speed: 10,
             class: CharacterClass::Warrior,
             class_path: None,
@@ -3072,6 +3086,13 @@ impl DungeonState {
 
     pub(crate) fn stairs_pos(&self) -> Option<(usize, usize)> {
         self.tiles.iter().position(|&t| t == TILE_STAIRS).map(|i| (i % W, i / W))
+    }
+
+    pub(crate) fn up_stairs_pos(&self) -> Option<(usize, usize)> {
+        self.tiles
+            .iter()
+            .position(|&t| t == TILE_STAIRS_UP)
+            .map(|i| (i % W, i / W))
     }
 
     fn set_message(&mut self, text: &str) {
@@ -3661,6 +3682,7 @@ impl DungeonState {
             let tile = self.tile(self.px, self.py);
             let text = match tile {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
+                TILE_STAIRS_UP => "You are standing on a staircase leading up.",
                 TILE_DOOR => "You are standing at a closed door.",
                 TILE_DOOR_OPEN => "You are standing in an open doorway.",
                 TILE_CHEST => "You are standing beside a chest.",
@@ -3694,6 +3716,8 @@ impl DungeonState {
         msg.push('.');
         if self.tile(self.px, self.py) == TILE_STAIRS {
             msg.push_str(" A staircase leads down here.");
+        } else if self.tile(self.px, self.py) == TILE_STAIRS_UP {
+            msg.push_str(" A staircase leads up here.");
         }
         self.set_message(&msg);
     }
@@ -3803,6 +3827,7 @@ impl DungeonState {
             TILE_DOOR_OPEN => "An open doorway.",
             TILE_CHEST => "A sturdy wooden chest.",
             TILE_STAIRS => "A staircase leading down.",
+            TILE_STAIRS_UP => "A staircase leading up.",
             TILE_STATUE => "A weathered stone statue, perhaps a petrified adventurer.",
             TILE_BONES => "Old bones scattered across the floor.",
             TILE_GRAVE => "A cold stone gravestone.",
@@ -8623,12 +8648,62 @@ impl DungeonState {
         true
     }
 
-    fn descend(&mut self) {
+    fn store_current_level(&mut self) {
+        let index = self.depth.saturating_sub(1) as usize;
+        if self.levels.len() <= index {
+            self.levels.resize(index + 1, None);
+        }
+        let snapshot = LevelSnapshot {
+            tiles: core::mem::take(&mut self.tiles),
+            explored: core::mem::take(&mut self.explored),
+            lit: core::mem::take(&mut self.lit),
+            monsters: core::mem::take(&mut self.monsters),
+            items: core::mem::take(&mut self.items),
+            hidden_items: core::mem::take(&mut self.hidden_items),
+            chests: core::mem::take(&mut self.chests),
+        };
+        self.levels[index] = Some(snapshot);
+    }
+
+    fn restore_level_snapshot(&mut self, snapshot: LevelSnapshot, marker: u8) {
+        let fallback = (self.py * W + self.px).min(W * H - 1);
+        let pos = snapshot
+            .tiles
+            .iter()
+            .position(|&tile| tile == marker)
+            .or_else(|| snapshot.tiles.iter().position(|&tile| tile == TILE_ROOM))
+            .unwrap_or(fallback);
+        self.tiles = snapshot.tiles;
+        self.explored = snapshot.explored;
+        self.lit = snapshot.lit;
+        self.monsters = snapshot.monsters;
+        self.items = snapshot.items;
+        self.hidden_items = snapshot.hidden_items;
+        self.chests = snapshot.chests;
+        self.px = pos % W;
+        self.py = pos / W;
+    }
+
+    pub(crate) fn descend(&mut self) {
+        self.store_current_level();
         self.depth += 1;
-        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(self.depth as u64);
-        let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(self.seed, self.depth);
-        let (px, py) = rooms.first().map(Room::center).unwrap_or((2, 2));
-        let mut rng = GameRng::new(self.seed ^ 0x5a5a_1234_9876_fedc);
+        let target_index = self.depth.saturating_sub(1) as usize;
+        if let Some(snapshot) = self
+            .levels
+            .get_mut(target_index)
+            .and_then(|slot| slot.take())
+        {
+            self.restore_level_snapshot(snapshot, TILE_STAIRS_UP);
+            self.set_message("You descend deeper into the dungeon.");
+            let depth = self.depth;
+            self.record_debug(alloc::format!("Player descended to depth {}.", depth));
+            return;
+        }
+        let level_seed = level_seed_for(self.seed, self.depth);
+        let (mut tiles, rooms, _stairs, level_kind, lit) = generate_level(level_seed, self.depth);
+        let (px, py) = find_up_stairs_location(&rooms, &tiles);
+        tiles[py * W + px] = TILE_STAIRS_UP;
+        let mut rng = GameRng::new(level_seed ^ 0x5a5a_1234_9876_fedc);
         let mut named_mask = self.named_mask;
         self.monsters = spawn_monsters(
             &tiles,
@@ -8644,14 +8719,14 @@ impl DungeonState {
         self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
         self.unique_mask = unique_mask;
         self.mythic_mask = mythic_mask;
-        let mut extras_rng = GameRng::new(self.seed ^ 0x6A09_E667_F3BC_C909);
+        let mut extras_rng = GameRng::new(level_seed ^ 0x6A09_E667_F3BC_C909);
         let mut occupied: Vec<(usize, usize)> = self
             .items
             .iter()
             .map(|item| (item.x, item.y))
             .chain(self.monsters.iter().map(|monster| (monster.x, monster.y)))
             .collect();
-        occupied.push((px as usize, py as usize));
+        occupied.push((px, py));
         self.hidden_items =
             spawn_hidden_items(&tiles, &rooms, self.depth, &mut extras_rng, &occupied);
         occupied.extend(self.hidden_items.iter().map(|item| (item.x, item.y)));
@@ -8673,12 +8748,42 @@ impl DungeonState {
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
-        self.px = px as usize;
-        self.py = py as usize;
+        self.px = px;
+        self.py = py;
         self.turn = 0;
         self.set_message("You descend deeper into the dungeon.");
         let depth = self.depth;
         self.record_debug(alloc::format!("Player descended to depth {}.", depth));
+    }
+
+    pub(crate) fn ascend(&mut self) {
+        if self.depth <= 1 {
+            self.set_message("There are no stairs leading up from here.");
+            return;
+        }
+        self.store_current_level();
+        self.depth -= 1;
+        let target_index = self.depth.saturating_sub(1) as usize;
+        if let Some(snapshot) = self
+            .levels
+            .get_mut(target_index)
+            .and_then(|slot| slot.take())
+        {
+            self.restore_level_snapshot(snapshot, TILE_STAIRS);
+            self.set_message("You climb back up the stairs.");
+            let depth = self.depth;
+            self.record_debug(alloc::format!("Player ascended to depth {}.", depth));
+        } else {
+            self.depth += 1;
+            self.set_message("The way up is blocked.");
+            if let Some(snapshot) = self
+                .levels
+                .get_mut(self.depth.saturating_sub(1) as usize)
+                .and_then(|slot| slot.take())
+            {
+                self.restore_level_snapshot(snapshot, TILE_STAIRS_UP);
+            }
+        }
     }
 
     fn tile(&self, x: usize, y: usize) -> u8 {
@@ -8699,6 +8804,7 @@ impl DungeonState {
                     | TILE_CORRIDOR
                     | TILE_DOOR_OPEN
                     | TILE_STAIRS
+                    | TILE_STAIRS_UP
             )
     }
 
@@ -9519,7 +9625,7 @@ impl DungeonState {
                 "Drop: d then letter",
                 "Quaff: q   Read: r   Wait: .",
                 "Cast: c (Wiz/Pal/Clr)",
-                "Stairs: > or #down Enter",
+                "Stairs: >/< or #down/#up",
                 "Save: S   Load: L",
                 "Options: O   Help: ?",
                 "Debug: D   Examine: #examine",
@@ -9844,6 +9950,7 @@ impl DungeonState {
                 TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
                 TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
+                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
                 TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
@@ -9867,6 +9974,7 @@ impl DungeonState {
                 TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
                 TILE_CHEST => self.draw_tile(ctx, b'(', 33),
                 TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
+                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
                 TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
                 TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
                 TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
@@ -10143,8 +10251,22 @@ impl DungeonState {
             if self.px == sx && self.py == sy {
                 self.descend();
             } else {
-                self.set_message("There are no stairs here.");
+                self.set_message("There are no stairs leading down here.");
             }
+        } else {
+            self.set_message("There are no stairs leading down here.");
+        }
+    }
+
+    fn try_ascend(&mut self) {
+        if let Some((sx, sy)) = self.up_stairs_pos() {
+            if self.px == sx && self.py == sy {
+                self.ascend();
+            } else {
+                self.set_message("There are no stairs leading up here.");
+            }
+        } else {
+            self.set_message("There are no stairs leading up here.");
         }
     }
 
@@ -10553,10 +10675,12 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 7] = [
+        const COMMANDS: [&[u8]; 9] = [
             b"#quit",
             b"#down",
             b"#descend",
+            b"#up",
+            b"#ascend",
             b"#examine",
             b"#monster",
             b"#pray",
@@ -10597,6 +10721,10 @@ impl DungeonState {
                     b"#down" | b"#descend" => {
                         self.begin_action();
                         self.try_descend();
+                    }
+                    b"#up" | b"#ascend" => {
+                        self.begin_action();
+                        self.try_ascend();
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -11181,6 +11309,7 @@ impl DungeonState {
             if tile == TILE_DOOR_OPEN
                 && previous_tile != TILE_ROOM
                 && previous_tile != TILE_STAIRS
+                && previous_tile != TILE_STAIRS_UP
             {
                 break;
             }
@@ -12932,6 +13061,9 @@ impl GameState for DungeonState {
                     GameKey::Char(b'>') => {
                         self.try_descend();
                     }
+                    GameKey::Char(b'<') => {
+                        self.try_ascend();
+                    }
                     GameKey::Char(b'S') => {
                         let bytes = crate::save::encode(self);
                         if ctx.console_mut().save_slot(&bytes) {
@@ -13559,6 +13691,36 @@ fn build_lit_map(tiles: &[u8], rooms: &[Room]) -> Vec<bool> {
         }
     }
     lit
+}
+
+fn level_seed_for(base_seed: u64, depth: u32) -> u64 {
+    let mut seed = base_seed;
+    for d in 2..=depth {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(d as u64);
+    }
+    seed
+}
+
+fn find_up_stairs_location(rooms: &[Room], tiles: &[u8]) -> (usize, usize) {
+    let preferred = rooms.first().map(Room::center).unwrap_or((2, 2));
+    let px = preferred.0.clamp(1, W as i32 - 2) as usize;
+    let py = preferred.1.clamp(1, H as i32 - 2) as usize;
+    if is_room_floor(tiles[py * W + px]) && tiles[py * W + px] != TILE_STAIRS {
+        return (px, py);
+    }
+    for room in rooms {
+        for y in (room.y1 + 1)..room.y2 {
+            for x in (room.x1 + 1)..room.x2 {
+                let tile = tiles[(y as usize) * W + x as usize];
+                if is_room_floor(tile) && tile != TILE_STAIRS {
+                    return (x as usize, y as usize);
+                }
+            }
+        }
+    }
+    (px, py)
 }
 
 fn stairs_location(rooms: &[Room], tiles: &[u8]) -> (usize, usize) {
@@ -20264,6 +20426,51 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn descending_and_ascending_preserve_level_state() {
+        let mut state = DungeonState::new_with_seed(28);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.hidden_items.clear();
+        state.chests.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.explored = vec![true; W * H];
+        state.px = 11;
+        state.py = 10;
+        state.tiles[10 * W + 11] = TILE_STAIRS;
+        let original_tiles = state.tiles.clone();
+        let original_turn = state.turn;
+
+        state.try_descend();
+        assert_eq!(state.depth, 2);
+        let up = state.up_stairs_pos().expect("new level needs up stairs");
+        assert_eq!((state.px, state.py), up);
+        assert_eq!(state.tiles[up.1 * W + up.0], TILE_STAIRS_UP);
+        state.tiles[7 * W + 7] = TILE_BONES;
+        assert_eq!(state.levels.len(), 1);
+        assert_eq!(state.levels[0].as_ref().unwrap().tiles, original_tiles);
+
+        state.try_ascend();
+        assert_eq!(state.depth, 1);
+        assert_eq!(state.tiles, original_tiles);
+        assert_eq!((state.px, state.py), (11, 10));
+        assert_eq!(state.turn, original_turn);
+
+        state.try_descend();
+        assert_eq!(state.depth, 2);
+        assert_eq!(state.tiles[7 * W + 7], TILE_BONES);
+        assert_eq!((state.px, state.py), up);
+
+        state.try_ascend();
+        assert_eq!(state.depth, 1);
+        assert_eq!(state.up_stairs_pos(), None);
+        state.try_ascend();
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no stairs leading up"), "{msg}");
     }
 
     #[test]

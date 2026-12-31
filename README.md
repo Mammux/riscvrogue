@@ -174,9 +174,12 @@ features implemented by the game:
   hidden traps, and attempt to disarm revealed traps.
   Searching consumes one turn.
 - `.`: wait one turn.
-- `>` while standing on stairs: descend to the next level. `#down` or
-  `#descend` are keyboard-layout-independent aliases (useful on Norwegian
-  keyboards, where `>` needs Shift).
+- `>` while standing on stairs down: descend to the next level. `<` while
+  standing on stairs up: climb back to the previous level. `#down`/`#descend`
+  and `#up`/`#ascend` are keyboard-layout-independent aliases (useful on
+  Norwegian keyboards, where `>` needs Shift). Previously visited levels are
+  preserved in memory and in saves: dropped items, monsters, explored map
+  squares, chests, and traps remain as you left them when you backtrack.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
@@ -194,8 +197,8 @@ features implemented by the game:
 - `Esc`: close inventory, options, and help overlays and cancel prompts.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
-  also descends, `#ex` examines an item, `#pr` calls on your god, and `#lo`
-  loots a chest. `#d` alone reports ambiguity.
+  also descends, `#u` ascends, `#a` ascends, `#ex` examines an item, `#pr`
+  calls on your god, and `#lo` loots a chest. `#d` alone reports ambiguity.
   `#examine` opens the inventory prompt; enter an item letter to see a clean
   prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
   effect, typed AC modifiers, soak values, and lore for unique and legendary
