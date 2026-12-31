@@ -175,9 +175,11 @@ features implemented by the game:
   direction for Magic Missile or `i` for Identify; Paladins and Clerics choose
   `h` for Heal; Clerics choose `d` for Cure Disease or `p` for Cure Poison;
   Clerics (level 3+) and Paladins (level 5+) choose `s` then a direction for
-  Smite. `Esc` cancels spell and target prompts. Whenever an Identify target is
-  requested, the inventory overlay opens and lists all carried and equipped
-  items with their letters.
+  Smite. Press `?` at the cast prompt to open a spell-description overlay
+  listing your class and path spells, their costs and unlock levels; `?` or
+  `Esc` closes it back to the cast prompt. `Esc` cancels spell and target
+  prompts. Whenever an Identify target is requested, the inventory overlay
+  opens and lists all carried and equipped items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
   food item from its stack. While choosing, the inventory overlay grays out
   equipped items. Choose `$` to drop money: enter the number of coins to drop
@@ -864,7 +866,9 @@ every `clamp(60 / WIS, 2, 15)` turns, Bards regain 1 mana every
 faster. Non-casting classes have no mana pool.
 
 Press `c` to cast a class spell. Spells with a listed level requirement are
-hidden from the cast prompt until that class level is reached.
+hidden from the cast prompt until that class level is reached. Pressing `?`
+at the cast prompt opens an overlay describing all of your class and path
+spells, including their costs, effects, and unlock levels.
 
 ### Wizard spells
 

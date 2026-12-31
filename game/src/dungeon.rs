@@ -2886,6 +2886,7 @@ pub struct DungeonState {
     pub(crate) item_prompt: Option<ItemPrompt>,
     pub(crate) pickup_list: bool,
     pub(crate) monster_list: bool,
+    pub(crate) spell_help_open: bool,
     pub(crate) encountered_kinds: u64,
     pub(crate) encountered_names: u16,
     pub(crate) encountered_legends: Vec<u16>,
@@ -3004,6 +3005,7 @@ impl DungeonState {
             item_prompt: None,
             pickup_list: false,
             monster_list: false,
+            spell_help_open: false,
             encountered_kinds: 0,
             encountered_names: 0,
             encountered_legends: Vec::new(),
@@ -4298,6 +4300,12 @@ impl DungeonState {
                 }
             }
             ItemPrompt::CastSpell => {
+                if letter == b'?' {
+                    self.spell_help_open = true;
+                    self.item_prompt = Some(ItemPrompt::CastSpell);
+                    self.replace_message("Spell descriptions: press ? or Esc to close.");
+                    return;
+                }
                 let Some(required_level) = self.required_spell_level(letter) else {
                     self.set_message("You do not know that spell.");
                     return;
@@ -5681,6 +5689,85 @@ impl DungeonState {
         }
     }
 
+    fn spell_description_for_key(&self, letter: u8) -> &'static str {
+        let base = match (self.class, letter) {
+            (CharacterClass::Wizard, b'm') => Some("1d4 + level + INT/4 force; first visible target, ignores soak."),
+            (CharacterClass::Wizard, b'i') => Some("Reveal one unidentified scroll or item in the inventory."),
+            (CharacterClass::Wizard, b'f') => Some("1d6 + INT/3 fire to first visible target in a direction."),
+            (CharacterClass::Wizard, b's') => Some("Grants +4 AC for 4 turns."),
+            (CharacterClass::Wizard, b'z') => Some("Puts first visible target to sleep for 3 + level/2 turns."),
+            (CharacterClass::Wizard, b'b') => Some("Teleports up to 6 squares, stopping before walls or monsters."),
+            (CharacterClass::Wizard, b'd') => Some("2d6 + level necrotic to adjacent foe; heals half damage dealt."),
+            (CharacterClass::Cleric, b'h') => Some("Restores 8 + WIS/2 HP; refuses if already at full health."),
+            (CharacterClass::Cleric, b'd') => Some("Cures disease; refuses if you are healthy."),
+            (CharacterClass::Cleric, b'p') => Some("Cures poison; refuses if you are not poisoned."),
+            (CharacterClass::Cleric, b'f') => Some("1d6 + WIS/2 radiant to first visible target in a direction."),
+            (CharacterClass::Cleric, b'l') => Some("Grants +5 light radius for 30 turns."),
+            (CharacterClass::Cleric, b's') => Some("2d6 + level holy to an adjacent enemy in a direction."),
+            (CharacterClass::Cleric, b't') => Some("2d6 holy to undead within 3 squares; they lose a turn."),
+            (CharacterClass::Cleric, b'b') => Some("Grants +2 attack and damage for 5 turns."),
+            (CharacterClass::Paladin, b'h') => Some("Restores 8 + WIS/2 HP; refuses if already at full health."),
+            (CharacterClass::Paladin, b'w') => Some("Grants +3 AC for 5 turns."),
+            (CharacterClass::Paladin, b'b') => Some("Grants +2 attack and damage for 5 turns."),
+            (CharacterClass::Paladin, b's') => Some("1d6 + level/2 holy to an adjacent enemy in a direction."),
+            (CharacterClass::Bard, b'd') => Some("1d6 + CHA/2 direct damage to first visible target in a direction."),
+            (CharacterClass::Bard, b'i') => Some("Reveal one unidentified scroll or item in the inventory."),
+            (CharacterClass::Bard, b'v') => Some("Grants +2 attack and damage for 5 turns (7 for Minstrels)."),
+            (CharacterClass::Druid, b'f') => Some("1d8 + WIS/2 piercing to first visible target in a direction."),
+            (CharacterClass::Druid, b'e') => Some("Roots first visible target for 2 + level/5 turns; wakes on damage."),
+            (CharacterClass::Wizard, b'x') => Some("4d6 + INT/2 direct damage to a visible target."),
+            (CharacterClass::Wizard, b'o') => Some("3d6 + INT/2 fire to all enemies within 2 of a visible target."),
+            (CharacterClass::Cleric, b'g') => Some("Grants +7 AC for 8 turns."),
+            (CharacterClass::Cleric, b'w') => Some("2d8 + WIS/2 holy to foes within 3 squares; stuns."),
+            (CharacterClass::Druid, b'g') => Some("Restores 15 + WIS/2 HP and purges poison."),
+            (CharacterClass::Druid, b's') => Some("2d8 + WIS/2 radiant to enemies in a line up to 6 squares."),
+            (CharacterClass::Bard, b't') => Some("Grants Bless for 8 turns and Shield for 6 turns."),
+            (CharacterClass::Bard, b'o') => Some("2d6 + CHA/2 direct damage to foes within 2 squares; staggers."),
+            (CharacterClass::Paladin, b'j') => Some("3d6 + WIS/2 holy to first visible target in a direction."),
+            (CharacterClass::Paladin, b'r') => Some("2d6 + WIS/2 holy to foes within 2 squares; heals half dealt."),
+            _ => None,
+        };
+        if let Some(description) = base {
+            return description;
+        }
+        match (self.class_path, letter) {
+            (Some(ClassPath::Berserker), b'r') => "Grants +2 attack/damage and +0.2 speed for 5 turns.",
+            (Some(ClassPath::Bulwark), b'b') => "1d4 + STR/2 bludgeoning to adjacent foe; stuns. Cooldown 4.",
+            (Some(ClassPath::Bulwark), b'v') => "Grants +3 AC for 5 turns. Cooldown 6.",
+            (Some(ClassPath::Assassin), b's') => "Dashes up to 4 squares and strikes for double weapon damage.",
+            (Some(ClassPath::Assassin), b'v') => "2d4 poison to enemies within 1 of a visible target. Cooldown 4.",
+            (Some(ClassPath::Shadowdancer), b'x') => "Blinds enemies within 2 squares for 1 action. Cooldown 4.",
+            (Some(ClassPath::Shadowdancer), b'm') => "Grants +4 AC for 5 turns. Cooldown 6.",
+            (Some(ClassPath::Crusader), b'e') => "Nearby enemies take 2 holy damage each turn for 5 turns.",
+            (Some(ClassPath::Warden), b'a') => "Grants +4 AC for 5 turns.",
+            (Some(ClassPath::Warden), b'e') => "Grants +2 AC and enemy attack penalty for 5 turns.",
+            (Some(ClassPath::Arcanist), b'q') => "3d6 + level/2 fire to enemies within 1 of a visible target.",
+            (Some(ClassPath::Arcanist), b'l') => "2d8 + level/2 lightning to a visible target and up to 2 nearby.",
+            (Some(ClassPath::Arcanist), b'g') => "Grants +7 AC for 6 turns.",
+            (Some(ClassPath::Arcanist), b'h') => "Grants +0.2 speed for 5 turns.",
+            (Some(ClassPath::Necromancer), b'c') => "Curses a visible target; it takes +2 damage for 4 + level/5 turns.",
+            (Some(ClassPath::Necromancer), b'a') => "Grants +3 AC for 6 turns.",
+            (Some(ClassPath::Necromancer), b'r') => "Raises the nearest corpse within 5 squares as a friendly ally.",
+            (Some(ClassPath::Bishop), b'm') => "Restores 20 + WIS/2 HP and cleanses poison and disease.",
+            (Some(ClassPath::Bishop), b'y') => "Grants +2 AC and enemy attack penalty for 5 turns.",
+            (Some(ClassPath::Exorcist), b'q') => "2d6 + WIS/2 holy to all enemies in a line up to 5 squares.",
+            (Some(ClassPath::Exorcist), b'x') => "2d6 + WIS/2 holy to a visible target; 4d6 + WIS vs undead.",
+            (Some(ClassPath::Hunter), b'm') => "Marks visible target; it takes +2 damage for 5 + level/5 turns.",
+            (Some(ClassPath::Hunter), b's') => "1d10 + DEX/2 + level/2 piercing to a visible target. Cooldown 4.",
+            (Some(ClassPath::Beastmaster), b'c') => "Summons a friendly wolf companion. Cooldown 10.",
+            (Some(ClassPath::Beastmaster), b'h') => "Heals companion for 10 + WIS/2 HP. Cooldown 5.",
+            (Some(ClassPath::Minstrel), b'h') => "Restores 8 + CHA/2 HP.",
+            (Some(ClassPath::Minstrel), b'y') => "Puts visible target to sleep for 3 + level/5 turns.",
+            (Some(ClassPath::Swordsinger), b'f') => "Weapon damage + CHA/2 to an adjacent enemy in a direction.",
+            (Some(ClassPath::Swordsinger), b's') => "2d6 + CHA/2 direct damage to first visible target.",
+            (Some(ClassPath::Shapeshifter), b'w') => "Grants +2 AC and +2 attack/damage for 8 turns.",
+            (Some(ClassPath::Shapeshifter), b'r') => "2d6 + WIS/2 slashing to an adjacent enemy in a direction.",
+            (Some(ClassPath::GroveWarden), b'b') => "Grants +4 AC for 6 turns.",
+            (Some(ClassPath::GroveWarden), b'q') => "2d8 + WIS/2 lightning to target and 1 adjacent enemy.",
+            _ => "No additional details are known.",
+        }
+    }
+
     fn required_spell_level(&self, letter: u8) -> Option<u32> {
         let base = match (self.class, letter) {
             (CharacterClass::Wizard, b'm' | b'i' | b'f') => Some(1),
@@ -5806,7 +5893,7 @@ impl DungeonState {
         }
     }
 
-    fn cast_prompt_text(&self) -> alloc::string::String {
+    fn class_spell_letters(&self) -> Vec<u8> {
         let base_letters: &[u8] = match self.class {
             CharacterClass::Wizard => &[b'm', b'i', b'f', b's', b'z', b'b', b'd', b'x', b'o'],
             CharacterClass::Cleric => &[b'h', b'd', b'p', b'f', b'l', b's', b't', b'b', b'g', b'w'],
@@ -5815,6 +5902,17 @@ impl DungeonState {
             CharacterClass::Druid => &[b'f', b'e', b'g', b's'],
             _ => &[],
         };
+        let mut letters = Vec::with_capacity(base_letters.len() + self.path_spell_letters().len());
+        letters.extend_from_slice(base_letters);
+        for &letter in self.path_spell_letters() {
+            if !letters.contains(&letter) {
+                letters.push(letter);
+            }
+        }
+        letters
+    }
+
+    fn cast_prompt_text(&self) -> alloc::string::String {
         let mut entries: Vec<alloc::string::String> = Vec::new();
         let mut add_entry = |letter: u8| {
             if let Some(required) = self.required_spell_level(letter) {
@@ -5828,15 +5926,12 @@ impl DungeonState {
                 }
             }
         };
-        for &letter in base_letters {
-            add_entry(letter);
-        }
-        for &letter in self.path_spell_letters() {
+        for letter in self.class_spell_letters() {
             add_entry(letter);
         }
         let mut text = alloc::string::String::from("Cast which spell? [");
         text.push_str(&entries.join(", "));
-        text.push_str(", Esc cancels]");
+        text.push_str(", ? help, Esc cancels]");
         text
     }
 
@@ -10444,7 +10539,7 @@ impl DungeonState {
                         ItemPrompt::Quaff => "Quaff which potion? [a-z]",
                         ItemPrompt::ReadScroll => "Read which scroll? [a-z]",
                         ItemPrompt::IdentifyTarget => "Identify which item? [a-z]",
-                        ItemPrompt::CastSpell => "Cast which spell? [m/i]",
+                        ItemPrompt::CastSpell => "Cast which spell? [letter, ? help]",
                         ItemPrompt::MagicMissileTarget => "Magic Missile direction?",
                         ItemPrompt::SmiteTarget => "Smite direction?",
                         ItemPrompt::PathDirectionTarget => "Choose a direction?",
@@ -10561,6 +10656,70 @@ impl DungeonState {
         ctx.print(&alloc::format!("      {}\n\n", paths[1].description()));
         ctx.set_sgr(90);
         ctx.print(" Press F or G to choose your path.");
+        ctx.reset_style();
+    }
+
+    fn render_spell_help<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        let mana = if self.max_mana() > 0 {
+            alloc::format!("  MP {}/{}", self.mana, self.max_mana())
+        } else {
+            alloc::string::String::new()
+        };
+        crate::cprint!(
+            ctx.console_mut(),
+            " SPELLS -- {} level {}{}\n",
+            self.class_title(),
+            self.level,
+            mana
+        );
+        ctx.set_sgr(97);
+        ctx.print(" White: castable   Grey: unlocks later\n\n");
+        ctx.reset_style();
+        for letter in self.class_spell_letters() {
+            let Some(required) = self.required_spell_level(letter) else {
+                continue;
+            };
+            let locked = self.level < required;
+            let name = self.spell_name_for_key(letter);
+            let cost = if self.path_spell_uses_cooldown(letter) {
+                alloc::string::String::from("cooldown")
+            } else {
+                alloc::format!("{} MP", self.spell_cost(letter).unwrap_or(0))
+            };
+            ctx.set_sgr(if locked { 90 } else { 97 });
+            if locked {
+                crate::cprint!(
+                    ctx.console_mut(),
+                    " {} {:<20} Lv{} {} (locked)\n",
+                    letter as char,
+                    name,
+                    required,
+                    cost
+                );
+            } else {
+                crate::cprint!(
+                    ctx.console_mut(),
+                    " {} {:<20} Lv{} {}\n",
+                    letter as char,
+                    name,
+                    required,
+                    cost
+                );
+            }
+            ctx.set_sgr(if locked { 90 } else { 93 });
+            for line in wrap_message_text(self.spell_description_for_key(letter), 72) {
+                ctx.print("    ");
+                ctx.print(&line);
+                ctx.put_char(b'\n');
+            }
+            ctx.reset_style();
+        }
+        ctx.put_char(b'\n');
+        ctx.set_sgr(90);
+        ctx.print(" Press ? or Esc to return to casting.\n");
         ctx.reset_style();
     }
 
@@ -11898,6 +12057,10 @@ impl DungeonState {
             self.render_debug(ctx);
             return;
         }
+        if self.spell_help_open {
+            self.render_spell_help(ctx);
+            return;
+        }
         let visibility = self.compute_visibility();
         self.update_explored(&visibility);
         self.note_visible_monsters(&visibility);
@@ -11947,7 +12110,16 @@ impl DungeonState {
         self.item_prompt = None;
         self.pickup_list = false;
         self.monster_list = false;
+        self.spell_help_open = false;
         self.money_drop_input = None;
+    }
+
+    fn close_spell_help(&mut self) {
+        self.spell_help_open = false;
+        if matches!(self.item_prompt, Some(ItemPrompt::CastSpell)) {
+            let prompt = self.cast_prompt_text();
+            self.replace_message(&prompt);
+        }
     }
 
     fn replace_message(&mut self, text: &str) {
@@ -13669,27 +13841,42 @@ impl GameState for DungeonState {
         // the key would leave the result invisible until the next wake-up.
         if let Some(key) = key {
             if matches!(key, GameKey::Char(0x1b)) {
-                let cancelling_prompt =
-                    self.item_prompt.is_some() || self.money_drop_input.is_some();
-                let cancelling_fire = self.fire_mode;
-                self.options.menu_open = false;
-                self.options.inventory_open = false;
-                self.options.help_open = false;
-                self.options.debug_open = false;
-                self.item_prompt = None;
-                self.pending_path_spell = 0;
-                self.pickup_list = false;
-                self.monster_list = false;
-                self.pickup_edit = None;
-                self.money_drop_input = None;
-                self.command_buf.clear();
-                self.confirm_quit = false;
-                self.look_cursor = None;
-                self.fire_mode = false;
-                if cancelling_prompt {
-                    self.replace_message("Cancelled.");
-                } else if cancelling_fire {
-                    self.replace_message("Firing cancelled.");
+                if self.spell_help_open {
+                    self.close_spell_help();
+                } else {
+                    let cancelling_prompt =
+                        self.item_prompt.is_some() || self.money_drop_input.is_some();
+                    let cancelling_fire = self.fire_mode;
+                    self.options.menu_open = false;
+                    self.options.inventory_open = false;
+                    self.options.help_open = false;
+                    self.options.debug_open = false;
+                    self.item_prompt = None;
+                    self.pending_path_spell = 0;
+                    self.pickup_list = false;
+                    self.monster_list = false;
+                    self.spell_help_open = false;
+                    self.pickup_edit = None;
+                    self.money_drop_input = None;
+                    self.command_buf.clear();
+                    self.confirm_quit = false;
+                    self.look_cursor = None;
+                    self.fire_mode = false;
+                    if cancelling_prompt {
+                        self.replace_message("Cancelled.");
+                    } else if cancelling_fire {
+                        self.replace_message("Firing cancelled.");
+                    }
+                }
+            } else if self.spell_help_open {
+                if matches!(
+                    key,
+                    GameKey::Char(b'?')
+                        | GameKey::Char(b'\n')
+                        | GameKey::Char(b'\r')
+                        | GameKey::Char(b' ')
+                ) {
+                    self.close_spell_help();
                 }
             } else if self.look_cursor.is_some() {
                 self.handle_look_cursor(key);
@@ -20067,6 +20254,79 @@ mod tests {
         assert_eq!(state.pending_path_spell, 0);
         let last = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert_eq!(last, "Cancelled.");
+    }
+
+    #[test]
+    fn cast_prompt_question_mark_opens_spell_description_overlay() {
+        let mut state = DungeonState::new_with_seed(358);
+        state.select_class(CharacterClass::Wizard);
+        state.monsters.clear();
+        tick_keys(&mut state, b"c");
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+        let prompt = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(prompt.contains("? help"), "{prompt}");
+        tick_keys(&mut state, b"?");
+        assert!(state.spell_help_open);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+
+        let render = |state: &DungeonState| {
+            let mut console = CaptureConsole { out: Vec::new() };
+            {
+                let mut ctx = BTerm::new(&mut console);
+                state.render_spell_help(&mut ctx);
+            }
+            alloc::string::String::from_utf8_lossy(&console.out).into_owned()
+        };
+        let text = render(&state);
+        assert!(text.contains("SPELLS -- Wizard level 1"), "{text}");
+        assert!(text.contains("Magic Missile"), "{text}");
+        assert!(text.contains("1d4 + level + INT/4 force"), "{text}");
+        assert!(text.contains("Shield") && text.contains("Lv2"), "{text}");
+        assert!(text.contains("(locked)"), "{text}");
+        assert!(!text.contains("Fireball"), "{text}");
+        assert!(text.contains("Press ? or Esc"), "{text}");
+
+        // Closing the overlay returns to the cast prompt.
+        tick_keys(&mut state, b"?");
+        assert!(!state.spell_help_open);
+        assert!(matches!(state.item_prompt, Some(ItemPrompt::CastSpell)));
+        let prompt = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(prompt.contains("Cast which spell?"), "{prompt}");
+        tick_keys(&mut state, &[0x1b]);
+        assert!(state.item_prompt.is_none());
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert_eq!(msg, "Cancelled.");
+
+        // Path abilities and cooldown-based abilities are described too.
+        let mut arcanist = DungeonState::new_with_seed(359);
+        arcanist.select_class(CharacterClass::Wizard);
+        arcanist.level = 10;
+        arcanist.select_path(ClassPath::Arcanist);
+        arcanist.monsters.clear();
+        tick_keys(&mut arcanist, b"c");
+        arcanist.acknowledge_messages();
+        tick_keys(&mut arcanist, b"?");
+        assert!(arcanist.spell_help_open);
+        let text = render(&arcanist);
+        assert!(text.contains("SPELLS -- Arcanist level 10"), "{text}");
+        assert!(text.contains("Fireball"), "{text}");
+        assert!(text.contains("3d6 + level/2 fire"), "{text}");
+        tick_keys(&mut arcanist, &[0x1b]);
+        assert!(!arcanist.spell_help_open);
+        assert!(matches!(arcanist.item_prompt, Some(ItemPrompt::CastSpell)));
+
+        let mut berserker = DungeonState::new_with_seed(360);
+        berserker.select_class(CharacterClass::Warrior);
+        berserker.level = 10;
+        berserker.select_path(ClassPath::Berserker);
+        berserker.monsters.clear();
+        tick_keys(&mut berserker, b"c");
+        berserker.acknowledge_messages();
+        tick_keys(&mut berserker, b"?");
+        assert!(berserker.spell_help_open);
+        let text = render(&berserker);
+        assert!(text.contains("Rage"), "{text}");
+        assert!(text.contains("cooldown"), "{text}");
     }
 
     #[test]
