@@ -184,6 +184,8 @@ features implemented by the game:
 - `#conduct`: list your intact and broken conducts plus alignment and piety.
 - `#recruit`: attempt to befriend an adjacent monster.
 - `#companions`: list your living companions and their hit points.
+- `#skills`: list skill ranks and unspent skill points.
+- `#train`: choose a skill (`m`, `r`, `a`, or `s`) to raise with one skill point.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
@@ -713,6 +715,22 @@ gold glyphs and their own names in combat messages:
 - **Nyx the Nightmare** — a depth 10+ venomous manticore.
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
+
+## Skills and progression
+
+Each level-up grants one skill point (in addition to HP, mana, and level
+benefits). Use `#skills` to inspect your four skills and unspent points, and
+`#train` then `m`, `r`, `a`, or `s` to spend one point raising that skill by one
+rank (maximum rank 5):
+
+- **Melee (`m`)** - each rank adds `+1` to melee attack rolls and melee damage.
+- **Ranged (`r`)** - each rank adds `+1` to ranged attack rolls and ranged
+  damage.
+- **Armor (`a`)** - each rank grants `+1 AC`.
+- **Arcana (`s`)** - each rank adds `+2` maximum mana for spellcasting classes.
+
+Ranks and unspent points are saved with the game and start at rank 0, so
+early-game combat stays identical until you choose to train.
 
 ## Companions and factions
 

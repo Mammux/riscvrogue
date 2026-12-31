@@ -2791,6 +2791,13 @@ const CONDUCT_ILLITERATE: u8 = 2;
 const CONDUCT_PACIFIST: u8 = 4;
 const CONDUCT_ATHEIST: u8 = 8;
 const CONDUCT_POVERTY: u8 = 16;
+const SKILL_MAX_RANK: u8 = 5;
+const SKILL_NAMES: [(&str, &str); 4] = [
+    ("Melee", "m"),
+    ("Ranged", "r"),
+    ("Armor", "a"),
+    ("Arcana", "s"),
+];
 const CONDUCT_NAMES: [(&str, u8); 5] = [
     ("vegetarian", CONDUCT_VEGETARIAN),
     ("illiterate", CONDUCT_ILLITERATE),
@@ -2909,6 +2916,25 @@ pub(crate) enum EncounteredMonster {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+pub(crate) enum Skill {
+    Melee = 0,
+    Ranged = 1,
+    Armor = 2,
+    Arcana = 3,
+}
+
+impl Skill {
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        SKILL_NAMES[self.index()].0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub(crate) enum Alignment {
     Chaotic = 0,
     Neutral = 1,
@@ -3012,6 +3038,7 @@ pub(crate) enum ItemPrompt {
     Monster,
     ShopMenu,
     ShopSell,
+    Train,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -3093,6 +3120,8 @@ pub struct DungeonState {
     pub(crate) alignment: Alignment,
     pub(crate) piety: i32,
     pub(crate) conducts_broken: u8,
+    pub(crate) skills: [u8; 4],
+    pub(crate) skill_points: u16,
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -3216,6 +3245,8 @@ impl DungeonState {
             alignment: Alignment::Neutral,
             piety: 25,
             conducts_broken: 0,
+            skills: [0; 4],
+            skill_points: 0,
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -4793,6 +4824,20 @@ impl DungeonState {
                     } else {
                         self.set_message("No such item here.");
                     }
+                } else {
+                    self.set_message("Cancelled.");
+                }
+            }
+            ItemPrompt::Train => {
+                let skill = match letter {
+                    b'm' => Some(Skill::Melee),
+                    b'r' => Some(Skill::Ranged),
+                    b'a' => Some(Skill::Armor),
+                    b's' => Some(Skill::Arcana),
+                    _ => None,
+                };
+                if let Some(skill) = skill {
+                    self.train_skill(skill);
                 } else {
                     self.set_message("Cancelled.");
                 }
@@ -9115,25 +9160,29 @@ impl DungeonState {
             CharacterClass::Wizard => {
                 (self.intelligence.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
-                    + (self.depth as i32 - 1) * 4)
+                    + (self.depth as i32 - 1) * 4
+                    + self.skill_rank(Skill::Arcana) * 2)
                     .max(0)
             }
             CharacterClass::Paladin => {
                 (self.wisdom.max(0)
                     + (self.level.saturating_sub(1) as i32) * 2
-                    + (self.depth as i32 - 1) * 2)
+                    + (self.depth as i32 - 1) * 2
+                    + self.skill_rank(Skill::Arcana) * 2)
                     .max(0)
             }
             CharacterClass::Cleric | CharacterClass::Druid => {
                 (self.wisdom.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
-                    + (self.depth as i32 - 1) * 4)
+                    + (self.depth as i32 - 1) * 4
+                    + self.skill_rank(Skill::Arcana) * 2)
                     .max(0)
             }
             CharacterClass::Bard => {
                 (self.charisma.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
-                    + (self.depth as i32 - 1) * 4)
+                    + (self.depth as i32 - 1) * 4
+                    + self.skill_rank(Skill::Arcana) * 2)
                     .max(0)
             }
             _ => 0,
@@ -9254,7 +9303,7 @@ impl DungeonState {
     fn roll_weapon_damage(&mut self, weapon: Option<Gear>, penalized: bool) -> ResolvedDamage {
         let parts = self.weapon_damage_parts(weapon, penalized);
         let roll = parts.dice.roll(&mut self.rng);
-        let total = parts.total_for(roll);
+        let total = parts.total_for(roll) + self.skill_rank(Skill::Melee);
         ResolvedDamage { parts, roll, total }
     }
 
@@ -9370,6 +9419,10 @@ impl DungeonState {
         (raw, magic, bless)
     }
 
+    fn skill_armor_bonus(&self) -> i32 {
+        self.skill_rank(Skill::Armor)
+    }
+
     fn has_shield_equipped(&self) -> bool {
         self.equipment.iter().flatten().any(|gear| {
             matches!(
@@ -9439,6 +9492,7 @@ impl DungeonState {
         if self.class_path == Some(ClassPath::GroveWarden) {
             ac += 1;
         }
+        ac += self.skill_armor_bonus();
         ac.max(1)
     }
 
@@ -9510,6 +9564,7 @@ impl DungeonState {
                 }
                 _ => {}
             }
+            self.skill_points = self.skill_points.saturating_add(1);
             let mut msg = alloc::string::String::from("You attain level ");
             msg.push_str(&alloc::format!("{}!", self.level));
             self.set_message(&msg);
@@ -9935,6 +9990,7 @@ impl DungeonState {
                 "Pray: #pray Enter",
                 "Conducts: #conduct Enter",
                 "Recruit: #recruit  Companions: #companions",
+                "Skills: #skills  Train: #train",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -10116,6 +10172,7 @@ impl DungeonState {
                         ItemPrompt::Monster => "Which monster? [a-r] < >",
                         ItemPrompt::ShopMenu => "Buy which item? [a-z] s sell",
                         ItemPrompt::ShopSell => "Sell which item? [a-z]",
+                        ItemPrompt::Train => "Train which skill? [m/r/a/s]",
                     },
                 );
                 row += 1;
@@ -11267,6 +11324,59 @@ impl DungeonState {
         lines
     }
 
+    fn skill_rank(&self, skill: Skill) -> i32 {
+        self.skills[skill.index()] as i32
+    }
+
+    fn train_skill(&mut self, skill: Skill) -> bool {
+        if self.skill_points == 0 {
+            self.set_message("You have no skill points to spend.");
+            return false;
+        }
+        let index = skill.index();
+        if self.skills[index] >= SKILL_MAX_RANK {
+            self.set_message(&alloc::format!("{} is already mastered.", skill.label()));
+            return false;
+        }
+        self.skills[index] += 1;
+        self.skill_points -= 1;
+        self.set_message(&alloc::format!(
+            "Your {} skill rises to rank {}.",
+            skill.label(),
+            self.skills[index]
+        ));
+        self.record_debug(alloc::format!(
+            "Trained {} to rank {} ({} skill points left).",
+            skill.label(),
+            self.skills[index],
+            self.skill_points
+        ));
+        true
+    }
+
+    fn skill_lines(&self) -> Vec<alloc::string::String> {
+        let mut lines = Vec::new();
+        for (index, (name, key)) in SKILL_NAMES.iter().enumerate() {
+            lines.push(alloc::format!(
+                "{} [{}]: rank {}/{}{}",
+                name,
+                key,
+                self.skills[index],
+                SKILL_MAX_RANK,
+                if self.skills[index] >= SKILL_MAX_RANK {
+                    " (mastered)"
+                } else {
+                    ""
+                }
+            ));
+        }
+        lines.push(alloc::format!(
+            "Unspent skill points: {}.",
+            self.skill_points
+        ));
+        lines
+    }
+
     fn roll_pray_cooldown(&mut self) -> u16 {
         let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
         let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
@@ -11424,7 +11534,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 13] = [
+        const COMMANDS: [&[u8]; 15] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -11438,6 +11548,8 @@ impl DungeonState {
             b"#conduct",
             b"#recruit",
             b"#companions",
+            b"#skills",
+            b"#train",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -11498,6 +11610,16 @@ impl DungeonState {
                         for line in self.companion_report() {
                             self.set_message(&line);
                         }
+                    }
+                    b"#skills" => {
+                        self.begin_action();
+                        for line in self.skill_lines() {
+                            self.set_message(&line);
+                        }
+                    }
+                    b"#train" => {
+                        self.item_prompt = Some(ItemPrompt::Train);
+                        self.replace_message("Train which skill? m melee, r ranged, a armor, s arcana");
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -12142,7 +12264,7 @@ impl DungeonState {
                 break;
             }
             let (raw_roll, magic_bonus, bless_bonus) = self.player_attack_roll(weapon);
-            let to_hit_bonus = magic_bonus + bless_bonus;
+            let to_hit_bonus = magic_bonus + bless_bonus + self.skill_rank(Skill::Melee);
             let total_roll = raw_roll + to_hit_bonus;
             let weapon_text = match weapon {
                 Some(gear) => {
@@ -12390,7 +12512,9 @@ impl DungeonState {
         let raw_roll = ((self.rng.next_u32() % 20) + 1) as i32;
         let ranger_bonus = if self.class == CharacterClass::Ranger { 2 } else { 0 }
             + if self.class_path == Some(ClassPath::Hunter) { 2 } else { 0 };
-        let total_roll = raw_roll + weapon.to_hit_bonus() + range_penalty + ranger_bonus;
+        let ranged_skill = self.skill_rank(Skill::Ranged);
+        let total_roll =
+            raw_roll + weapon.to_hit_bonus() + range_penalty + ranger_bonus + ranged_skill;
         let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
         if !hit {
             let mut text = alloc::format!(
@@ -12418,7 +12542,7 @@ impl DungeonState {
         }
         let parts = self.weapon_damage_parts(Some(weapon), false);
         let roll = parts.dice.roll(&mut self.rng);
-        let mut base_damage = parts.total_for(roll);
+        let mut base_damage = parts.total_for(roll) + ranged_skill;
         if self.class == CharacterClass::Ranger {
             base_damage += 2;
         }
@@ -21338,6 +21462,55 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn skills_train_with_level_points_and_improve_combat() {
+        let mut state = DungeonState::new_with_seed(32);
+        state.select_class(CharacterClass::Wizard);
+        state.monsters.clear();
+        state.items.clear();
+        state.skills = [0; 4];
+        state.skill_points = 0;
+        let base_mana = state.max_mana();
+        let base_ac = state.armor_class();
+        state.gain_xp(20);
+        assert_eq!(state.level, 2);
+        assert_eq!(state.skill_points, 1);
+        state.handle_item_prompt(GameKey::Char(b'm'));
+        assert_eq!(state.skills[Skill::Melee.index()], 0);
+        state.item_prompt = Some(ItemPrompt::Train);
+        state.handle_item_prompt(GameKey::Char(b'm'));
+        assert_eq!(state.skills[Skill::Melee.index()], 1);
+        assert_eq!(state.skill_points, 0);
+        assert!(!state.train_skill(Skill::Melee));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("no skill points"), "{msg}");
+
+        state.skill_points = 20;
+        assert!(state.train_skill(Skill::Armor));
+        assert_eq!(state.armor_class(), base_ac + 1);
+        assert!(state.train_skill(Skill::Arcana));
+        assert!(state.train_skill(Skill::Arcana));
+        assert_eq!(state.max_mana(), base_mana + 4 + 4);
+        for _ in 0..6 {
+            let _ = state.train_skill(Skill::Ranged);
+        }
+        assert_eq!(state.skills[Skill::Ranged.index()], 5);
+        assert!(!state.train_skill(Skill::Ranged));
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("mastered"), "{msg}");
+
+        let weapon = Some(Gear::new(ItemKind::IronLongsword));
+        let parts = state.weapon_damage_parts(weapon, false);
+        let resolved = state.roll_weapon_damage(weapon, false);
+        assert_eq!(
+            resolved.total,
+            parts.total_for(resolved.roll) + state.skill_rank(Skill::Melee)
+        );
+        let lines = state.skill_lines();
+        assert!(lines.iter().any(|line| line.contains("Melee [m]: rank 1")));
+        assert!(lines.iter().any(|line| line.contains("Unspent skill points")));
     }
 
     #[test]
