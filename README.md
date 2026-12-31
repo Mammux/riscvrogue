@@ -181,6 +181,7 @@ features implemented by the game:
   preserved in memory and in saves: dropped items, monsters, explored map
   squares, chests, and traps remain as you left them when you backtrack.
 - `#shop`: trade with an adjacent shopkeeper.
+- `#conduct`: list your intact and broken conducts plus alignment and piety.
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
 - `S` / `L`: save / load through the platform save slot.
@@ -710,6 +711,26 @@ gold glyphs and their own names in combat messages:
 - **Nyx the Nightmare** — a depth 10+ venomous manticore.
 - **Aurelius the Sunward** — a depth 10+ sphinx riddle-guardian.
 - **Malakar the Deathless** — a depth 10+ necrotic lich.
+
+## Alignment, piety, and conducts
+
+Every character starts **Neutral** with **25 piety** (0-100), shown on the HUD's
+ability line. The Dawnmother favors Lawful characters and the Duskfather favors
+Chaotic characters. Successful prayers shift your alignment toward your patron
+and raise piety (`+5`, plus `+2` when your alignment matches your patron);
+praying before the cooldown expires lowers piety by 3. Slaying undead shifts
+you toward Lawful and grants Dawnmother piety, while Duskfather grants piety for
+slaying the living. High piety (50+) strengthens prayers: Dawnmother heals an
+extra `piety / 10` and Duskfather extends Shield and Bless by one turn per 25
+piety above 25.
+
+Five optional conducts are tracked for the run. Use `#conduct` to check them:
+
+- **vegetarian** - broken by eating meat or jerky.
+- **illiterate** - broken by reading a scroll.
+- **pacifist** - broken by killing a monster.
+- **atheist** - broken by praying.
+- **poverty** - broken by picking up gold.
 
 ## Shops and NPCs
 

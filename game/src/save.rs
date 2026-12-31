@@ -5,14 +5,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 37;
+const VERSION: u16 = 38;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -58,6 +58,9 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.class as u8);
     payload.push(state.class_path.map(|path| path as u8).unwrap_or(0));
     payload.push(state.god as u8);
+    payload.push(state.alignment as u8);
+    push_i32(&mut payload, state.piety);
+    payload.push(state.conducts_broken);
     push_u16(&mut payload, state.pray_cooldown);
     push_u32(&mut payload, state.level);
     push_u64(&mut payload, state.turn);
@@ -521,6 +524,15 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         Some(path)
     };
     let god = God::from_u8(r.u8()?)?;
+    let alignment = Alignment::from_u8(r.u8()?)?;
+    let piety = r.i32()?;
+    if !(0..=100).contains(&piety) {
+        return None;
+    }
+    let conducts_broken = r.u8()?;
+    if conducts_broken & !0b1_1111 != 0 {
+        return None;
+    }
     let pray_cooldown = r.u16()?;
     let level = r.u32()?;
     if level == 0 {
@@ -976,6 +988,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         class,
         class_path,
         god,
+        alignment,
+        piety,
+        conducts_broken,
         pray_cooldown,
         level,
         choosing_class: false,
@@ -1131,6 +1146,9 @@ mod tests {
         state.wisdom = 15;
         state.charisma = 13;
         state.class = CharacterClass::Paladin;
+        state.alignment = Alignment::Chaotic;
+        state.piety = 73;
+        state.conducts_broken = 0b00101;
         state.level = 4;
         state.speed = 14;
         let mut helmet = Gear::with_bonus(ItemKind::IronHelmet, 3);
@@ -1231,6 +1249,9 @@ mod tests {
         assert_eq!(loaded.wisdom, 15);
         assert_eq!(loaded.charisma, 13);
         assert_eq!(loaded.class, CharacterClass::Paladin);
+        assert_eq!(loaded.alignment, Alignment::Chaotic);
+        assert_eq!(loaded.piety, 73);
+        assert_eq!(loaded.conducts_broken, 0b00101);
         assert_eq!(loaded.level, 4);
         assert_eq!(loaded.speed, 14);
         assert_eq!(loaded.equipment, state.equipment);

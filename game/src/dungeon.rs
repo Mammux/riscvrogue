@@ -2715,6 +2715,23 @@ const RESIST_COLD: u8 = 2;
 const RESIST_POISON: u8 = 4;
 const RESIST_DISEASE: u8 = 8;
 const RESIST_MAGIC: u8 = 16;
+const CONDUCT_VEGETARIAN: u8 = 1;
+const CONDUCT_ILLITERATE: u8 = 2;
+const CONDUCT_PACIFIST: u8 = 4;
+const CONDUCT_ATHEIST: u8 = 8;
+const CONDUCT_POVERTY: u8 = 16;
+const CONDUCT_ALL: u8 = CONDUCT_VEGETARIAN
+    | CONDUCT_ILLITERATE
+    | CONDUCT_PACIFIST
+    | CONDUCT_ATHEIST
+    | CONDUCT_POVERTY;
+const CONDUCT_NAMES: [(&str, u8); 5] = [
+    ("vegetarian", CONDUCT_VEGETARIAN),
+    ("illiterate", CONDUCT_ILLITERATE),
+    ("pacifist", CONDUCT_PACIFIST),
+    ("atheist", CONDUCT_ATHEIST),
+    ("poverty", CONDUCT_POVERTY),
+];
 const TILE_STAIRS: u8 = b'>';
 const TILE_STAIRS_UP: u8 = b'<';
 const TILE_SHOPKEEPER: u8 = b'@';
@@ -2826,6 +2843,33 @@ pub(crate) enum EncounteredMonster {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+pub(crate) enum Alignment {
+    Chaotic = 0,
+    Neutral = 1,
+    Lawful = 2,
+}
+
+impl Alignment {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Chaotic),
+            1 => Some(Self::Neutral),
+            2 => Some(Self::Lawful),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Chaotic => "Chaotic",
+            Self::Neutral => "Neutral",
+            Self::Lawful => "Lawful",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
 pub enum God {
     Dawnmother = 0,
     Duskfather = 1,
@@ -2851,6 +2895,13 @@ impl God {
         match self {
             Self::Dawnmother => "heals half max HP, cures ailments, grants Bless",
             Self::Duskfather => "grants Shield and Bless for 6 turns",
+        }
+    }
+
+    pub(crate) fn favored_alignment(self) -> Alignment {
+        match self {
+            Self::Dawnmother => Alignment::Lawful,
+            Self::Duskfather => Alignment::Chaotic,
         }
     }
 }
@@ -2973,6 +3024,9 @@ pub struct DungeonState {
     pub(crate) class: CharacterClass,
     pub(crate) class_path: Option<ClassPath>,
     pub(crate) god: God,
+    pub(crate) alignment: Alignment,
+    pub(crate) piety: i32,
+    pub(crate) conducts_broken: u8,
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -3093,6 +3147,9 @@ impl DungeonState {
             class: CharacterClass::Warrior,
             class_path: None,
             god,
+            alignment: Alignment::Neutral,
+            piety: 25,
+            conducts_broken: 0,
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -3577,6 +3634,7 @@ impl DungeonState {
         let item = self.items.remove(index);
         if item.kind == ItemKind::Gold {
             let amount = item.amount.max(1) as u32;
+            self.break_conduct(CONDUCT_POVERTY);
             self.money = self.money.saturating_add(amount);
             let mut msg = alloc::string::String::from("You pick up ");
             msg.push_str(&alloc::format!("{} gold.", amount));
@@ -5199,6 +5257,9 @@ impl DungeonState {
         };
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
+        if matches!(kind, ItemKind::FoodMeat | ItemKind::FoodJerky) {
+            self.break_conduct(CONDUCT_VEGETARIAN);
+        }
         self.food_stacks[index].count -= 1;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
@@ -5254,6 +5315,7 @@ impl DungeonState {
             return false;
         };
         let kind = self.scroll_stacks[index].kind;
+        self.break_conduct(CONDUCT_ILLITERATE);
         let was_identified = self.is_scroll_identified(kind);
         let old_name = self.scroll_display_name(kind, was_identified);
         let new_name = self.scroll_display_name(kind, true);
@@ -9553,8 +9615,15 @@ impl DungeonState {
             }
         };
         let ability_line = alloc::format!(
-            " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {}",
-            strength, dex, con, int, wis, cha
+            " STR {}  DEX {}  CON {}  INT {}  WIS {}  CHA {} | {} P{}",
+            strength,
+            dex,
+            con,
+            int,
+            wis,
+            cha,
+            self.alignment.label(),
+            self.piety.clamp(0, 100)
         );
         (hp_part, rest_part, ability_line)
     }
@@ -9791,6 +9860,7 @@ impl DungeonState {
                 "Debug: D   Examine: #examine",
                 "Monster lore: #monster Enter",
                 "Pray: #pray Enter",
+                "Conducts: #conduct Enter",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -10953,6 +11023,43 @@ impl DungeonState {
         true
     }
 
+    fn shift_alignment(&mut self, toward_lawful: bool) {
+        self.alignment = match (self.alignment, toward_lawful) {
+            (Alignment::Lawful, _) => Alignment::Lawful,
+            (Alignment::Chaotic, _) => Alignment::Chaotic,
+            (Alignment::Neutral, true) => Alignment::Lawful,
+            (Alignment::Neutral, false) => Alignment::Chaotic,
+        };
+    }
+
+    fn break_conduct(&mut self, bit: u8) {
+        if self.conducts_broken & bit != 0 {
+            return;
+        }
+        self.conducts_broken |= bit;
+        if let Some((name, _)) = CONDUCT_NAMES.iter().find(|(_, value)| *value == bit) {
+            self.record_debug(alloc::format!("Conduct broken: {}.", name));
+        }
+    }
+
+    fn conduct_lines(&self) -> Vec<alloc::string::String> {
+        let mut lines = Vec::new();
+        for (name, bit) in CONDUCT_NAMES {
+            let status = if self.conducts_broken & bit == 0 {
+                "intact"
+            } else {
+                "broken"
+            };
+            lines.push(alloc::format!("Conduct: {} - {}.", name, status));
+        }
+        lines.push(alloc::format!(
+            "Alignment: {}  Piety: {}/100.",
+            self.alignment.label(),
+            self.piety.clamp(0, 100)
+        ));
+        lines
+    }
+
     fn roll_pray_cooldown(&mut self) -> u16 {
         let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
         let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
@@ -10962,8 +11069,10 @@ impl DungeonState {
     }
 
     fn pray(&mut self) -> bool {
+        self.break_conduct(CONDUCT_ATHEIST);
         if self.pray_cooldown > 0 {
             let remaining = self.pray_cooldown;
+            self.piety = (self.piety - 3).max(0);
             self.pray_cooldown = self
                 .pray_cooldown
                 .saturating_add(PRAY_EARLY_PENALTY_TURNS);
@@ -10983,10 +11092,18 @@ impl DungeonState {
             return false;
         }
         let god = self.god;
+        self.shift_alignment(god == God::Dawnmother);
+        self.piety = (self.piety + 5).min(100);
+        if self.alignment == god.favored_alignment() {
+            self.piety = (self.piety + 2).min(100);
+        }
         match god {
             God::Dawnmother => {
                 let before = self.hit_points;
-                let heal = (self.max_hp() / 2).max(12);
+                let mut heal = (self.max_hp() / 2).max(12);
+                if self.piety >= 50 {
+                    heal += self.piety / 10;
+                }
                 self.hit_points = (self.hit_points + heal).min(self.max_hp());
                 let restored = self.hit_points - before;
                 let cured = self.poisoned_turns > 0 || self.diseased;
@@ -11004,22 +11121,33 @@ impl DungeonState {
                 if cured {
                     msg.push_str(" Your ailments fade.");
                 }
-                msg.push_str(" You feel blessed.");
+                msg.push_str(&alloc::format!(
+                    " You feel blessed. Piety: {}/100.",
+                    self.piety
+                ));
                 self.set_message(&msg);
                 self.record_debug(alloc::format!(
-                    "Prayer to Dawnmother restored {} HP, cured ailments: {}, and granted Bless for 5 turns.",
+                    "Prayer to Dawnmother restored {} HP, cured ailments: {}, granted Bless for 5 turns, and raised piety to {}.",
                     restored,
-                    cured
+                    cured,
+                    self.piety
                 ));
             }
             God::Duskfather => {
-                self.shield_turns = self.shield_turns.max(6);
-                self.bless_turns = self.bless_turns.max(6);
-                self.set_message(
-                    "The Duskfather answers your prayer, shrouding you in shadow and guiding your strikes.",
-                );
-                self.record_debug(alloc::string::String::from(
-                    "Prayer to Duskfather granted Shield and Bless for 6 turns.",
+                let mut duration = 6u8;
+                if self.piety >= 50 {
+                    duration = duration.saturating_add(((self.piety - 25) / 25) as u8);
+                }
+                self.shield_turns = self.shield_turns.max(duration);
+                self.bless_turns = self.bless_turns.max(duration);
+                self.set_message(&alloc::format!(
+                    "The Duskfather answers your prayer, shrouding you in shadow and guiding your strikes. Piety: {}/100.",
+                    self.piety
+                ));
+                self.record_debug(alloc::format!(
+                    "Prayer to Duskfather granted Shield and Bless for {} turns and raised piety to {}.",
+                    duration,
+                    self.piety
                 ));
             }
         }
@@ -11089,7 +11217,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 10] = [
+        const COMMANDS: [&[u8]; 11] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -11100,6 +11228,7 @@ impl DungeonState {
             b"#pray",
             b"#loot",
             b"#shop",
+            b"#conduct",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -11144,6 +11273,12 @@ impl DungeonState {
                     b"#shop" => {
                         self.begin_action();
                         self.open_shop();
+                    }
+                    b"#conduct" => {
+                        self.begin_action();
+                        for line in self.conduct_lines() {
+                            self.set_message(&line);
+                        }
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -12151,6 +12286,15 @@ impl DungeonState {
         kind: MonsterKind,
         monster_name: &str,
     ) {
+            self.break_conduct(CONDUCT_PACIFIST);
+            if kind.is_undead() {
+                self.shift_alignment(true);
+                if self.god == God::Dawnmother {
+                    self.piety = (self.piety + 1).min(100);
+                }
+            } else if self.god == God::Duskfather {
+                self.piety = (self.piety + 1).min(100);
+            }
             let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
             self.gain_xp(gained);
             if self.class_path == Some(ClassPath::Berserker) && self.hit_points > 0 {
@@ -20893,6 +21037,86 @@ mod tests {
         let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
         assert!(msg.contains("hidden item"), "{msg}");
         assert!(msg.contains("hidden door"), "{msg}");
+    }
+
+    #[test]
+    fn alignment_piety_and_conducts_track_player_actions() {
+        let mut state = DungeonState::new_with_seed(30);
+        state.select_class(CharacterClass::Warrior);
+        state.monsters.clear();
+        state.items.clear();
+        state.tiles = vec![TILE_ROOM; W * H];
+        state.lit = vec![true; W * H];
+        state.px = 10;
+        state.py = 10;
+        assert_eq!(state.alignment, Alignment::Neutral);
+        assert_eq!(state.piety, 25);
+        assert_eq!(state.conducts_broken, 0);
+        assert!(state.format_hud().contains("Neutral P25"));
+
+        state.items.push(Item {
+            x: state.px,
+            y: state.py,
+            kind: ItemKind::Gold,
+            amount: 5,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            bonus_known: false,
+            blessing: Blessing::Uncursed,
+        });
+        assert!(state.pick_item_at_player());
+        assert_ne!(state.conducts_broken & CONDUCT_POVERTY, 0);
+
+        state.food_stacks.push(FoodStack {
+            kind: ItemKind::FoodMeat,
+            count: 1,
+            letter: b'z',
+            myth_id: 0,
+        });
+        assert!(state.eat_food(b'z'));
+        assert_ne!(state.conducts_broken & CONDUCT_VEGETARIAN, 0);
+
+        state.scroll_stacks.push(ScrollStack {
+            kind: ItemKind::ScrollEnchantArmor,
+            count: 1,
+            letter: b'y',
+        });
+        let _ = state.read_scroll(b'y');
+        assert_ne!(state.conducts_broken & CONDUCT_ILLITERATE, 0);
+
+        state.handle_monster_death(10, 10, MonsterKind::Rat, "rat");
+        assert_ne!(state.conducts_broken & CONDUCT_PACIFIST, 0);
+
+        state.god = God::Dawnmother;
+        state.pray_cooldown = 0;
+        state.hit_points = 1;
+        state.poisoned_turns = 0;
+        state.diseased = false;
+        state.satiety = MAX_SATIETY;
+        assert!(state.pray());
+        assert_ne!(state.conducts_broken & CONDUCT_ATHEIST, 0);
+        assert_eq!(state.alignment, Alignment::Lawful);
+        assert!(state.piety > 25);
+
+        let piety_before = state.piety;
+        state.pray_cooldown = 10;
+        assert!(!state.pray());
+        assert!(state.piety < piety_before);
+
+        state.god = God::Duskfather;
+        state.alignment = Alignment::Chaotic;
+        state.piety = 60;
+        state.pray_cooldown = 0;
+        state.shield_turns = 0;
+        state.bless_turns = 0;
+        assert!(state.pray());
+        assert!(state.shield_turns >= 7, "shield {}", state.shield_turns);
+        assert!(state.bless_turns >= 7);
+
+        let lines = state.conduct_lines();
+        assert!(lines.iter().any(|line| line.contains("poverty - broken")));
+        assert!(lines.iter().any(|line| line.contains("Alignment: Chaotic")));
     }
 
     #[test]
