@@ -218,6 +218,18 @@ pub fn store_save(bytes: &[u8]) -> bool {
     device.write_blocks(target, &header_sector).is_ok()
 }
 
+/// Invalidate both save slots so a loaded save cannot be reloaded again.
+pub fn delete_save() -> bool {
+    let mut storage = STORAGE.lock();
+    let Some(device) = storage.device.as_mut() else {
+        return false;
+    };
+    let zero = [0u8; SECTOR];
+    let a = device.write_blocks(SLOT_A_SECTOR, &zero).is_ok();
+    let b = device.write_blocks(SLOT_B_SECTOR, &zero).is_ok();
+    a && b
+}
+
 /// Store the options blob in its own single-sector record, separate from
 /// game saves so preferences survive starting a new game.
 pub fn store_options(bytes: &[u8]) -> bool {

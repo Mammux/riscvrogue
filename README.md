@@ -116,8 +116,11 @@ the UART console on the serial port.
 
 `cargo run -p kernel` uses `scripts/run-qemu.sh`, which creates an 8 MiB raw
 disk at `target/riscvrogue-disk.img` on first run and attaches it as a VirtIO
-block device. Press `S` to save and `L` to load; saves survive reboot. Delete
-that image to reset the save slots.
+block device. Press `S` to save; the game confirms the save and asks you to
+press Space to quit. On the next launch it asks whether to reload the saved
+game; reloading deletes the save so it cannot be loaded twice. `L` can still
+load a save manually, and also deletes it once loaded. Saves survive reboot;
+delete the image to reset the save slots.
 
 The kernel writes the smaller sequence-number slot and commits its header
 after the payload. On boot it chooses the newest slot whose checksum matches.
@@ -196,7 +199,10 @@ features implemented by the game:
   keyboards, where `>` needs Shift).
 - `#loot`: open and loot a chest on your tile or an adjacent tile. Contents
   are dropped onto the chest's tile.
-- `S` / `L`: save / load through the platform save slot.
+- `S`: save through the platform save slot, then press Space to quit.
+- `L`: load the saved game manually; reloading deletes the save. On startup,
+  if a save exists you are asked whether to reload it (`y`) or start a new
+  game (`n`).
 - `O`: show the options overlay on the right side (`F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),

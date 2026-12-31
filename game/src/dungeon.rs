@@ -2910,6 +2910,9 @@ pub struct DungeonState {
     pub(crate) message_line_offset: usize,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
+    pub(crate) save_quit_prompt: bool,
+    pub(crate) startup_save_checked: bool,
+    pub(crate) startup_reload_prompt: Option<Vec<u8>>,
     pub(crate) look_cursor: Option<(usize, usize)>,
     pub(crate) fire_mode: bool,
     pub(crate) autorunning: bool,
@@ -3029,6 +3032,9 @@ impl DungeonState {
             message_line_offset: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
+            save_quit_prompt: false,
+            startup_save_checked: false,
+            startup_reload_prompt: None,
             look_cursor: None,
             fire_mode: false,
             autorunning: false,
@@ -10729,6 +10735,21 @@ impl DungeonState {
         }
     }
 
+    fn render_reload_prompt<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        ctx.print(" Saved game found\n\n");
+        ctx.reset_style();
+        ctx.print(" Reload the saved game? [y/n]\n");
+        ctx.set_sgr(93);
+        ctx.print("\n Reloading will delete the save file.\n");
+        ctx.reset_style();
+        ctx.set_sgr(90);
+        ctx.print(" y - reload and delete save   n - start a new game\n");
+        ctx.reset_style();
+    }
+
     fn render_class_select<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
         ctx.cls();
         ctx.put_char(b'\n');
@@ -13908,6 +13929,60 @@ impl GameState for DungeonState {
     fn tick<C: Console + ?Sized>(&mut self, ctx: &mut BTerm<'_, C>) -> TickResult {
         self.apply_options(ctx);
 
+        if !self.startup_save_checked {
+            self.startup_save_checked = true;
+            self.startup_reload_prompt = ctx.console_mut().load_slot();
+        }
+        if let Some(bytes) = self.startup_reload_prompt.take() {
+            self.render_reload_prompt(ctx);
+            if let Some(key) = ctx.poll_key() {
+                match Self::command_char(key) {
+                    Some(b'y') | Some(b'Y') => match crate::save::decode(&bytes) {
+                        Some(loaded) => {
+                            let options = self.options;
+                            let font_dirty = self.font_dirty;
+                            let keymap_dirty = self.keymap_dirty;
+                            *self = loaded;
+                            self.options = options;
+                            self.font_dirty = font_dirty;
+                            self.keymap_dirty = keymap_dirty;
+                            self.startup_save_checked = true;
+                            let deleted = ctx.console_mut().delete_slot();
+                            if deleted {
+                                self.set_message("Game loaded. The save has been deleted.");
+                            } else {
+                                self.set_message(
+                                    "Game loaded, but the save could not be deleted.",
+                                );
+                            }
+                            self.render_current(ctx);
+                        }
+                        None if crate::save::is_other_version(&bytes) => {
+                            self.set_message(
+                                "That save is from another version of the game and cannot be loaded.",
+                            );
+                        }
+                        None => {
+                            self.set_message("Save data is corrupt; starting a new game.");
+                        }
+                    },
+                    Some(b'n') | Some(b'N') => {}
+                    _ => self.startup_reload_prompt = Some(bytes),
+                }
+            } else {
+                self.startup_reload_prompt = Some(bytes);
+            }
+            return TickResult::Continue;
+        }
+
+        if self.save_quit_prompt {
+            self.render_current(ctx);
+            return match ctx.poll_key() {
+                Some(GameKey::Char(b' ')) => TickResult::Quit,
+                _ => TickResult::Continue,
+            };
+        }
+
         if self.choosing_class {
             self.render_class_select(ctx);
             if let Some(key) = ctx.poll_key() {
@@ -14200,7 +14275,8 @@ impl GameState for DungeonState {
                     GameKey::Char(b'S') => {
                         let bytes = crate::save::encode(self);
                         if ctx.console_mut().save_slot(&bytes) {
-                            self.set_message("Game saved.");
+                            self.save_quit_prompt = true;
+                            self.set_message("Game saved. Press SPACE to quit the game.");
                         } else {
                             self.set_message("No writable save storage found.");
                         }
@@ -14211,10 +14287,19 @@ impl GameState for DungeonState {
                                 Some(loaded) => {
                                     let options = self.options;
                                     let font_dirty = self.font_dirty;
+                                    let keymap_dirty = self.keymap_dirty;
                                     *self = loaded;
                                     self.options = options;
                                     self.font_dirty = font_dirty;
-                                    self.set_message("Game loaded.");
+                                    self.keymap_dirty = keymap_dirty;
+                                    let deleted = ctx.console_mut().delete_slot();
+                                    if deleted {
+                                        self.set_message("Game loaded. The save has been deleted.");
+                                    } else {
+                                        self.set_message(
+                                            "Game loaded, but the save could not be deleted.",
+                                        );
+                                    }
                                     reloaded = true;
                                 }
                                 None if crate::save::is_other_version(&bytes) => self.set_message(
@@ -23639,6 +23724,123 @@ mod tests {
         };
         let mut ctx = BTerm::new(&mut console);
         let _ = state.tick(&mut ctx);
+    }
+
+    struct SaveConsole {
+        out: Vec<u8>,
+        keys: Vec<u8>,
+        save: Option<Vec<u8>>,
+        deleted: bool,
+    }
+
+    impl Console for SaveConsole {
+        fn write_byte(&mut self, byte: u8) {
+            self.out.push(byte);
+        }
+
+        fn poll_byte(&mut self) -> Option<u8> {
+            if self.keys.is_empty() {
+                None
+            } else {
+                Some(self.keys.remove(0))
+            }
+        }
+
+        fn save_slot(&mut self, bytes: &[u8]) -> bool {
+            self.save = Some(bytes.to_vec());
+            true
+        }
+
+        fn load_slot(&mut self) -> Option<Vec<u8>> {
+            self.save.clone()
+        }
+
+        fn delete_slot(&mut self) -> bool {
+            self.deleted = true;
+            self.save = None;
+            true
+        }
+    }
+
+    #[test]
+    fn saving_prompts_space_to_quit_and_startup_offers_one_shot_reload() {
+        let mut state = DungeonState::new_with_seed(390);
+        state.select_class(CharacterClass::Wizard);
+        state.money = 77;
+        state.turn = 12;
+        let mut console = SaveConsole {
+            out: Vec::new(),
+            keys: b"S".to_vec(),
+            save: None,
+            deleted: false,
+        };
+        {
+            let mut ctx = BTerm::new(&mut console);
+            assert!(matches!(state.tick(&mut ctx), TickResult::Continue));
+        }
+        assert!(state.save_quit_prompt);
+        let saved_bytes = console.save.clone().expect("save should be stored");
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Game saved"), "{msg}");
+        assert!(msg.contains("SPACE"), "{msg}");
+
+        console.keys.push(b' ');
+        {
+            let mut ctx = BTerm::new(&mut console);
+            assert!(matches!(state.tick(&mut ctx), TickResult::Quit));
+        }
+
+        let mut fresh = DungeonState::new_with_seed(391);
+        let mut startup = SaveConsole {
+            out: Vec::new(),
+            keys: Vec::new(),
+            save: Some(saved_bytes.clone()),
+            deleted: false,
+        };
+        {
+            let mut ctx = BTerm::new(&mut startup);
+            assert!(matches!(fresh.tick(&mut ctx), TickResult::Continue));
+        }
+        let screen = alloc::string::String::from_utf8_lossy(&startup.out);
+        assert!(screen.contains("Reload the saved game?"), "{screen}");
+        assert!(fresh.choosing_class);
+        assert!(startup.save.is_some());
+
+        startup.keys.push(b'n');
+        {
+            let mut ctx = BTerm::new(&mut startup);
+            assert!(matches!(fresh.tick(&mut ctx), TickResult::Continue));
+        }
+        assert!(startup.save.is_some());
+        assert!(fresh.choosing_class);
+
+        let mut loaded = DungeonState::new_with_seed(392);
+        let mut accept = SaveConsole {
+            out: Vec::new(),
+            keys: b"y".to_vec(),
+            save: Some(saved_bytes),
+            deleted: false,
+        };
+        {
+            let mut ctx = BTerm::new(&mut accept);
+            assert!(matches!(loaded.tick(&mut ctx), TickResult::Continue));
+        }
+        assert_eq!(loaded.class, CharacterClass::Wizard);
+        assert_eq!(loaded.money, 77);
+        assert_eq!(loaded.turn, 12);
+        assert!(!loaded.choosing_class);
+        assert!(accept.deleted);
+        assert!(accept.save.is_none());
+        let msg = core::str::from_utf8(loaded.messages.last().unwrap()).unwrap();
+        assert!(msg.contains("Game loaded") && msg.contains("deleted"), "{msg}");
+
+        accept.keys.clear();
+        {
+            let mut ctx = BTerm::new(&mut accept);
+            assert!(matches!(loaded.tick(&mut ctx), TickResult::Continue));
+        }
+        assert!(loaded.startup_save_checked);
+        assert!(loaded.startup_reload_prompt.is_none());
     }
 
     #[test]
