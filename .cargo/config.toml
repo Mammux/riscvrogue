@@ -17,13 +17,14 @@ rustflags = [
     "-C", "force-frame-pointers=yes",
 ]
 #
-# The runner script creates a persistent disk image on first use, launches
-# QEMU in a normal window on macOS or Linux with the physical display resolution exposed
-# through VirtIO GPU EDID, and attaches VirtIO GPU, keyboard, and block
-# devices. The kernel scales its logical console canvas inside the guest.
+# The cross-platform Python runner creates a persistent disk image on first
+# use, launches QEMU in a normal window on Windows, macOS, or Linux with the
+# physical display resolution exposed through VirtIO GPU EDID, and attaches
+# VirtIO GPU, keyboard, and block devices. The kernel scales its logical
+# console canvas inside the guest.
 # Serial output + monitor stay on stdio.
 #
-runner = ["scripts/run-qemu.sh"]
+runner = ["python3", "scripts/run-qemu.py"]
 
 # Unstable features used by the kernel build.
 # `build-std` lets us rebuild `core`/`alloc` with our panic strategy.
