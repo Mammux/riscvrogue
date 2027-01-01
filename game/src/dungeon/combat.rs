@@ -394,7 +394,7 @@ impl DungeonState {
                 if offhand {
                     text.push_str("offhand ");
                 }
-                text.push_str(&gear.name());
+                text.push_str(&gear.message_name());
                 text.push('.');
                 text
             }
@@ -403,7 +403,7 @@ impl DungeonState {
                 if offhand {
                     text.push_str("offhand ");
                 }
-                text.push_str(&gear.name());
+                text.push_str(&gear.message_name());
                 text.push(' ');
                 text.push_str(gear.kind.attack_verb());
                 text.push(' ');
@@ -430,7 +430,7 @@ impl DungeonState {
                 if offhand {
                     text.push_str("offhand ");
                 }
-                text.push_str(&gear.name());
+                text.push_str(&gear.message_name());
                 text.push('.');
                 text
             }
@@ -648,6 +648,8 @@ impl DungeonState {
         let monster_proper = self.monsters[monster_index].has_proper_name();
         let monster_ac = kind.def().ac;
         let plan = self.attack_plan();
+        let mut attack_message = alloc::string::String::new();
+        let mut message_emitted = false;
 
         for (weapon, offhand, penalized) in plan {
             if self.monsters[monster_index].hp <= 0 {
@@ -681,7 +683,10 @@ impl DungeonState {
             if !hit {
                 let text =
                     self.attack_misses_description(weapon, offhand, monster_name, monster_proper);
-                self.set_message(&text);
+                if !attack_message.is_empty() {
+                    attack_message.push(' ');
+                }
+                attack_message.push_str(&text);
                 let hp = self.monsters[monster_index].hp.max(0);
                 self.record_debug(alloc::format!(
                     "Player attacked a {} with {}, rolled {} to hit plus {} magic + {} bless = {}, missed AC {} ({} had AC {}). {} still has {} hit points.",
@@ -819,7 +824,10 @@ impl DungeonState {
                     damage_type.label()
                 ));
             }
-            self.set_message(&text);
+            if !attack_message.is_empty() {
+                attack_message.push(' ');
+            }
+            attack_message.push_str(&text);
             let penalty = if parts.penalized {
                 ", then 25% dual-wield penalty"
             } else {
@@ -869,10 +877,15 @@ impl DungeonState {
             ));
 
             if dead {
+                self.set_message(&attack_message);
+                message_emitted = true;
                 self.apply_weapon_kill_blessing(weapon);
                 self.handle_monster_death(mx, my, kind, monster_name);
                 break;
             }
+        }
+        if !message_emitted && !attack_message.is_empty() {
+            self.set_message(&attack_message);
         }
         let radius = self.noise_radius(4);
         self.alert_around((mx, my), radius);
@@ -1077,11 +1090,11 @@ impl DungeonState {
         }
         let dead = self.monsters[monster_index].hp <= 0;
         let mut text = if dead {
-            alloc::format!("You slay {} with your {}.", monster_ref, weapon.name())
+            alloc::format!("You slay {} with your {}.", monster_ref, weapon.message_name())
         } else {
             alloc::format!(
                 "Your {} hits {} for {} damage.",
-                weapon.name(),
+                weapon.message_name(),
                 monster_ref,
                 damage
             )

@@ -1626,6 +1626,26 @@ impl Gear {
         }
     }
 
+    /// Short player-facing name used in action messages: keeps unique and
+    /// legendary names, but omits known +N modifiers and blessing suffixes.
+    pub(crate) fn message_name(&self) -> alloc::string::String {
+        if let Some(def) = unique_def(self.unique) {
+            return alloc::string::String::from(def.name);
+        }
+        if let Some(def) = self.myth_def() {
+            return alloc::string::String::from(def.name);
+        }
+        alloc::string::String::from(self.kind.name())
+    }
+
+    pub(crate) fn message_name_with_article(&self) -> alloc::string::String {
+        if self.unique > 0 || self.myth_id > 0 {
+            self.message_name()
+        } else {
+            alloc::format!("{} {}", self.kind.article(), self.message_name())
+        }
+    }
+
     pub(crate) fn myth_gear(id: u16) -> Option<Self> {
         let def = MYTH_ITEMS.get(id as usize - 1)?;
         let bonus = if def.base.is_jewelry() { 0 } else { def.bonus.min(5) };

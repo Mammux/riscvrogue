@@ -3375,8 +3375,9 @@ fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         .iter()
         .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
         .collect();
-    assert!(text.iter().any(|m| m.contains("Your iron longsword slashes")));
-    assert!(text.iter().any(|m| m.contains("Your offhand steel longsword slashes")));
+    assert_eq!(text.len(), 1, "both hits should merge into one message: {text:?}");
+    assert!(text[0].contains("Your iron longsword slashes"), "{text:?}");
+    assert!(text[0].contains("Your offhand steel longsword slashes"), "{text:?}");
 
     state.monsters[0].hp = 100;
     state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
@@ -3399,8 +3400,69 @@ fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         .iter()
         .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
         .collect();
-    assert!(text.iter().any(|m| m.contains("Your rapier pierces")));
-    assert!(text.iter().any(|m| m.contains("Your offhand rusty dagger stabs")));
+    assert_eq!(text.len(), 1, "both hits should merge into one message: {text:?}");
+    assert!(text[0].contains("Your rapier pierces"), "{text:?}");
+    assert!(text[0].contains("Your offhand rusty dagger stabs"), "{text:?}");
+}
+
+#[test]
+fn action_messages_omit_known_plus_modifiers() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.messages.clear();
+    state.monsters.clear();
+    push_test_monster(&mut state, 6, 15, MonsterKind::Rat, 100);
+    state.equipment[GearSlot::RightHand.index()] =
+        Some(Gear::with_bonus(ItemKind::IronLongsword, 1));
+    state.equipment[GearSlot::LeftHand.index()] =
+        Some(Gear::with_bonus(ItemKind::SteelLongsword, 0));
+    state.rng = rng_with_hit_rolls(&[12, 12]);
+    state.attack_monster(0);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Your iron longsword slashes"), "{msg}");
+    assert!(msg.contains("Your offhand steel longsword slashes"), "{msg}");
+    assert!(!msg.contains("+1") && !msg.contains("+0"), "{msg}");
+
+    let mut pickup = open_room(CharacterClass::Warrior);
+    pickup.items.clear();
+    pickup.inventory.clear();
+    pickup.messages.clear();
+    pickup.items.push(Item {
+        blessing: Blessing::Uncursed,
+        x: pickup.px,
+        y: pickup.py,
+        kind: ItemKind::IronLongsword,
+        amount: 0,
+        bonus: 2,
+        bonus_known: true,
+        unique: 0,
+        myth_id: 0,
+    });
+    assert!(pickup.pick_item_at_player());
+    let msg = core::str::from_utf8(pickup.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("iron longsword"), "{msg}");
+    assert!(!msg.contains("+2"), "{msg}");
+    let index = pickup
+        .inventory
+        .iter()
+        .position(|gear| gear.kind == ItemKind::IronLongsword)
+        .unwrap();
+    assert!(pickup.equip_carried(index));
+    let msg = core::str::from_utf8(pickup.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("You equip the iron longsword"), "{msg}");
+    assert!(!msg.contains("+2"), "{msg}");
+    assert!(pickup.unequip_slot(GearSlot::RightHand.index()));
+    let msg = core::str::from_utf8(pickup.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("You remove the iron longsword"), "{msg}");
+    assert!(!msg.contains("+2"), "{msg}");
+    let index = pickup
+        .inventory
+        .iter()
+        .position(|gear| gear.kind == ItemKind::IronLongsword)
+        .unwrap();
+    assert!(pickup.drop_inventory_index(index));
+    let msg = core::str::from_utf8(pickup.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("You drop the iron longsword"), "{msg}");
+    assert!(!msg.contains("+2"), "{msg}");
 }
 
 #[test]

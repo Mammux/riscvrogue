@@ -151,7 +151,10 @@ impl DungeonState {
             let label = alloc::format!("{} gold.", self.gold_value(&item));
             (label.clone(), label)
         } else if let Some(gear) = item.gear() {
-            (alloc::format!("{}.", gear.name_with_article()), alloc::format!("{label}."))
+            (
+                alloc::format!("{}.", gear.message_name_with_article()),
+                alloc::format!("{label}."),
+            )
         } else if item.myth_def().is_some() {
             (alloc::format!("{label}."), alloc::format!("{label}."))
         } else if item.kind.is_scroll() {
@@ -236,9 +239,9 @@ impl DungeonState {
             bonus_known: gear.bonus_known,
         });
         let msg = if gear.is_named() {
-            alloc::format!("You drop {}.", gear.name())
+            alloc::format!("You drop {}.", gear.message_name())
         } else {
-            alloc::format!("You drop the {}.", gear.name())
+            alloc::format!("You drop the {}.", gear.message_name())
         };
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player dropped {}.", gear.name()));
@@ -518,9 +521,9 @@ impl DungeonState {
         }
         self.apply_item_attributes(gear, 1);
         let mut msg = if gear.is_named() {
-            alloc::format!("You equip {}", gear.name())
+            alloc::format!("You equip {}", gear.message_name())
         } else {
-            alloc::format!("You equip the {}", gear.name())
+            alloc::format!("You equip the {}", gear.message_name())
         };
         msg.push_str(" (");
         msg.push_str(target.label());
@@ -550,7 +553,7 @@ impl DungeonState {
         if gear.blessing.is_cursed() {
             self.set_message(&alloc::format!(
                 "The {} clings tightly to you!",
-                gear.name()
+                gear.message_name()
             ));
             self.record_debug(alloc::format!(
                 "Player could not remove cursed {}.",
@@ -566,9 +569,9 @@ impl DungeonState {
         self.inventory.push(gear);
         self.apply_item_attributes(gear, -1);
         let msg = if gear.is_named() {
-            alloc::format!("You remove {}.", gear.name())
+            alloc::format!("You remove {}.", gear.message_name())
         } else {
-            alloc::format!("You remove the {}.", gear.name())
+            alloc::format!("You remove the {}.", gear.message_name())
         };
         self.set_message(&msg);
         self.record_debug(alloc::format!("Player unequipped {}.", gear.name()));
