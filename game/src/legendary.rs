@@ -6,7 +6,9 @@ use crate::dungeon::MonsterKind;
 pub(crate) struct LegendDef {
     pub(crate) name: &'static str,
     pub(crate) base: MonsterKind,
+    #[allow(dead_code)]
     pub(crate) glyph: u8,
+    #[allow(dead_code)]
     pub(crate) color: u8,
     pub(crate) min_depth: u32,
     pub(crate) hp_bonus: i16,

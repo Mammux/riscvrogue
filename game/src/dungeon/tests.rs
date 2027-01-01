@@ -10310,6 +10310,7 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     }
     state.hit_points = 0;
     state.set_message("A dragon breathes fire at you for 9 damage!");
+    state.set_message("You die in the dungeon.");
     state.record_death_and_store(&mut console);
     let recap = state.death_recap.clone().expect("death recap");
     assert_eq!(recap.depth, 2);
@@ -10396,7 +10397,8 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
         .any(|monster| monster.kind == MonsterKind::Skeleton));
     assert!(fresh.items.iter().any(|item| item.kind == ItemKind::Gold));
     let msg = core::str::from_utf8(fresh.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("bones of a fallen"), "{msg}");
+    assert!(msg.contains("bones of a fallen Warrior (level 3)"), "{msg}");
+    assert!(!msg.contains("You die in the dungeon"), "{msg}");
 
     let mut reload_console = StorageConsole {
         bones: console.bones.clone(),
@@ -11194,24 +11196,45 @@ fn butchering_leaves_corpses_for_mortal_monsters_only_and_blade_yields_meat() {
     assert_eq!(blunt.turn, 0);
     assert_eq!(blunt.corpses.len(), 1);
 
-    // A blade butchers the corpse, drops meat, and takes a turn.
+    // A blade butchers the corpse, takes a turn, and automatically takes
+    // the meat even with auto-pickup off. Other ground items stay put.
     let mut blade = open_room(CharacterClass::Warrior);
     blade.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
     blade.monsters.clear();
     blade.corpses.clear();
     blade.items.clear();
     blade.food_stacks.clear();
+    blade.options.autopickup = AutoPickup::Off;
+    blade.items.push(Item {
+        x: blade.px,
+        y: blade.py,
+        kind: ItemKind::LeatherCap,
+        amount: 0,
+        bonus: 0,
+        bonus_known: false,
+        unique: 0,
+        myth_id: 0,
+        blessing: Blessing::Uncursed,
+    });
     blade.spawn_corpse(6, 15, MonsterKind::Wolf);
     blade.turn = 0;
     tick_keys(&mut blade, b"B");
     assert_eq!(blade.turn, 1);
     assert!(blade.corpses.is_empty());
-    assert_eq!(
+    assert!(blade.items.iter().any(|item| item.kind == ItemKind::LeatherCap));
+    assert!(
         blade
             .items
             .iter()
-            .filter(|item| item.kind == ItemKind::MeatBeast && item.x == blade.px && item.y == blade.py)
-            .count(),
+            .all(|item| item.kind != ItemKind::MeatBeast)
+    );
+    assert_eq!(
+        blade
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::MeatBeast)
+            .unwrap()
+            .count,
         2
     );
 
@@ -12307,7 +12330,7 @@ fn visual_polish_ages_message_lines_and_highlights_more() {
     let text = screen(|ctx| state.render(ctx, &visibility));
     assert_eq!(rendered_cell_color(&text, 1, 0), 90);
     assert_eq!(rendered_cell_color(&text, 2, 0), 90);
-    assert_eq!(rendered_cell_color(&text, 3, 0), 37);
+    assert_eq!(rendered_cell_color(&text, 3, 0), 90);
 }
 
 #[test]
@@ -12330,7 +12353,7 @@ fn visual_polish_only_highlights_messages_from_the_current_turn() {
     state.begin_action();
     state.finish_action();
     let text = screen(|ctx| state.render(ctx, &visibility));
-    assert_eq!(rendered_cell_color(&text, 1, 0), 37);
+    assert_eq!(rendered_cell_color(&text, 1, 0), 90);
 
     state.begin_action();
     state.set_message("Second turn message.");
@@ -12803,6 +12826,214 @@ fn inventory_shows_blessed_items_in_light_yellow_without_suffix() {
     assert!(text.contains("a - iron longsword +1"), "{text}");
     assert!(!text.contains("blessed by Zeus"), "{text}");
     assert!(text.contains("\x1b[93ma - iron longsword +1"), "{text}");
+    assert!(text.contains("\x1b[96mCarried:"), "{text}");
+    assert!(text.contains("\x1b[96mEquipped:"), "{text}");
+    assert!(!text.contains("\x1b[93mCarried:"), "{text}");
+    assert!(!text.contains("\x1b[93mEquipped:"), "{text}");
+}
+
+#[test]
+fn boon_selection_redraws_the_game_immediately() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.god = God::Dawnmother;
+    state.messages.clear();
+    state.message_shown = 0;
+    state.boon_choice = Some(BoonDraft { offered: vec![0] });
+    let text = tick_screen(&mut state, b"a");
+    assert!(state.boon_choice.is_none());
+    assert_eq!(state.boon_rank(0), 1);
+    assert!(!text.contains("Choose a boon"), "{text}");
+    assert!(text.contains("You gain"), "{text}");
+
+    state.boon_choice = Some(BoonDraft { offered: vec![2] });
+    let rank_before = state.boon_rank(2);
+    let text = tick_screen(&mut state, &[0x1b]);
+    assert!(state.boon_choice.is_none());
+    assert_eq!(state.boon_rank(2), rank_before);
+    assert!(!text.contains("Choose a boon"), "{text}");
+}
+
+#[test]
+fn cook_prompt_only_highlights_raw_meat_and_fits_the_panel() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.items.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.money = 12;
+    state.tinderbox = true;
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedBeast,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodRation,
+        count: 1,
+        letter: b'c',
+        myth_id: 0,
+    });
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'd',
+        myth_id: 0,
+    });
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollIdentify,
+        count: 1,
+        letter: b'e',
+    });
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'f';
+    state.inventory.push(sword);
+    let mut shield = Gear::new(ItemKind::SteelShield);
+    shield.letter = b'g';
+    state.equipment[GearSlot::LeftHand.index()] = Some(shield);
+
+    assert!(!state.start_cook());
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    assert!(text.contains("a - raw beast meat"), "{text}");
+    assert!(!text.contains("\x1b[90ma - raw beast meat"), "{text}");
+    assert!(text.contains("\x1b[90mb - cooked beast meat"), "{text}");
+    assert!(text.contains("\x1b[90mc - food ration"), "{text}");
+    assert!(text.contains("\x1b[90md - healing potion"), "{text}");
+    assert!(text.contains("\x1b[90me - "), "{text}");
+    assert!(text.contains("\x1b[90mf - iron longsword"), "{text}");
+    assert!(text.contains("\x1b[90mg - LH:"), "{text}");
+    assert!(text.contains("\x1b[90m$ - 12 gold"), "{text}");
+    assert!(text.contains("Cook which raw meat? [a-z, Esc]"), "{text}");
+
+    state.handle_item_prompt(GameKey::Char(b'2'));
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    assert!(text.contains("Cook 2 of raw meat? [a-z, Esc]"), "{text}");
+}
+
+#[test]
+fn eating_humanoid_meat_angers_most_gods_raw_and_cooked() {
+    let mut angry_gods = 0;
+    for god in God::ALL {
+        for kind in [ItemKind::MeatHumanoid, ItemKind::CookedHumanoid] {
+            let mut state = open_room(CharacterClass::Warrior);
+            state.god = god;
+            state.god_standing = 0;
+            state.piety = 50;
+            state.food_stacks.clear();
+            state.food_stacks.push(FoodStack {
+                kind,
+                count: 1,
+                letter: b'a',
+                myth_id: 0,
+            });
+            assert!(state.eat_food(b'a'));
+            if god.abhors_cannibalism() {
+                assert_eq!(
+                    state.god_standing,
+                    -CANNIBALISM_STANDING_PENALTY,
+                    "{god:?} {kind:?}"
+                );
+                assert_eq!(state.piety, 50 - CANNIBALISM_PIETY_PENALTY);
+                let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+                assert!(msg.contains("angry"), "{msg}");
+            } else {
+                assert_eq!(state.god_standing, 0, "{god:?} {kind:?}");
+                assert_eq!(state.piety, 50);
+                let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+                assert!(!msg.contains("angry"), "{msg}");
+            }
+        }
+        if god.abhors_cannibalism() {
+            angry_gods += 1;
+        }
+    }
+    assert_eq!(angry_gods, 10, "most gods should be angered by cannibalism");
+    assert!(!God::Dawnmother.abhors_cannibalism());
+    assert!(!God::Duskfather.abhors_cannibalism());
+
+    // Other meat does not anger a human god.
+    let mut state = open_room(CharacterClass::Warrior);
+    state.god = God::Zeus;
+    state.god_standing = 0;
+    state.piety = 50;
+    state.food_stacks.clear();
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    assert!(state.eat_food(b'a'));
+    assert_eq!(state.god_standing, 0);
+    assert_eq!(state.piety, 50);
+}
+
+#[test]
+fn spell_kills_omit_exact_damage_dealt() {
+    fn kill_message(state: &DungeonState) -> alloc::string::String {
+        state
+            .messages
+            .iter()
+            .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+            .find(|m| m.contains("slays"))
+            .expect("kill message")
+    }
+
+    let mut bolt = spell_combat_state(431, CharacterClass::Wizard, 1);
+    push_test_monster(&mut bolt, 14, 10, MonsterKind::Ogre, 1);
+    bolt.messages.clear();
+    assert!(bolt.cast(b'f', 1, 0));
+    let msg = kill_message(&bolt);
+    assert_eq!(msg, "Your firebolt slays the ogre.");
+
+    let mut smite = spell_combat_state(432, CharacterClass::Cleric, 3);
+    push_test_monster(&mut smite, 11, 10, MonsterKind::Ogre, 1);
+    smite.messages.clear();
+    assert!(smite.cast(b's', 1, 0));
+    let msg = kill_message(&smite);
+    assert_eq!(msg, "Your smite slays the ogre.");
+
+    let mut drain = spell_combat_state(433, CharacterClass::Wizard, 5);
+    push_test_monster(&mut drain, 11, 10, MonsterKind::Ogre, 1);
+    drain.hit_points = 1;
+    drain.messages.clear();
+    assert!(drain.cast(b'd', 1, 0));
+    let msg = kill_message(&drain);
+    assert!(msg.contains("drain life slays the ogre"), "{msg}");
+    assert!(!msg.contains("necrotic damage"), "{msg}");
+
+    let mut ray = spell_combat_state(434, CharacterClass::Wizard, 8);
+    push_test_monster(&mut ray, 14, 10, MonsterKind::Ogre, 1);
+    ray.messages.clear();
+    assert!(ray.cast(b'x', 1, 0));
+    let msg = kill_message(&ray);
+    assert_eq!(msg, "Your disintegrate ray slays the ogre.");
+
+    let mut bash = spell_combat_state(435, CharacterClass::Warrior, 10);
+    bash.select_path(ClassPath::Bulwark);
+    bash.equipment[GearSlot::LeftHand.index()] = Some(Gear::new(ItemKind::SteelShield));
+    push_test_monster(&mut bash, 11, 10, MonsterKind::Ogre, 1);
+    bash.messages.clear();
+    assert!(bash.cast(b'b', 1, 0));
+    let msg = kill_message(&bash);
+    assert_eq!(msg, "Your shield bash slays the ogre.");
+
+    let mut shadow = spell_combat_state(436, CharacterClass::Rogue, 10);
+    shadow.select_path(ClassPath::Assassin);
+    shadow.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut shadow, 12, 10, MonsterKind::Ogre, 1);
+    shadow.messages.clear();
+    assert!(shadow.cast(b's', 1, 0));
+    let msg = kill_message(&shadow);
+    assert_eq!(msg, "Your shadow strike slays the ogre.");
 }
 
 #[test]
@@ -12831,4 +13062,95 @@ fn death_screen_waits_for_q_then_returns_to_class_select() {
     assert!(state.death_recap.is_none());
     assert_eq!(state.options.font, FontChoice::Bold8x8);
     assert!(text.contains("CHOOSE A CHARACTER CLASS"), "{text}");
+}
+
+#[test]
+fn monster_glyphs_and_colors_follow_nethack() {
+    let expected = [
+        (MonsterKind::Rat, b'r', 33u8),
+        (MonsterKind::Goblin, b'o', 37),
+        (MonsterKind::Orc, b'o', 91),
+        (MonsterKind::Ogre, b'O', 33),
+        (MonsterKind::Troll, b'T', 33),
+        (MonsterKind::Hobgoblin, b'o', 33),
+        (MonsterKind::Bugbear, b'h', 33),
+        (MonsterKind::Bat, b'B', 33),
+        (MonsterKind::Snake, b'S', 33),
+        (MonsterKind::Wraith, b'W', 90),
+        (MonsterKind::Skeleton, b'Z', 97),
+        (MonsterKind::GoblinArcher, b'o', 37),
+        (MonsterKind::OrcArcher, b'o', 91),
+        (MonsterKind::FrostTroll, b'T', 97),
+        (MonsterKind::FireImp, b'i', 91),
+        (MonsterKind::Zealot, b'@', 97),
+        (MonsterKind::Wolf, b'd', 33),
+        (MonsterKind::GiantSpider, b's', 95),
+        (MonsterKind::Minotaur, b'H', 33),
+        (MonsterKind::Lich, b'L', 33),
+        (MonsterKind::DragonWhelp, b'D', 91),
+        (MonsterKind::Sphinx, b'H', 93),
+        (MonsterKind::Griffin, b'B', 33),
+        (MonsterKind::Kitsune, b'd', 91),
+        (MonsterKind::Jiangshi, b'V', 91),
+        (MonsterKind::Rakshasa, b'&', 91),
+        (MonsterKind::Oni, b'O', 33),
+        (MonsterKind::Dullahan, b'W', 90),
+        (MonsterKind::Banshee, b'W', 37),
+        (MonsterKind::Wendigo, b'Y', 97),
+        (MonsterKind::Draugr, b'W', 37),
+        (MonsterKind::Ifrit, b'&', 91),
+        (MonsterKind::Manticore, b'f', 91),
+        (MonsterKind::FeatheredSerpent, b'A', 92),
+        (MonsterKind::Taniwha, b';', 94),
+        (MonsterKind::Bunyip, b';', 37),
+        (MonsterKind::Rusalka, b'n', 94),
+    ];
+    for (kind, glyph, color) in expected {
+        let def = kind.def();
+        assert_eq!(def.glyph, glyph, "{} glyph", def.name);
+        assert_eq!(def.color, color, "{} color", def.name);
+    }
+}
+
+#[test]
+fn selling_shows_the_players_inventory() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.inventory.clear();
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'a';
+    state.inventory.push(sword);
+    let shop = Shop {
+        x: state.px + 1,
+        y: state.py,
+        kind: ShopKind::Armorer,
+        stock: vec![Item {
+            x: 0,
+            y: 0,
+            kind: ItemKind::WoodenShield,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            blessing: Blessing::Uncursed,
+            bonus_known: true,
+        }],
+    };
+    state.shops.clear();
+    state.shops.push(shop);
+    state.money = 100;
+    state.open_shop();
+    assert_eq!(state.item_prompt, Some(ItemPrompt::ShopMenu));
+    let shop_view = screen(|ctx| state.render_side_panel(ctx));
+    assert!(shop_view.contains("SHOP -"), "{shop_view}");
+    assert!(shop_view.contains("wooden shield"), "{shop_view}");
+
+    state.handle_item_prompt(GameKey::Char(b's'));
+    assert_eq!(state.item_prompt, Some(ItemPrompt::ShopSell));
+    let sell_view = screen(|ctx| state.render_side_panel(ctx));
+    assert!(sell_view.contains("INVENTORY"), "{sell_view}");
+    assert!(sell_view.contains("a - iron longsword"), "{sell_view}");
+    assert!(sell_view.contains("Sell which item? [a-z]"), "{sell_view}");
+    assert!(!sell_view.contains("SHOP -"), "{sell_view}");
 }

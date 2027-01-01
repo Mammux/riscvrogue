@@ -1290,8 +1290,13 @@ impl DungeonState {
         }
         let killer = self
             .messages
-            .last()
+            .iter()
+            .rev()
             .map(|message| alloc::string::String::from_utf8_lossy(message).into_owned())
+            .find(|message| {
+                let text = message.trim();
+                !text.is_empty() && text != "You die in the dungeon."
+            })
             .unwrap_or_else(|| alloc::string::String::from("the dungeon"));
         let intact = CONDUCT_NAMES
             .iter()
@@ -1359,8 +1364,9 @@ impl DungeonState {
         skeleton.sleep_turns = 0;
         self.monsters.push(skeleton);
         self.set_message(&alloc::format!(
-            "You find the bones of a fallen {}! Its remains stir.",
-            record.killer
+            "You find the bones of a fallen {} (level {})! Its remains stir.",
+            record.class.label(),
+            record.level
         ));
         self.record_debug(alloc::format!(
             "Loaded bones at depth {}: class {}, level {}, score {}, gold {}.",
@@ -1622,7 +1628,7 @@ impl DungeonState {
                 alloc::format!("Drop {} of which carried item? [a-z or $]", count)
             }
             ItemPrompt::Cook if count > 0 => {
-                alloc::format!("Cook {} of which raw meat? [a-z, Esc cancels]", count)
+                alloc::format!("Cook {} of raw meat? [a-z, Esc]", count)
             }
             ItemPrompt::Equip => alloc::string::String::from("Equip which item? [a-z]"),
             ItemPrompt::Unequip => alloc::string::String::from("Unequip which? [a-z]"),
@@ -1666,7 +1672,7 @@ impl DungeonState {
             ItemPrompt::GetJarItem(_) => alloc::string::String::from("Take which item? [a-z]"),
             ItemPrompt::Butcher => alloc::string::String::from("Butcher which corpse? [a-z]"),
             ItemPrompt::Cook => {
-                alloc::string::String::from("Cook which raw meat? [a-z, Esc cancels]")
+                alloc::string::String::from("Cook which raw meat? [a-z, Esc]")
             }
         }
     }
@@ -1832,6 +1838,7 @@ impl DungeonState {
             }
             ItemPrompt::ShopMenu => {
                 if letter == b's' {
+                    self.options.inventory_open = true;
                     self.item_prompt = Some(ItemPrompt::ShopSell);
                     self.replace_message("Sell which item? [a-z]");
                     return;
@@ -3492,6 +3499,9 @@ impl GameState for DungeonState {
                     if let Some(slot) = slot {
                         let _ = self.choose_boon_slot(slot);
                     }
+                }
+                if self.boon_choice.is_none() {
+                    self.render_current(ctx);
                 }
             }
             return TickResult::Continue;
