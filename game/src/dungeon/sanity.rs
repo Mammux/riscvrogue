@@ -71,6 +71,11 @@ impl DungeonState {
         self.sanity = after;
         let changed = after - before;
         if changed < 0 {
+            self.set_message(&alloc::format!(
+                "You lose {} sanity ({}).",
+                -changed,
+                reason
+            ));
             self.record_recap(alloc::format!(
                 "Sanity -{} ({}): {}.",
                 -changed,

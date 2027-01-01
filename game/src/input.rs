@@ -3,6 +3,8 @@ pub enum GameKey {
     Run { dx: i32, dy: i32 },
     Options,
     Char(u8),
+    MessageHistoryBack,
+    MessageHistoryForward,
     Quit,
     Unknown,
 }
@@ -47,6 +49,9 @@ pub fn decode_key(byte: u8) -> GameKey {
         b'\r' | b'\n' => GameKey::Char(b'\n'),
         // Escape closes overlays and cancels prompts.
         0x1b => GameKey::Char(0x1b),
+        // Ctrl-P / Ctrl-N page through earlier messages.
+        0x10 => GameKey::MessageHistoryBack,
+        0x0e => GameKey::MessageHistoryForward,
         // Ctrl-C / Ctrl-D remain an emergency quit. Plain `q` is quaff,
         // as in Hack and NetHack.
         0x03 | 0x04 => GameKey::Quit,
@@ -108,6 +113,8 @@ mod tests {
         assert_eq!(char_direction(b'6'), Some((1, 0)));
         assert_eq!(char_direction(b'5'), None);
         assert!(matches!(decode_key(0x03), GameKey::Quit));
+        assert!(matches!(decode_key(0x10), GameKey::MessageHistoryBack));
+        assert!(matches!(decode_key(0x0e), GameKey::MessageHistoryForward));
         assert!(matches!(decode_key(0x12), GameKey::Run { dx: 1, dy: 0 }));
         assert!(matches!(decode_key(0x15), GameKey::Run { dx: -1, dy: -1 }));
         assert!(matches!(decode_key(0x16), GameKey::Run { dx: 1, dy: -1 }));

@@ -181,13 +181,13 @@ impl DungeonState {
                 blessing: Blessing::Uncursed,
             });
         }
-        let _ = self.auto_pickup_at_player();
         self.set_message(&alloc::format!(
             "You butcher the {} and obtain {} portions of {}.",
             description,
             yield_count,
             corpse.meat.name()
         ));
+        let _ = self.auto_pickup_at_player();
         self.record_debug(alloc::format!(
             "Player butchered the {} for {} portions of {}.",
             description,

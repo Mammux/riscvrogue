@@ -1343,6 +1343,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         challenge_seed,
         seed_input: None,
         perk_screen: false,
+        message_history_page: 0,
+        equip_opened_inventory: false,
         pray_cooldown,
         level,
         choosing_class: false,
@@ -1426,6 +1428,8 @@ pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
         FontChoice::Regular8x8 => 0,
         FontChoice::Bold8x8 => 1,
         FontChoice::Regular9x14 => 2,
+        FontChoice::Large8x8 => 3,
+        FontChoice::Large9x14 => 4,
     };
     let keymap = match options.keymap {
         Keymap::No => 0,

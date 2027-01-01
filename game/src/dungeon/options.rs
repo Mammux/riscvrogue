@@ -159,7 +159,7 @@ pub(crate) struct DisplayOptions {
 impl Default for DisplayOptions {
     fn default() -> Self {
         Self {
-            font: FontChoice::Regular8x8,
+            font: FontChoice::Large8x8,
             graphical_tiles: true,
             color: true,
             menu_open: false,
@@ -178,11 +178,13 @@ impl Default for DisplayOptions {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FontChoice {
     Regular8x8,
     Bold8x8,
     Regular9x14,
+    Large8x8,
+    Large9x14,
 }
 
 impl FontChoice {
@@ -190,7 +192,9 @@ impl FontChoice {
         match self {
             FontChoice::Regular8x8 => FontChoice::Bold8x8,
             FontChoice::Bold8x8 => FontChoice::Regular9x14,
-            FontChoice::Regular9x14 => FontChoice::Regular8x8,
+            FontChoice::Regular9x14 => FontChoice::Large8x8,
+            FontChoice::Large8x8 => FontChoice::Large9x14,
+            FontChoice::Large9x14 => FontChoice::Regular8x8,
         }
     }
 
@@ -199,6 +203,8 @@ impl FontChoice {
             FontChoice::Regular8x8 => "8x8",
             FontChoice::Bold8x8 => "8x8 bold",
             FontChoice::Regular9x14 => "9x14",
+            FontChoice::Large8x8 => "16x16",
+            FontChoice::Large9x14 => "18x28",
         }
     }
 
@@ -207,6 +213,8 @@ impl FontChoice {
             FontChoice::Regular8x8 => 0,
             FontChoice::Bold8x8 => 1,
             FontChoice::Regular9x14 => 2,
+            FontChoice::Large8x8 => 3,
+            FontChoice::Large9x14 => 4,
         }
     }
 }
@@ -217,6 +225,8 @@ impl FontChoice {
             0 => Some(Self::Regular8x8),
             1 => Some(Self::Bold8x8),
             2 => Some(Self::Regular9x14),
+            3 => Some(Self::Large8x8),
+            4 => Some(Self::Large9x14),
             _ => None,
         }
     }

@@ -25,6 +25,11 @@ const HEIGHT_8X8: u32 = 400;
 // the larger 9x14 glyphs.
 const WIDTH_9X14: u32 = 720;
 const HEIGHT_9X14: u32 = 560;
+// Larger modes use the same 80x40 grid with pixel-doubled glyphs.
+const WIDTH_16X16: u32 = 1280;
+const HEIGHT_16X16: u32 = 640;
+const WIDTH_18X28: u32 = 1440;
+const HEIGHT_18X28: u32 = 1120;
 
 const DEFAULT_FG: Rgb888 = Rgb888::new(0xee, 0xee, 0xee);
 const DEFAULT_BG: Rgb888 = Rgb888::new(0x14, 0x14, 0x18);
@@ -35,6 +40,8 @@ const KEY_PRESS: u32 = 1;
 const KEY_REPEAT: u32 = 2;
 const KEY_LEFTSHIFT: u16 = 42;
 const KEY_RIGHTSHIFT: u16 = 54;
+const KEY_LEFTCTRL: u16 = 29;
+const KEY_RIGHTCTRL: u16 = 97;
 
 /// Larger displays are drawn at half size. This is a little more than 4K.
 const MAX_DISPLAY_BYTES: usize = 38 * 1024 * 1024;
@@ -44,7 +51,7 @@ const SPARE_BYTES: usize = 256 * 1024;
 // The guest keeps the console in a fixed logical pixel canvas for each font
 // mode and scales that canvas uniformly into the physical display scanout.
 const MAX_LOGICAL_BYTES: usize =
-    (WIDTH_9X14 as usize) * (HEIGHT_9X14 as usize) * 4;
+    (WIDTH_18X28 as usize) * (HEIGHT_18X28 as usize) * 4;
 
 #[repr(align(4096))]
 struct Align4096<T>(T);
@@ -114,6 +121,7 @@ pub struct FramebufferConsole {
     key_head: usize,
     key_tail: usize,
     shift_down: bool,
+    ctrl_down: bool,
     /// Text rows that differ from the display, one bit each.
     dirty_rows: u64,
     /// The area around the text has to be filled as well.
@@ -136,12 +144,26 @@ impl FramebufferConsole {
 
         let (width, height) = Self::resolution_for(FontMode::Regular8x8);
         let fallback = (WIDTH_8X8, HEIGHT_8X8);
-        // EDID timings cannot describe some very large modes. The device still
-        // reports its current size in that case.
-        let (mut display_width, mut display_height) = gpu
-            .edid_preferred_resolution()
-            .or_else(|_| gpu.resolution())
-            .unwrap_or(fallback);
+        // Prefer whichever valid mode the device reports is larger: EDID
+        // timings cannot describe some very large modes, and some hosts
+        // return a small generic EDID mode while the current resolution
+        // already matches the physical display.
+        let preferred = gpu.edid_preferred_resolution().ok();
+        let current = gpu.resolution().ok();
+        let mut display_width = fallback.0;
+        let mut display_height = fallback.1;
+        let mut best_pixels = 0u64;
+        for (w, h) in [preferred, current].into_iter().flatten() {
+            if w < 320 || h < 200 || w > 8192 || h > 8192 {
+                continue;
+            }
+            let pixels = w as u64 * h as u64;
+            if pixels > best_pixels {
+                best_pixels = pixels;
+                display_width = w;
+                display_height = h;
+            }
+        }
         // Halve modes that are too large, which keeps the aspect ratio and
         // lets the host scale by a whole number.
         let max_display_bytes =
@@ -195,6 +217,7 @@ impl FramebufferConsole {
             key_head: 0,
             key_tail: 0,
             shift_down: false,
+            ctrl_down: false,
             dirty_rows: 0,
             border_dirty: true,
             keymap: KeymapMode::No,
@@ -354,15 +377,19 @@ impl FramebufferConsole {
             .background_color(self.background)
             .build();
 
+        let glyph_scale = self.glyph_scale();
         let mut surface = FramebufferSurface {
             width: self.width,
             height: self.height,
             fb: self.logical_framebuffer_mut(),
+            origin_x: px,
+            origin_y: py,
+            scale: glyph_scale,
         };
 
         let mut text = [0u8; 4];
         let s = ch.encode_utf8(&mut text);
-        let _ = Text::with_baseline(s, Point::new(px, py), style, Baseline::Top).draw(&mut surface);
+        let _ = Text::with_baseline(s, Point::new(0, 0), style, Baseline::Top).draw(&mut surface);
 
         self.cursor_x += 1;
         self.dirty_rows |= 1 << self.cursor_y;
@@ -377,11 +404,16 @@ impl FramebufferConsole {
             self.shift_down = event.value != KEY_RELEASE;
             return;
         }
+        if event.code == KEY_LEFTCTRL || event.code == KEY_RIGHTCTRL {
+            self.ctrl_down = event.value != KEY_RELEASE;
+            return;
+        }
         if event.value != KEY_PRESS && event.value != KEY_REPEAT {
             return;
         }
 
-        if let Some(byte) = map_keycode(event.code, self.shift_down, self.keymap) {
+        if let Some(byte) = map_keycode(event.code, self.shift_down, self.ctrl_down, self.keymap)
+        {
             self.enqueue_key(byte);
         }
     }
@@ -435,6 +467,8 @@ impl FramebufferConsole {
     fn resolution_for(mode: FontMode) -> (u32, u32) {
         match mode {
             FontMode::Regular9x14 => (WIDTH_9X14, HEIGHT_9X14),
+            FontMode::Large8x8 => (WIDTH_16X16, HEIGHT_16X16),
+            FontMode::Large9x14 => (WIDTH_18X28, HEIGHT_18X28),
             FontMode::Regular8x8 | FontMode::Bold8x8 => (WIDTH_8X8, HEIGHT_8X8),
         }
     }
@@ -443,14 +477,23 @@ impl FramebufferConsole {
         match self.font_mode {
             FontMode::Regular8x8 | FontMode::Bold8x8 => (8, 8),
             FontMode::Regular9x14 => (9, 14),
+            FontMode::Large8x8 => (16, 16),
+            FontMode::Large9x14 => (18, 28),
+        }
+    }
+
+    fn glyph_scale(&self) -> u32 {
+        match self.font_mode {
+            FontMode::Large8x8 | FontMode::Large9x14 => 2,
+            _ => 1,
         }
     }
 
     fn current_font(&self) -> &'static embedded_graphics::mono_font::MonoFont<'static> {
         match self.font_mode {
-            FontMode::Regular8x8 => &IBM437_8X8_REGULAR,
+            FontMode::Regular8x8 | FontMode::Large8x8 => &IBM437_8X8_REGULAR,
             FontMode::Bold8x8 => &IBM437_8X8_BOLD,
-            FontMode::Regular9x14 => &IBM437_9X14_REGULAR,
+            FontMode::Regular9x14 | FontMode::Large9x14 => &IBM437_9X14_REGULAR,
         }
     }
 
@@ -503,6 +546,8 @@ impl FramebufferConsole {
         let mode = match index {
             1 => FontMode::Bold8x8,
             2 => FontMode::Regular9x14,
+            3 => FontMode::Large8x8,
+            4 => FontMode::Large9x14,
             _ => FontMode::Regular8x8,
         };
         self.set_font_mode(mode);
@@ -601,6 +646,8 @@ enum FontMode {
     Regular8x8,
     Bold8x8,
     Regular9x14,
+    Large8x8,
+    Large9x14,
 }
 
 impl FramebufferConsole {
@@ -727,7 +774,16 @@ fn get_param(params: &[u16; 4], count: usize, index: usize, default: u16) -> u16
     }
 }
 
-fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
+fn map_keycode(code: u16, shift: bool, ctrl: bool, keymap: KeymapMode) -> Option<u8> {
+    if ctrl {
+        return match code {
+            46 => Some(0x03), // Ctrl-C: emergency quit
+            32 => Some(0x04), // Ctrl-D: emergency quit
+            49 => Some(0x0e), // Ctrl-N: newer messages
+            25 => Some(0x10), // Ctrl-P: older messages
+            _ => None,
+        };
+    }
     let us = keymap == KeymapMode::En;
     let key = match code {
         2 => if shift { b'!' } else { b'1' },
@@ -864,6 +920,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
     if !(key == 0x08
         || key == 0x1b
         || key == b'\n'
+        || matches!(key, 0x03 | 0x04 | 0x0e | 0x10)
         || (0x11..=0x18).contains(&key)
         || (0x20..=0x7e).contains(&key))
     {
@@ -876,6 +933,9 @@ struct FramebufferSurface<'a> {
     width: u32,
     height: u32,
     fb: &'a mut [u8],
+    origin_x: i32,
+    origin_y: i32,
+    scale: u32,
 }
 
 impl OriginDimensions for FramebufferSurface<'_> {
@@ -896,18 +956,27 @@ impl DrawTarget for FramebufferSurface<'_> {
         let height = self.height as i32;
         let stride = self.width as usize * 4;
 
+        let scale = self.scale.max(1) as i32;
         for Pixel(point, color) in pixels {
-            let x = point.x;
-            let y = point.y;
-            if x < 0 || y < 0 || x >= width || y >= height {
-                continue;
+            let base_x = self.origin_x + point.x * scale;
+            let base_y = self.origin_y + point.y * scale;
+            for dy in 0..scale {
+                let y = base_y + dy;
+                if y < 0 || y >= height {
+                    continue;
+                }
+                for dx in 0..scale {
+                    let x = base_x + dx;
+                    if x < 0 || x >= width {
+                        continue;
+                    }
+                    let offset = (y as usize) * stride + (x as usize) * 4;
+                    self.fb[offset] = color.b();
+                    self.fb[offset + 1] = color.g();
+                    self.fb[offset + 2] = color.r();
+                    self.fb[offset + 3] = 0xff;
+                }
             }
-
-            let offset = (y as usize) * stride + (x as usize) * 4;
-            self.fb[offset] = color.b();
-            self.fb[offset + 1] = color.g();
-            self.fb[offset + 2] = color.r();
-            self.fb[offset + 3] = 0xff;
         }
 
         Ok(())

@@ -194,6 +194,8 @@ impl DungeonState {
                     continue;
                 }
                 let mut borders_visible_open = false;
+                let mut borders_visible_open_orthogonal = false;
+                let mut next_to_hidden_door = false;
                 for dy in -1..=1 {
                     for dx in -1..=1 {
                         if dx == 0 && dy == 0 {
@@ -203,13 +205,27 @@ impl DungeonState {
                         let ny = y as i32 + dy;
                         if nx >= 0 && ny >= 0 && nx < W as i32 && ny < H as i32 {
                             let neighbour = (ny as usize) * W + nx as usize;
+                            if self.tiles[neighbour] == TILE_HIDDEN_DOOR {
+                                next_to_hidden_door = true;
+                            }
                             if visible[neighbour] && !is_opaque(self.tiles[neighbour]) {
                                 borders_visible_open = true;
+                                if dx == 0 || dy == 0 {
+                                    borders_visible_open_orthogonal = true;
+                                }
                             }
                         }
                     }
                 }
-                if borders_visible_open {
+                // Do not light up the wall tiles beside a still-hidden door
+                // just because they are diagonally near a visible floor tile;
+                // they only appear once the door is found and revealed.
+                let should_reveal = if next_to_hidden_door {
+                    borders_visible_open_orthogonal
+                } else {
+                    borders_visible_open
+                };
+                if should_reveal {
                     reveal.push(index);
                 }
             }

@@ -30,11 +30,15 @@ pub(super) fn flame_color(x: usize, y: usize, phase: u64) -> u8 {
 }
 
 fn message_color(age: usize, current_turn: bool) -> u8 {
-    match (age, current_turn) {
-        (0, true) => 97,
-        (0, false) => 37,
-        (1, true) => 37,
-        _ => 90,
+    if current_turn {
+        // Every line of a message produced by this action stays bright; a
+        // wrapped description should not have a gray first line.
+        97
+    } else {
+        match age {
+            0 => 37,
+            _ => 90,
+        }
     }
 }
 
@@ -298,6 +302,10 @@ impl DungeonState {
         if more {
             ctx.set_sgr(93);
             ctx.print("--more--");
+            ctx.reset_style();
+        } else if self.message_history_page > 0 {
+            ctx.set_sgr(93);
+            ctx.print("--history--");
             ctx.reset_style();
         }
         ctx.put_char(b'\n');

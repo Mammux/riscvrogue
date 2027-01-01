@@ -69,6 +69,7 @@ const MYTH_FOOD_SATIETY: i32 = 250;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
+#[derive(Clone, Debug)]
 struct DisplayLine {
     text: alloc::string::String,
     current_turn: bool,
@@ -455,6 +456,8 @@ pub struct DungeonState {
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
     pub(crate) message_line_offset: usize,
+    /// Page back through messages from before the current action; 0 is live.
+    pub(crate) message_history_page: usize,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
     pub(crate) save_quit_prompt: bool,
@@ -491,6 +494,8 @@ pub struct DungeonState {
     pub(crate) challenge_seed: u64,
     pub(crate) seed_input: Option<Vec<u8>>,
     pub(crate) perk_screen: bool,
+    /// Whether the current equip prompt opened the inventory itself.
+    pub(crate) equip_opened_inventory: bool,
 }
 
 impl DungeonState {
@@ -627,6 +632,7 @@ impl DungeonState {
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
             message_line_offset: 0,
+            message_history_page: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
             save_quit_prompt: false,
@@ -663,6 +669,7 @@ impl DungeonState {
             challenge_seed: 0,
             seed_input: None,
             perk_screen: false,
+            equip_opened_inventory: false,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1417,6 +1424,7 @@ impl DungeonState {
     }
 
     fn set_message(&mut self, text: &str) {
+        self.message_history_page = 0;
         self.message_serial = self.message_serial.wrapping_add(1);
         self.messages.push(text.as_bytes().to_vec());
         if self.messages.len() > MESSAGE_HISTORY {
@@ -1454,13 +1462,14 @@ impl DungeonState {
         self.messages.len().saturating_sub(count)
     }
 
-    fn flowed_message_lines(&self) -> Vec<DisplayLine> {
+    fn flowed_message_lines_range(&self, start: usize, end: usize) -> Vec<DisplayLine> {
         let mut lines: Vec<DisplayLine> = Vec::new();
         let mut current = alloc::string::String::new();
         let mut current_turn = false;
-        let start = self.message_shown.min(self.messages.len());
+        let start = start.min(self.messages.len());
+        let end = end.min(self.messages.len()).max(start);
         let current_start = self.current_action_message_start();
-        for (offset, bytes) in self.messages[start..].iter().enumerate() {
+        for (offset, bytes) in self.messages[start..end].iter().enumerate() {
             let is_current = start + offset >= current_start;
             let text = core::str::from_utf8(bytes).unwrap_or("");
             for word in text.split_whitespace() {
@@ -1513,7 +1522,63 @@ impl DungeonState {
         lines
     }
 
+    fn flowed_message_lines(&self) -> Vec<DisplayLine> {
+        let start = self.message_shown.min(self.messages.len());
+        self.flowed_message_lines_range(start, self.messages.len())
+    }
+
+    fn history_message_lines(&self) -> Vec<DisplayLine> {
+        let end = self.message_shown.min(self.messages.len());
+        self.flowed_message_lines_range(0, end)
+    }
+
+    fn history_page_count(&self) -> usize {
+        let lines = self.history_message_lines().len();
+        (lines + MESSAGE_LINES - 1) / MESSAGE_LINES
+    }
+
+    fn history_page_window(&self) -> Vec<DisplayLine> {
+        if self.message_history_page == 0 {
+            return Vec::new();
+        }
+        let lines = self.history_message_lines();
+        let total = lines.len();
+        let skip_back = self
+            .message_history_page
+            .saturating_sub(1)
+            .saturating_mul(MESSAGE_LINES);
+        let end = total.saturating_sub(skip_back);
+        let start = end.saturating_sub(MESSAGE_LINES);
+        lines[start..end].to_vec()
+    }
+
+    fn scroll_message_history_back(&mut self) {
+        let pages = self.history_page_count();
+        if pages == 0 {
+            return;
+        }
+        if self.message_history_page == 0 {
+            self.message_history_page = 1;
+        } else if self.message_history_page < pages {
+            self.message_history_page += 1;
+        }
+    }
+
+    fn scroll_message_history_forward(&mut self) {
+        if self.message_history_page > 1 {
+            self.message_history_page -= 1;
+        } else {
+            self.message_history_page = 0;
+        }
+    }
+
     fn wrapped_message_page(&self) -> (Vec<DisplayLine>, bool) {
+        if self.message_history_page > 0 {
+            let lines = self.history_page_window();
+            if !lines.is_empty() {
+                return (lines, false);
+            }
+        }
         let all_lines = self.flowed_message_lines();
         let offset = self.message_line_offset.min(all_lines.len());
         let lines: Vec<DisplayLine> = all_lines.into_iter().skip(offset).collect();
@@ -1793,6 +1858,10 @@ impl DungeonState {
                         .map(|gear| Self::equip_turn_cost(gear.kind))
                         .unwrap_or(1);
                     if self.equip_carried(index) {
+                        if self.equip_opened_inventory {
+                            self.options.inventory_open = false;
+                            self.equip_opened_inventory = false;
+                        }
                         self.advance_action_turns(turns);
                     }
                 }
@@ -2574,6 +2643,7 @@ impl DungeonState {
     fn begin_action(&mut self) {
         self.message_shown = self.messages.len();
         self.message_line_offset = 0;
+        self.message_history_page = 0;
         self.action_serial = self.message_serial;
     }
 
@@ -2702,6 +2772,25 @@ impl DungeonState {
             self.make_noise((self.px, self.py), radius);
             self.end_turn();
             return;
+        }
+        match self.tiles[index] {
+            TILE_CHEST => {
+                self.set_message("There is a large chest there; use #loot to open it.");
+                return;
+            }
+            TILE_STATUE => {
+                self.set_message("A stone statue blocks your way.");
+                return;
+            }
+            TILE_GRAVE => {
+                self.set_message("A gravestone blocks your way.");
+                return;
+            }
+            TILE_CAMPFIRE => {
+                self.set_message("A campfire blocks your way.");
+                return;
+            }
+            _ => {}
         }
         if self.is_walkable(nx as i32, ny as i32) {
             self.px = nx;
@@ -3194,7 +3283,6 @@ impl GameState for DungeonState {
 
         if self.choosing_class {
             if self.perk_screen {
-                self.render_perk_screen(ctx);
                 if let Some(key) = ctx.poll_key() {
                     let before = crate::save::encode_options(&self.options);
                     self.handle_perk_key(key);
@@ -3203,47 +3291,75 @@ impl GameState for DungeonState {
                         let _ = ctx.console_mut().save_options(&after);
                     }
                 }
+                if self.perk_screen {
+                    self.render_perk_screen(ctx);
+                } else {
+                    self.render_class_select(ctx);
+                }
                 return TickResult::Continue;
             }
-            self.render_class_select(ctx);
+            let mut started = false;
             if let Some(key) = ctx.poll_key() {
                 if self.seed_input.is_some() {
                     self.handle_seed_entry_key(key);
-                    return TickResult::Continue;
-                }
-                match key {
-                    GameKey::Char(b'k') | GameKey::Char(b'K') | GameKey::Move { dx: 0, dy: -1 } => {
-                        self.perk_screen = true;
-                        return TickResult::Continue;
-                    }
-                    GameKey::Char(b'e') | GameKey::Char(b'E') => {
-                        self.seed_input = Some(Vec::new());
-                        return TickResult::Continue;
-                    }
-                    GameKey::Char(b'1'..=b'4') => {
-                        if let GameKey::Char(ch) = key {
-                            let index = (ch - b'1') as usize;
-                            let _ = self.start_featured_challenge(index);
+                } else {
+                    match key {
+                        GameKey::Char(b'k')
+                        | GameKey::Char(b'K')
+                        | GameKey::Move { dx: 0, dy: -1 } => {
+                            self.perk_screen = true;
                         }
-                        return TickResult::Continue;
+                        GameKey::Char(b'e') | GameKey::Char(b'E') => {
+                            self.seed_input = Some(Vec::new());
+                        }
+                        GameKey::Char(b'1'..=b'4') => {
+                            if let GameKey::Char(ch) = key {
+                                let index = (ch - b'1') as usize;
+                                let _ = self.start_featured_challenge(index);
+                            }
+                        }
+                        _ => {
+                            let class = match key {
+                                GameKey::Char(b'w') | GameKey::Char(b'W') => {
+                                    Some(CharacterClass::Warrior)
+                                }
+                                GameKey::Char(b'r') | GameKey::Char(b'R') => {
+                                    Some(CharacterClass::Rogue)
+                                }
+                                GameKey::Char(b'p') | GameKey::Char(b'P') => {
+                                    Some(CharacterClass::Paladin)
+                                }
+                                GameKey::Char(b'c') | GameKey::Char(b'C') => {
+                                    Some(CharacterClass::Cleric)
+                                }
+                                GameKey::Char(b'z') | GameKey::Char(b'Z') => {
+                                    Some(CharacterClass::Wizard)
+                                }
+                                GameKey::Char(b'a') | GameKey::Char(b'A') => {
+                                    Some(CharacterClass::Ranger)
+                                }
+                                GameKey::Char(b'm') | GameKey::Char(b'M') => {
+                                    Some(CharacterClass::Bard)
+                                }
+                                GameKey::Char(b'd') | GameKey::Char(b'D') => {
+                                    Some(CharacterClass::Druid)
+                                }
+                                _ => None,
+                            };
+                            if let Some(class) = class {
+                                self.select_class(class);
+                                started = true;
+                            }
+                        }
                     }
-                    _ => {}
                 }
-                let class = match key {
-                    GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
-                    GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),
-                    GameKey::Char(b'p') | GameKey::Char(b'P') => Some(CharacterClass::Paladin),
-                    GameKey::Char(b'c') | GameKey::Char(b'C') => Some(CharacterClass::Cleric),
-                    GameKey::Char(b'z') | GameKey::Char(b'Z') => Some(CharacterClass::Wizard),
-                    GameKey::Char(b'a') | GameKey::Char(b'A') => Some(CharacterClass::Ranger),
-                    GameKey::Char(b'm') | GameKey::Char(b'M') => Some(CharacterClass::Bard),
-                    GameKey::Char(b'd') | GameKey::Char(b'D') => Some(CharacterClass::Druid),
-                    _ => None,
-                };
-                if let Some(class) = class {
-                    self.select_class(class);
-                    self.render_current(ctx);
-                }
+            }
+            if started {
+                self.render_current(ctx);
+            } else if self.perk_screen {
+                self.render_perk_screen(ctx);
+            } else if self.choosing_class {
+                self.render_class_select(ctx);
             }
             return TickResult::Continue;
         }
@@ -3300,6 +3416,27 @@ impl GameState for DungeonState {
         }
 
         let key = ctx.poll_key();
+
+        if matches!(&key, Some(GameKey::MessageHistoryBack)) {
+            self.scroll_message_history_back();
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+        if matches!(&key, Some(GameKey::MessageHistoryForward)) {
+            self.scroll_message_history_forward();
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+        if self.message_history_page > 0 {
+            if matches!(&key, Some(GameKey::Char(0x1b))) {
+                self.message_history_page = 0;
+                self.render_current(ctx);
+                return TickResult::Continue;
+            }
+            if key.is_some() {
+                self.message_history_page = 0;
+            }
+        }
 
         // A full message page waits for acknowledgement before another
         // command can be issued, just like Hack/NetHack's --more-- prompt.
@@ -3482,7 +3619,9 @@ impl GameState for DungeonState {
                 self.options.inventory_open = false;
                 self.options.help_open = false;
             } else {
+                let inventory_was_open = self.options.inventory_open;
                 self.begin_action();
+                self.options.help_open = false;
                 if !matches!(
                     key,
                     GameKey::Char(b'i') | GameKey::Char(b'e') | GameKey::Char(b'T')
@@ -3536,6 +3675,7 @@ impl GameState for DungeonState {
                         self.replace_message("Eat which food? [a-z]");
                     }
                     GameKey::Char(b'w') | GameKey::Char(b'W') => {
+                        self.equip_opened_inventory = !inventory_was_open;
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Equip);
                         self.replace_message("Equip which carried item? [a-z]");
@@ -3654,7 +3794,11 @@ impl GameState for DungeonState {
                             self.set_message("No save data found.");
                         }
                     }
-                    GameKey::Options | GameKey::Char(_) | GameKey::Unknown => {}
+                    GameKey::Options
+                    | GameKey::Char(_)
+                    | GameKey::MessageHistoryBack
+                    | GameKey::MessageHistoryForward
+                    | GameKey::Unknown => {}
                 }
                 if !reloaded {
                     self.finish_action();

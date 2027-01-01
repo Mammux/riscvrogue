@@ -43,6 +43,16 @@ def detect_screen_resolution():
         try:
             import ctypes
 
+            # Ask Windows for physical pixels instead of DPI-scaled logical
+            # pixels; otherwise a 150-200% scaled laptop display reports a
+            # much smaller resolution and the QEMU window starts tiny.
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except Exception:
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
             width = ctypes.windll.user32.GetSystemMetrics(0)
             height = ctypes.windll.user32.GetSystemMetrics(1)
             if width > 0 and height > 0:
