@@ -29,16 +29,15 @@ pub(super) fn flame_color(x: usize, y: usize, phase: u64) -> u8 {
     }
 }
 
-fn message_color(age: usize, current_turn: bool) -> u8 {
+fn message_color(_age: usize, current_turn: bool) -> u8 {
     if current_turn {
         // Every line of a message produced by this action stays bright; a
         // wrapped description should not have a gray first line.
         97
     } else {
-        match age {
-            0 => 37,
-            _ => 90,
-        }
+        // Outdated messages fade uniformly to gray, including a wrapped
+        // message's final line.
+        90
     }
 }
 
@@ -332,13 +331,8 @@ impl DungeonState {
                     .filter(|_| visible)
                     .map(|index| &self.monsters[index])
                 {
-                    if let Some(legend) = monster.legend() {
-                        self.draw_tile(ctx, legend.glyph, legend.color);
-                    } else {
-                        let def = monster.kind.def();
-                        let color = if monster.name_id > 0 { 93 } else { def.color };
-                        self.draw_tile(ctx, def.glyph, color);
-                    }
+                    let def = monster.kind.def();
+                    self.draw_tile(ctx, def.glyph, def.color);
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
                     let base = if item.is_myth_food() {
                         33
@@ -600,25 +594,30 @@ impl DungeonState {
         }
 
         if let Some(shop_index) = self.shop_at {
-            if let Some(shop) = self.shops.get(shop_index) {
-                line(ctx, row, 96, &alloc::format!("SHOP - {}", shop.kind.name()));
-                row += 1;
-                line(ctx, row, 93, &alloc::format!("Gold: {}", self.money));
-                row += 1;
-                for (index, item) in shop.stock.iter().enumerate().take(10) {
-                    let letter = (b'a' + index as u8) as char;
-                    let price = self.shop_price(item);
-                    let label = self.pickup_item_label(item);
-                    let text = alloc::format!("{} - {} ({}g)", letter, label, price);
-                    let short: alloc::string::String = text.chars().take(38).collect();
-                    line(ctx, row, 97, &short);
+            if matches!(self.item_prompt, Some(ItemPrompt::ShopSell)) {
+                // Selling needs the player's own inventory, so fall through to
+                // the normal inventory panel below.
+            } else {
+                if let Some(shop) = self.shops.get(shop_index) {
+                    line(ctx, row, 96, &alloc::format!("SHOP - {}", shop.kind.name()));
                     row += 1;
+                    line(ctx, row, 93, &alloc::format!("Gold: {}", self.money));
+                    row += 1;
+                    for (index, item) in shop.stock.iter().enumerate().take(10) {
+                        let letter = (b'a' + index as u8) as char;
+                        let price = self.shop_price(item);
+                        let label = self.pickup_item_label(item);
+                        let text = alloc::format!("{} - {} ({}g)", letter, label, price);
+                        let short: alloc::string::String = text.chars().take(38).collect();
+                        line(ctx, row, 97, &short);
+                        row += 1;
+                    }
+                    line(ctx, row, 93, "Buy: letter  Sell: s");
+                    row += 1;
+                    line(ctx, row, 90, "Esc: leave shop");
                 }
-                line(ctx, row, 93, "Buy: letter  Sell: s");
-                row += 1;
-                line(ctx, row, 90, "Esc: leave shop");
+                return;
             }
-            return;
         }
         if self.options.inventory_open {
             line(ctx, row, 96, "INVENTORY");

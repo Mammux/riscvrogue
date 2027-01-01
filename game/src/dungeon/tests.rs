@@ -10310,6 +10310,7 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     }
     state.hit_points = 0;
     state.set_message("A dragon breathes fire at you for 9 damage!");
+    state.set_message("You die in the dungeon.");
     state.record_death_and_store(&mut console);
     let recap = state.death_recap.clone().expect("death recap");
     assert_eq!(recap.depth, 2);
@@ -10396,7 +10397,8 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
         .any(|monster| monster.kind == MonsterKind::Skeleton));
     assert!(fresh.items.iter().any(|item| item.kind == ItemKind::Gold));
     let msg = core::str::from_utf8(fresh.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("bones of a fallen"), "{msg}");
+    assert!(msg.contains("bones of a fallen Warrior (level 3)"), "{msg}");
+    assert!(!msg.contains("You die in the dungeon"), "{msg}");
 
     let mut reload_console = StorageConsole {
         bones: console.bones.clone(),
@@ -12307,7 +12309,7 @@ fn visual_polish_ages_message_lines_and_highlights_more() {
     let text = screen(|ctx| state.render(ctx, &visibility));
     assert_eq!(rendered_cell_color(&text, 1, 0), 90);
     assert_eq!(rendered_cell_color(&text, 2, 0), 90);
-    assert_eq!(rendered_cell_color(&text, 3, 0), 37);
+    assert_eq!(rendered_cell_color(&text, 3, 0), 90);
 }
 
 #[test]
@@ -12330,7 +12332,7 @@ fn visual_polish_only_highlights_messages_from_the_current_turn() {
     state.begin_action();
     state.finish_action();
     let text = screen(|ctx| state.render(ctx, &visibility));
-    assert_eq!(rendered_cell_color(&text, 1, 0), 37);
+    assert_eq!(rendered_cell_color(&text, 1, 0), 90);
 
     state.begin_action();
     state.set_message("Second turn message.");
@@ -12831,4 +12833,95 @@ fn death_screen_waits_for_q_then_returns_to_class_select() {
     assert!(state.death_recap.is_none());
     assert_eq!(state.options.font, FontChoice::Bold8x8);
     assert!(text.contains("CHOOSE A CHARACTER CLASS"), "{text}");
+}
+
+#[test]
+fn monster_glyphs_and_colors_follow_nethack() {
+    let expected = [
+        (MonsterKind::Rat, b'r', 33u8),
+        (MonsterKind::Goblin, b'o', 37),
+        (MonsterKind::Orc, b'o', 91),
+        (MonsterKind::Ogre, b'O', 33),
+        (MonsterKind::Troll, b'T', 33),
+        (MonsterKind::Hobgoblin, b'o', 33),
+        (MonsterKind::Bugbear, b'h', 33),
+        (MonsterKind::Bat, b'B', 33),
+        (MonsterKind::Snake, b'S', 33),
+        (MonsterKind::Wraith, b'W', 90),
+        (MonsterKind::Skeleton, b'Z', 97),
+        (MonsterKind::GoblinArcher, b'o', 37),
+        (MonsterKind::OrcArcher, b'o', 91),
+        (MonsterKind::FrostTroll, b'T', 97),
+        (MonsterKind::FireImp, b'i', 91),
+        (MonsterKind::Zealot, b'@', 97),
+        (MonsterKind::Wolf, b'd', 33),
+        (MonsterKind::GiantSpider, b's', 95),
+        (MonsterKind::Minotaur, b'H', 33),
+        (MonsterKind::Lich, b'L', 33),
+        (MonsterKind::DragonWhelp, b'D', 91),
+        (MonsterKind::Sphinx, b'H', 93),
+        (MonsterKind::Griffin, b'B', 33),
+        (MonsterKind::Kitsune, b'd', 91),
+        (MonsterKind::Jiangshi, b'V', 91),
+        (MonsterKind::Rakshasa, b'&', 91),
+        (MonsterKind::Oni, b'O', 33),
+        (MonsterKind::Dullahan, b'W', 90),
+        (MonsterKind::Banshee, b'W', 37),
+        (MonsterKind::Wendigo, b'Y', 97),
+        (MonsterKind::Draugr, b'W', 37),
+        (MonsterKind::Ifrit, b'&', 91),
+        (MonsterKind::Manticore, b'f', 91),
+        (MonsterKind::FeatheredSerpent, b'A', 92),
+        (MonsterKind::Taniwha, b';', 94),
+        (MonsterKind::Bunyip, b';', 37),
+        (MonsterKind::Rusalka, b'n', 94),
+    ];
+    for (kind, glyph, color) in expected {
+        let def = kind.def();
+        assert_eq!(def.glyph, glyph, "{} glyph", def.name);
+        assert_eq!(def.color, color, "{} color", def.name);
+    }
+}
+
+#[test]
+fn selling_shows_the_players_inventory() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.inventory.clear();
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'a';
+    state.inventory.push(sword);
+    let shop = Shop {
+        x: state.px + 1,
+        y: state.py,
+        kind: ShopKind::Armorer,
+        stock: vec![Item {
+            x: 0,
+            y: 0,
+            kind: ItemKind::WoodenShield,
+            amount: 0,
+            bonus: 0,
+            unique: 0,
+            myth_id: 0,
+            blessing: Blessing::Uncursed,
+            bonus_known: true,
+        }],
+    };
+    state.shops.clear();
+    state.shops.push(shop);
+    state.money = 100;
+    state.open_shop();
+    assert_eq!(state.item_prompt, Some(ItemPrompt::ShopMenu));
+    let shop_view = screen(|ctx| state.render_side_panel(ctx));
+    assert!(shop_view.contains("SHOP -"), "{shop_view}");
+    assert!(shop_view.contains("wooden shield"), "{shop_view}");
+
+    state.handle_item_prompt(GameKey::Char(b's'));
+    assert_eq!(state.item_prompt, Some(ItemPrompt::ShopSell));
+    let sell_view = screen(|ctx| state.render_side_panel(ctx));
+    assert!(sell_view.contains("INVENTORY"), "{sell_view}");
+    assert!(sell_view.contains("a - iron longsword"), "{sell_view}");
+    assert!(sell_view.contains("Sell which item? [a-z]"), "{sell_view}");
+    assert!(!sell_view.contains("SHOP -"), "{sell_view}");
 }

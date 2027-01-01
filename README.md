@@ -257,7 +257,8 @@ features implemented by the game:
   Norwegian keyboards, where `>` needs Shift). Previously visited levels are
   preserved in memory and in saves: dropped items, monsters, explored map
   squares, chests, and traps remain as you left them when you backtrack.
-- `#shop`: trade with an adjacent shopkeeper.
+- `#shop`: trade with an adjacent shopkeeper. Choosing to sell shows your
+  carried and equipped inventory alongside the sell prompt.
 - `#boons`: list the permanent patron boons you have taken.
 - `#conduct`: list your intact and broken conducts plus alignment and piety.
 - `#recruit`: attempt to befriend an adjacent monster.
@@ -440,8 +441,8 @@ revealed normally. Explored terrain and items stay on the map, but monsters are
 only drawn while they are in view. Remembered terrain, items, and features
 outside sight are shaded in darker colors (a memory-shading effect inspired by
 Brogue and Dungeon Crawl). All lines produced by the current action are bright
-white; after the next move they soften to light gray for the newest line and
-darker gray for older ones. With color enabled, visible campfires flicker
+white; after the next move every line of the outdated message fades to gray.
+With color enabled, visible campfires flicker
 gently between ember red and yellow, and the HP readout pulses between bright
 and dark red at low health.
 
@@ -912,7 +913,11 @@ on the current floor are stored in the save. The save format version is 51
 
 Dungeon depth controls which creatures appear. Rats, bats, snakes, skeletons,
 goblins, hobgoblins, orcs, bugbears, ogres, trolls, wraiths, goblin archers,
-and orc archers can be found. A monster blocked by an ally can sidestep or
+and orc archers can be found. Monsters use the canonical NetHack monster-class
+glyph and color for their kind (for example rats `r` brown, bats `B` brown,
+skeletons `Z` white, wraiths `W` black, orcs `o` red, and ogres `O` brown);
+custom creatures follow the closest canonical class. A monster blocked by an
+ally can sidestep or
 move diagonally to get around it and reach the player. Special abilities
 include:
 
@@ -944,8 +949,9 @@ include:
 - **714 additional legendary creatures** are generated from the linked names
   on Wikipedia's [List of legendary creatures by
   type](https://en.wikipedia.org/wiki/List_of_legendary_creatures_by_type) and
-  mapped to a suitable existing monster archetype, depth, glyph, color, and
-  original one-sentence description. They begin appearing at depth 3. The
+  mapped to a suitable existing monster archetype, depth, and original
+  one-sentence description; they are drawn with their base archetype's
+  canonical glyph and color. They begin appearing at depth 3. The
   `#monster` chooser pages through encountered entries in groups of 18 using
   `<` and `>` (letters `a`–`r` choose the current page's entries).
 - Bats sometimes appear in small groups and have a 40% chance to inflict
@@ -953,8 +959,9 @@ include:
 ### Named monsters
 
 Each playthrough can contain at most one of each named enemy (tracked in the
-save), and at most one named enemy spawns on any single level. They use bright
-gold glyphs and their own names in combat messages:
+save), and at most one named enemy spawns on any single level. They use their
+base monster kind's canonical glyph and color and their own names in combat
+messages:
 
 - **Mirefang** — a dire bat with extra health and attack.
 - **Gorgor the Cleaver** — a bugbear warband leader.
@@ -988,6 +995,8 @@ gold, cause, seed) to a persistent 20-entry **Hall of Legends** run history
 stored with the options. Open the options overlay (`O`) and press `R` to view
 it newest-first. The death screen waits for `q`; pressing `q` returns to the
 class selection screen for a fresh run, keeping permanent options and records.
+Finding a bones level reports the fallen class and level rather than pasting
+the previous death sentence into the message.
 
 The death also writes a persistent **bones record** (depth, class, level, gold,
 score, and killer summary) and updates a persistent top-10 **scoreboard** in
