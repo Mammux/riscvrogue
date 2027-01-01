@@ -412,59 +412,58 @@ impl DungeonState {
             return;
         }
         if self.options.help_open {
-            line(ctx, row, 96, "HELP");
+            // The panel is 38 columns wide and ends above the HUD at row 36.
+            // Clip text defensively and never draw below the assigned area.
+            let help_line = |ctx: &mut BTerm<'_, C>, row: usize, sgr: u8, text: &str| {
+                if row > 35 {
+                    return;
+                }
+                let shown: alloc::string::String = text.chars().take(80 - COL).collect();
+                line(ctx, row, sgr, &shown);
+            };
+            help_line(ctx, row, 96, "HELP");
             row += 1;
             for text in [
                 "Move: hjkl/yubn/arrows/1-9",
                 "Run: Shift+arrows",
-                "Explore: o   Travel: t",
-                "Notes: #note  Look t/N",
-                "Get: ,    Look: : or /",
-                "Search: s   Loot: #loot Enter",
-                "Inventory: i",
-                "Equip: w then letter",
-                "Unequip: T then letter",
-                "Apply: a then item",
-                "Eat: e then letter",
-                "Fire: f then direction",
-                "Drop: d then item/$",
-                "Quaff: q   Read: r   Wait: .",
-                "Cast: c (Wiz/Pal/Clr)",
-                "Stairs: >/< or #down/#up",
-                "Save: S   Load: L",
-                "Options: O   Help: ?",
-                "Debug: D   Examine: #examine",
-                "Monster lore: #monster Enter",
-                "Pray: #pray Enter",
-                "Shop: #shop  Conducts: #conduct",
-                "Recruit: #recruit  Companions: #companions",
-                "Skills: #skills  Train: #train",
-                "Talents: v or #talents",
-                "Boons: #boons  Brew: #brew",
-                "Jars: p put   g get",
-                "Butcher: B   Cook: #cook",
-                "History: #history  Stash: #stash (depth 1)",
-                "Quit: #quit Enter",
-                "Close overlays: Esc",
+                "Explore o  Travel t  Wait .",
+                "Get ,  Look : or /  Search s",
+                "Loot #loot  Notes #note",
+                "Look mode: t travel  N note",
+                "Inventory i  Equip w  Unequip T",
+                "Apply a  Fire f  Drop d",
+                "Eat e  Quaff q  Read r  Cast c",
+                "Stairs >/<  #down #up",
+                "Talents v/#talents  Skills #skills",
+                "Train #train  Jars p put, g get",
+                "Brew #brew  Boons #boons",
+                "Butcher B  Cook #cook  Pray #pray",
+                "Monster #monster  Examine #examine",
+                "Conducts #conduct  Shop #shop",
+                "Recruit #recruit",
+                "Companions #companions",
+                "History #history  Stash #stash (D1)",
+                "Save S  Load L  Options O  Help ?",
+                "Debug D  Quit #quit  Esc close",
             ] {
-                line(ctx, row, 97, text);
+                help_line(ctx, row, 97, text);
                 row += 1;
             }
             row += 1;
-            line(ctx, row, 96, "THREADS");
+            help_line(ctx, row, 96, "THREADS");
             row += 1;
             let mut any_lead = false;
             for thread in &self.threads {
                 if let Some((title, lead)) = thread.lead_text() {
-                    line(ctx, row, 93, title);
+                    help_line(ctx, row, 93, title);
                     row += 1;
-                    line(ctx, row, 97, lead);
+                    help_line(ctx, row, 97, lead);
                     row += 1;
                     any_lead = true;
                 }
             }
             if !any_lead {
-                line(ctx, row, 90, "None discovered yet.");
+                help_line(ctx, row, 90, "None discovered yet.");
             }
             return;
         }
