@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>riscvrogue Quick Reference (US Letter)</title>
+<style>
+@page { size: letter; margin: 5.5mm 6.5mm 4.5mm; }
+</style>
+<link rel="stylesheet" href="quick-reference.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">
+    <h1>riscvrogue<span class="at">@</span></h1>
+    <span class="sheet-name">Quick Reference</span>
+  </div>
+  <div class="meta">
+    <strong>Turn-based dungeon crawl.</strong> You are <kbd>@</kbd>; walk into monsters to attack.
+    <kbd>?</kbd> opens in-game help &middot; <kbd>Esc</kbd> closes/cancels &middot; keys are case-sensitive.
+    <br>Extended commands: type <kbd>#</kbd>, a unique prefix, then <kbd>Enter</kbd> (<kbd>Backspace</kbd> edits).
+  </div>
+</header>
+
+<main class="columns">
+  <!-- ================= COLUMN 1 ================= -->
+  <div class="col">
+    <section>
+      <h2>Move &amp; Explore</h2>
+      <ul class="keys">
+        <li><span class="k"><kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd><br><kbd>y</kbd> <kbd>u</kbd> <kbd>b</kbd> <kbd>n</kbd></span><span>Move cardinally / diagonally; arrows and keypad <kbd>1</kbd>&ndash;<kbd>4</kbd>, <kbd>6</kbd>&ndash;<kbd>9</kbd> also work. Bump a monster to attack.</span></li>
+        <li><span class="k"><kbd>Shift</kbd>+arrow<br><kbd>Shift</kbd>+keypad</span><span><strong>Run.</strong> Stops at walls, doors/tunnel junctions, stairs down, monsters, or a new hunger stage.</span></li>
+        <li><span class="k"><kbd>.</kbd></span><span>Wait one turn.</span></li>
+        <li><span class="k"><kbd>s</kbd></span><span><strong>Search</strong> (costs a turn): reveals hidden doors, items, and traps within 2 squares; attempts to disarm already-revealed traps in range.</span></li>
+        <li><span class="k"><kbd>,</kbd></span><span><strong>Pick up</strong> here; if several things share the tile, choose a letter (<kbd>Esc</kbd> cancels).</span></li>
+        <li><span class="k"><kbd>:</kbd></span><span><strong>Describe</strong> this tile free: items, gold, corpses, stairs, notes.</span></li>
+        <li><span class="k"><kbd>/</kbd></span><span><strong>Look mode</strong> free: move cursor to inspect terrain, monsters, items, notes. <kbd>t</kbd> travel to cursor &middot; <kbd>N</kbd> note &middot; <kbd>Esc</kbd>/<kbd>Enter</kbd>/<kbd>Space</kbd>/<kbd>/</kbd> close.</span></li>
+        <li><span class="k"><kbd>o</kbd> / <kbd>#explore</kbd></span><span><strong>Auto-explore</strong> toward nearest explored frontier. Refuses with hostiles in sight; stops on danger, status/hunger change, discoveries, prompts, stairs.</span></li>
+        <li><span class="k"><kbd>t</kbd></span><span><strong>Travel</strong> to a known POI on this level (stairs, shop, chest, site, note): press its letter, <kbd>Esc</kbd> cancels. Refuses unexplored or known-trap tiles.</span></li>
+        <li><span class="k"><kbd>f</kbd> + dir</span><span><strong>Fire</strong> equipped ranged weapon. Ideal range = full hit/damage; outside it &minus;2 and half damage; never usable in melee.</span></li>
+        <li><span class="k"><kbd>&gt;</kbd> / <kbd>&lt;</kbd></span><span><strong>Descend / ascend</strong> stairs. Aliases: <code>#down</code> or <code>#descend</code>, <code>#up</code> or <code>#ascend</code>. Visited levels are preserved.</span></li>
+      </ul>
+      <p class="hint"><strong>Doors &amp; hidden things:</strong> walk into a closed door (<kbd>+</kbd>) to open it (<kbd>-</kbd>); opening takes a turn and you stay put. About 1 door in 10 is hidden. Each level hides 1&ndash;2 items and a chest; search within 2 squares, then stand on or next to the chest and use <code>#loot</code>.</p>
+    </section>
+
+    <section>
+      <h2>Items, Gear &amp; Actions</h2>
+      <ul class="keys wide">
+        <li><span class="k"><kbd>i</kbd></span><span>Toggle inventory/equipment. Carried entries and weight are shown; <code>$</code> is money.</span></li>
+        <li><span class="k"><kbd>w</kbd> / <kbd>W</kbd>, letter</span><span>Equip carried gear. <kbd>T</kbd>, letter: unequip. Armor takes 2 turns to put on or remove; other gear takes 1.</span></li>
+        <li><span class="k"><kbd>a</kbd>, letter</span><span>Apply a usable item (the Whetstone of Tudwal Tudglyd: +2 to wielded weapon, max +5, never breaks it).</span></li>
+        <li><span class="k"><kbd>e</kbd>, letter</span><span>Eat one food portion. <kbd>q</kbd>, letter: quaff a potion. <kbd>r</kbd>, letter: read a scroll (Identify then asks for a target letter; <kbd>Esc</kbd> cancels).</span></li>
+        <li><span class="k"><kbd>d</kbd>, letter</span><span>Drop one item or one unit from a stack. Type a count first: <kbd>d</kbd> <kbd>9</kbd> <kbd>a</kbd>. Choose <code>$</code> to drop gold (enter amount, <kbd>Enter</kbd>).</span></li>
+        <li><span class="k"><kbd>p</kbd> / <kbd>g</kbd></span><span>Put one item into a jar / get one item out: choose jar letter, then item letter.</span></li>
+        <li><span class="k"><kbd>c</kbd></span><span><strong>Cast</strong> a class, path, or prepared talent spell: choose letter, then direction if asked. <kbd>?</kbd> explains spells &amp; costs; <kbd>Esc</kbd> cancels. Prepared talent actives are uppercase <kbd>A</kbd>&ndash;<kbd>H</kbd>.</span></li>
+        <li><span class="k"><kbd>v</kbd> / <kbd>#talents</kbd></span><span>Open talent tree. <kbd>B</kbd> / <kbd>#butcher</kbd>: butcher a corpse with a bladed melee weapon. <code>#cook</code>: cook raw meat. <code>#brew</code>: alchemy recipes.</span></li>
+      </ul>
+      <h3>Jars &amp; Alchemy</h3>
+      <ul class="keys tight">
+        <li><span class="k"><strong>Healing jar</strong></span><span>Holds 3 healing potions; quaff (<kbd>q</kbd>) to consume all charges at once.</span></li>
+        <li><span class="k"><strong>Holding jar</strong></span><span>Holds 3 potion/scroll/food units; contents add no weight. Jars weigh 2.</span></li>
+        <li><span class="k"><strong>Synthesis jar</strong></span><span>Holds 2 units; after 20 player turns it brews them if they match a recipe.</span></li>
+      </ul>
+      <div class="recipe-grid">
+        <div><span>2 healing potions &rarr; <strong>greater healing potion</strong></span></div>
+        <div><span>2 cure-poison potions &rarr; <strong>antidote draught</strong></span></div>
+        <div><span>2 food rations &rarr; <strong>hearty stew</strong> (full satiety)</span></div>
+      </div>
+      <p class="tip"><strong>Light:</strong> only a lantern held in a hand lights the dark (5 squares). Ring/Earring of Light add 3. Lit rooms are seen along line of sight; dark rooms and corridors only inside your light. <strong>Butchering</strong> needs a bladed melee weapon; <strong>cooking</strong> needs your tinderbox or an adjacent campfire.</p>
+    </section>
+  </div>
+
+  <!-- ================= COLUMN 2 ================= -->
+  <div class="col">
+    <section>
+      <h2>Extended Commands</h2>
+      <ul class="cmds">
+        <li><code>#boons</code> list permanent boons</li>
+        <li><code>#brew</code> open alchemy recipes</li>
+        <li><code>#butcher</code> corpse &rarr; raw meat</li>
+        <li><code>#companions</code> allies &amp; their HP</li>
+        <li><code>#conduct</code> conducts, alignment, piety</li>
+        <li><code>#cook</code> cook raw meat</li>
+        <li><code>#down</code> / <code>#descend</code> stairs down</li>
+        <li><code>#examine</code> describe an item</li>
+        <li><code>#explore</code> auto-explore</li>
+        <li><code>#history</code> world chronicle &amp; factions</li>
+        <li><code>#loot</code> open a nearby chest</li>
+        <li><code>#monster</code> encountered-monster lore</li>
+        <li><code>#note</code> add a note on this tile</li>
+        <li><code>#pray</code> call on your patron god</li>
+        <li><code>#quit</code> quit (<kbd>y</kbd> confirms)</li>
+        <li><code>#recruit</code> befriend adjacent monster</li>
+        <li><code>#shop</code> trade with adjacent shopkeeper</li>
+        <li><code>#skills</code> skill ranks &amp; points</li>
+        <li><code>#stash</code> home vault (depth 1 only)</li>
+        <li><code>#talents</code> talent tree</li>
+        <li><code>#train</code> spend skill point (<kbd>m</kbd>/<kbd>r</kbd>/<kbd>a</kbd>/<kbd>s</kbd>)</li>
+        <li><code>#up</code> / <code>#ascend</code> stairs up</li>
+      </ul>
+      <p class="hint"><strong>Prefixes:</strong> any unique prefix works (<code>#qu</code> &rarr; quit, <code>#do</code> &rarr; down, <code>#pr</code> &rarr; pray). <code>#d</code> alone is ambiguous. <code>#ex</code> always means <code>#examine</code>.</p>
+    </section>
+
+    <section>
+      <h2>Screen &amp; Interface Keys</h2>
+      <ul class="keys wide">
+        <li><span class="k"><kbd>?</kbd></span><span>Toggle full command help overlay. <kbd>i</kbd> inventory, <kbd>O</kbd> options, <kbd>D</kbd> detailed debug/stats/log.</span></li>
+        <li><span class="k"><kbd>Ctrl-P</kbd> / <kbd>Ctrl-N</kbd></span><span>Page back / forward through earlier messages. <kbd>Esc</kbd> returns to live messages. Current-turn lines are bright, older lines grey.</span></li>
+        <li><span class="k"><kbd>Esc</kbd></span><span>Close overlays (inventory, options, help, debug, history, vault, talents, spells) and cancel prompts. <kbd>Enter</kbd> submits <code>#</code> commands, reload, notes, seed, auto-pickup.</span></li>
+        <li><span class="k"><kbd>S</kbd> / <kbd>L</kbd></span><span><strong>Save</strong> then press <kbd>Space</kbd> to quit. <strong>Load</strong> saved game. Loading (or confirming reload at startup) <strong>deletes the save</strong>.</span></li>
+        <li><span class="k"><kbd>#quit</kbd> / <kbd>Ctrl-C</kbd> / <kbd>Ctrl-D</kbd></span><span>Quit; press <kbd>y</kbd> at <code>Really quit? [yn]</code>. Any other key cancels.</span></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Menus, Prompts &amp; Screens</h2>
+      <h3>Options overlay &mdash; <kbd>O</kbd></h3>
+      <ul class="keys tight">
+        <li><span class="k"><kbd>F</kbd> <kbd>G</kbd> <kbd>C</kbd> <kbd>K</kbd></span><span>Cycle font &middot; toggle graphical tiles &middot; toggle color &middot; keymap <code>no</code>/<code>en</code>.</span></li>
+        <li><span class="k"><kbd>A</kbd></span><span>Auto-pickup: type <code>All</code>, <code>off</code>, or symbols such as <code>!$</code> (up to 8); <kbd>Enter</kbd> applies, <kbd>Backspace</kbd> edits. Default off.</span></li>
+        <li><span class="k"><kbd>R</kbd></span><span>Hall of Legends (last 20 runs). Close with <kbd>R</kbd>/<kbd>Enter</kbd>/<kbd>Space</kbd>/<kbd>Esc</kbd>.</span></li>
+        <li><span class="k"><kbd>O</kbd> / <kbd>Esc</kbd></span><span>Close options. Display, keymap, and auto-pickup settings persist across boots.</span></li>
+      </ul>
+      <h3>Class select</h3>
+      <ul class="keys tight">
+        <li><span class="k"><kbd>W</kbd> <kbd>R</kbd> <kbd>P</kbd> <kbd>C</kbd><br><kbd>Z</kbd> <kbd>A</kbd> <kbd>M</kbd> <kbd>D</kbd></span><span>Begin as Warrior, Rogue, Paladin, Cleric, Wizard, Ranger, Bard, or Druid.</span></li>
+        <li><span class="k"><kbd>K</kbd></span><span>Legacy perks: <kbd>a</kbd>&ndash;<kbd>e</kbd> buy/upgrade; <kbd>A</kbd>&ndash;<kbd>E</kbd> toggle active (max 2); <kbd>Esc</kbd>/<kbd>q</kbd> closes.</span></li>
+        <li><span class="k"><kbd>E</kbd> / <kbd>1</kbd>&ndash;<kbd>4</kbd></span><span>Enter a seed (decimal or <code>0x</code> hex) / start a featured challenge seed. <kbd>Esc</kbd> cancels seed entry.</span></li>
+      </ul>
+      <h3>Talent tree &mdash; <kbd>v</kbd> / <code>#talents</code></h3>
+      <p><kbd>a</kbd>&ndash;<kbd>h</kbd> or <kbd>j</kbd>/<kbd>k</kbd> select &middot; <kbd>Enter</kbd> or <kbd>+</kbd> spend a point &middot; <kbd>p</kbd> prepare/unprepare an active (only with no hostiles in sight) &middot; <kbd>Esc</kbd>/<kbd>v</kbd> close. Active slots: 2, +1 at level 10 and every 10 levels after (max 8).</p>
+      <h3>Other screens</h3>
+      <ul class="keys tight">
+        <li><span class="k"><strong>Level 10 path</strong></span><span><kbd>F</kbd> first path &middot; <kbd>G</kbd> second path. Permanent.</span></li>
+        <li><span class="k"><strong>Boon draft</strong></span><span><kbd>a</kbd>/<kbd>b</kbd>/<kbd>c</kbd> take boon &middot; <kbd>Esc</kbd> decline. Comes after each successful <code>#pray</code>.</span></li>
+        <li><span class="k"><strong>Shop</strong></span><span>Adjacent <code>#shop</code>: letter buys &middot; <kbd>s</kbd> then letter sells for half value &middot; <kbd>Esc</kbd> leaves.</span></li>
+        <li><span class="k"><strong>Home vault</strong></span><span>Depth 1 <code>#stash</code>: lowercase deposits &middot; uppercase withdraws &middot; <kbd>&lt;</kbd>/<kbd>&gt;</kbd> page &middot; <kbd>Esc</kbd>/<kbd>q</kbd> close.</span></li>
+        <li><span class="k"><strong>World history</strong></span><span><code>#history</code>: <kbd>&lt;</kbd>/<kbd>&gt;</kbd> or <kbd>j</kbd>/<kbd>k</kbd> page &middot; <kbd>Esc</kbd>/<kbd>q</kbd> close.</span></li>
+        <li><span class="k"><strong>Bestiary</strong></span><span><code>#monster</code>: <kbd>a</kbd>&ndash;<kbd>r</kbd> choose &middot; <kbd>&lt;</kbd>/<kbd>&gt;</kbd> change page.</span></li>
+        <li><span class="k"><strong>Notes</strong></span><span><code>#note</code> here, or <kbd>N</kbd> in look mode on cursor: type up to 40 printable ASCII characters &middot; <kbd>Backspace</kbd> edits &middot; <kbd>Enter</kbd> saves &middot; <kbd>Esc</kbd> cancels.</span></li>
+        <li><span class="k"><strong>Reload / death</strong></span><span>Startup <code>Reload? [y/n]</code>: <kbd>y</kbd> loads and deletes save, <kbd>n</kbd> new game. After death, <kbd>q</kbd> returns to class select.</span></li>
+      </ul>
+    </section>
+  </div>
+
+  <!-- ================= COLUMN 3 ================= -->
+  <div class="col">
+    <section>
+      <h2>Classes &amp; Paths</h2>
+      <table class="classes">
+        <thead>
+          <tr><th>Class</th><th>Key</th><th>Primary</th><th>Mana</th><th>L10 paths (F / G)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Warrior</td><td><kbd>W</kbd></td><td>STR</td><td>none</td><td>Berserker / Bulwark</td></tr>
+          <tr><td>Rogue</td><td><kbd>R</kbd></td><td>DEX</td><td>none</td><td>Assassin / Shadowdancer</td></tr>
+          <tr><td>Paladin</td><td><kbd>P</kbd></td><td>WIS</td><td>small</td><td>Crusader / Warden</td></tr>
+          <tr><td>Cleric</td><td><kbd>C</kbd></td><td>WIS</td><td>full</td><td>Bishop / Exorcist</td></tr>
+          <tr><td>Wizard</td><td><kbd>Z</kbd></td><td>INT</td><td>full</td><td>Arcanist / Necromancer</td></tr>
+          <tr><td>Ranger</td><td><kbd>A</kbd></td><td>DEX</td><td>none&dagger;</td><td>Hunter / Beastmaster</td></tr>
+          <tr><td>Bard</td><td><kbd>M</kbd></td><td>CHA</td><td>full</td><td>Minstrel / Swordsinger</td></tr>
+          <tr><td>Druid</td><td><kbd>D</kbd></td><td>WIS</td><td>full</td><td>Shapeshifter / Grove Warden</td></tr>
+        </tbody>
+      </table>
+      <p class="hint">All start with a <strong>lantern in the left hand</strong>; Rogue adds a dagger, Ranger a short bow. &dagger;Ranger paths use cooldowns. <kbd>c</kbd>+<kbd>?</kbd>: spells and costs; paths at level 10.</p>
+    </section>
+
+    <section>
+      <h2>Advancement &amp; Key Numbers</h2>
+      <ul class="facts">
+        <li><strong>XP:</strong> first descent to a new depth <em>D</em> sets cumulative depth XP to <code>25&times;(D&minus;1)&sup2;</code> (only the increase is awarded). Named/legendary kills: +10.</li>
+        <li><strong>Level up</strong> at <code>20&times;L&sup2;</code> total XP (20, 80, 180&hellip;): +4 max HP and heal 4; +4 mana for full casters (+2 Paladin); +1 skill point; +1 talent point.</li>
+        <li><strong>Max HP</strong> = <code>4 + 2&times;CON + 4&times;(level&minus;1) + 4&times;(depth&minus;1)</code>. Disease counts as CON &minus;2.</li>
+        <li><strong>AC</strong> = <code>10 + armor + DEX mod</code>; positive DEX is capped at +5 light / +2 medium / +0 heavy armor, plus other bonuses.</li>
+        <li><strong>Pack:</strong> 8 carried entries (stacks and jars each count as one). Weight capacity = <code>floor(STR&times;2&times;1.1) + (level&minus;1)</code>. Overweight: &minus;0.1 speed per multiple of capacity, max &minus;0.5.</li>
+      </ul>
+      <p class="tip" style="margin-top:0.6mm"><strong>Speed:</strong> base 1.0; Boots of Swiftness and Ring of Haste add +0.2 each. <strong>Renown per death:</strong> <code>depth&times;10 + level&times;5 + gold/100</code>; perks cost 25&ndash;60, max 2 active.</p>
+    </section>
+
+    <section>
+      <h2>Hunger, Ailments &amp; Sanity</h2>
+      <ul class="keys tight">
+        <li><span class="k"><strong>Satiety</strong></span><span>Starts at 600; 1 per turn. Well Fed 401&ndash;600 &middot; Normal 251&ndash;400 &middot; Hungry 101&ndash;250 &middot; Very Hungry 1&ndash;100 &middot; Starving &le;0 (1 damage every 2 turns); jewelry raises hunger.</span></li>
+        <li><span class="k"><strong>Food</strong></span><span>Ration 400 &middot; cheese 300 &middot; bread 250 &middot; jerky/raw meat 200 &middot; apple 120. Raw meat can disease you; cooking removes the risk. Humanoid meat angers most gods; aberration meat costs sanity.</span></li>
+        <li><span class="k"><strong>Poisons</strong></span><span>Poison and disease block regeneration. Confusion randomizes movement &middot; blindness leaves only adjacent vision &middot; stun loses your next action &middot; magic resistance helps resist.</span></li>
+        <li><span class="k"><strong>Sanity</strong></span><span>Starts at 100 (80 for Necromancers). Low sanity penalizes attack/AC; at 0 you suffer 3&ndash;5 turns of random madness, then reset to 15. Dawnmother and Cleric healing/cures restore sanity.</span></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Skills, Prayer &amp; Conduct</h2>
+      <p><strong>Skills (max rank 5):</strong> <kbd>m</kbd> Melee +1 attack/damage &middot; <kbd>r</kbd> Ranged +1 attack/damage &middot; <kbd>a</kbd> Armor +1 AC &middot; <kbd>s</kbd> Arcana +2 max mana (casters). <code>#skills</code> lists; <code>#train</code> + key spends a point.</p>
+      <ul class="facts">
+        <li><strong>Prayer (<code>#pray</code>):</strong> takes a turn, then a 30% chance of extra aid and a boon draft (<kbd>a</kbd>&ndash;<kbd>c</kbd> choose, <kbd>Esc</kbd> decline). Cooldown 350&ndash;650 turns; praying early adds 100 turns penance, &minus;3 piety, &minus;5 standing.</li>
+        <li><strong>12 patron gods</strong> (random; <kbd>D</kbd> shows patron/cooldown) grant healing, wards, lightning, light, mana, or food. High piety strengthens some prayers; blessings/curses and kills shift standing and alignment.</li>
+        <li><strong>Conducts (<code>#conduct</code>):</strong> vegetarian (no meat/jerky) &middot; illiterate (no scrolls) &middot; pacifist (no kills) &middot; atheist (no praying) &middot; poverty (no gold). Intact conducts add score.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Map Legend</h2>
+      <div class="legend">
+        <span><kbd>@</kbd> you</span><span><kbd>&gt;</kbd> down</span><span><kbd>&lt;</kbd> up</span><span><kbd>+</kbd> closed door</span><span><kbd>-</kbd> open door</span><span><kbd>(</kbd> chest</span><span><kbd>^</kbd> campfire</span><span><kbd>&amp;</kbd> statue</span><span><kbd>|</kbd> gravestone</span><span><kbd>~</kbd> web</span><span><kbd>%</kbd> corpse / food / bones</span><span><kbd>$</kbd> gold</span><span><kbd>!</kbd> potion</span><span><kbd>?</kbd> scroll</span><span><kbd>)</kbd> weapon / shield</span><span><kbd>[</kbd> armor / helmet</span><span><kbd>=</kbd> ring / earring</span><span><kbd>]</kbd> gloves / trousers / boots</span>
+      </div>
+      <p class="tip"><strong>Gold:</strong> unique/mythic items (once per run). <strong>Amber:</strong> thread sites. <strong>Grey:</strong> remembered, out of view. Cursed gear clings; spellcasters wind up for 2 turns.</p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <span><strong>riscvrogue Quick Reference &middot; US Letter.</strong> Print at 100% (actual size) on one sheet.</span>
+  <span>Save <kbd>S</kbd> then <kbd>Space</kbd>; loading deletes the save. In-game help: <kbd>?</kbd> &middot; Covers the current build.</span>
+</footer>
+</body>
+</html>

@@ -57,6 +57,18 @@ crate to the Stage actor microkernel as a user-mode window application,
 leaving Rogue's kernel behind. It covers the target design, the resource
 and loader limits that must change in Stage, and a phased work plan.
 
+## Player documentation
+
+- **[A Delver's Guide](docs/manual.pdf)** ([print source](docs/manual.md)) — a
+  concise player manual covering the run, classes, exploration, combat, gear,
+  magic, prayer, survival, threads, and legacy progression.
+- **Quick Reference Sheet** — every command, prompt, class, and key formula on
+  one printable page: [US Letter](docs/quick-reference-letter.pdf) ·
+  [A4](docs/quick-reference-a4.pdf).
+
+Rebuild the HTML and PDFs with `python scripts/build-docs.py` (it uses a locally
+installed Chrome, Chromium, or Edge in headless mode; set `CHROME` to override).
+
 ## Repository layout
 
 ```

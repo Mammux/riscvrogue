@@ -1,0 +1,436 @@
+/* Print stylesheet for A Delver's Guide (docs/manual.md -> manual.pdf). */
+
+:root {
+  --ink: #1b1e23;
+  --muted: #5b6270;
+  --paper: #fffdf8;
+  --panel: #f4efe3;
+  --panel-2: #eee7d7;
+  --rule: #d8cfbd;
+  --crimson: #8b2f2f;
+  --teal: #1f5b5d;
+  --gold: #9a6a1e;
+  --night: #14201f;
+  --cream: #f5ecd9;
+}
+
+@page {
+  size: A4;
+  margin: 17mm 17mm 18mm;
+}
+
+@page :first {
+  margin: 0;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+html {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+body {
+  margin: 0 auto;
+  background: var(--paper);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 10.25pt;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+}
+
+/* ---------- Cover ---------- */
+
+.cover {
+  position: relative;
+  width: 210mm;
+  height: 297mm;
+  padding: 24mm 22mm 18mm;
+  overflow: hidden;
+  color: var(--cream);
+  background:
+    radial-gradient(circle at 84% 12%, rgba(154, 106, 30, 0.25), transparent 36%),
+    radial-gradient(circle at 10% 88%, rgba(31, 91, 93, 0.35), transparent 42%),
+    var(--night);
+  break-after: page;
+  page-break-after: always;
+}
+
+.cover::before {
+  content: "";
+  position: absolute;
+  inset: 9mm;
+  border: 0.35mm solid rgba(245, 236, 217, 0.28);
+  pointer-events: none;
+}
+
+.cover-kicker {
+  position: relative;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 8.5pt;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #d8b36b;
+}
+
+.cover h1 {
+  position: relative;
+  margin: 16mm 0 1mm;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 54pt;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+  color: #fff8e8;
+}
+
+.cover h1 .at {
+  color: #e0ad4c;
+  font-family: Consolas, "Courier New", monospace;
+  font-weight: 400;
+}
+
+.cover-subtitle {
+  position: relative;
+  margin: 5mm 0 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 27pt;
+  font-style: italic;
+  line-height: 1.1;
+  color: #f1d9a6;
+}
+
+.cover-tagline {
+  position: relative;
+  margin: 4mm 0 0;
+  max-width: 132mm;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 11.5pt;
+  line-height: 1.5;
+  color: rgba(245, 236, 217, 0.82);
+}
+
+.terminal {
+  position: relative;
+  margin-top: 17mm;
+  padding: 5mm 6mm 5.5mm;
+  border: 0.35mm solid rgba(245, 236, 217, 0.24);
+  border-radius: 2.5mm;
+  background: rgba(4, 11, 11, 0.62);
+  box-shadow: 0 4mm 12mm rgba(0, 0, 0, 0.25);
+  font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  font-size: 8.6pt;
+  line-height: 1.45;
+  white-space: pre;
+  color: #d9d2c0;
+}
+
+.terminal .dim { color: #87938d; }
+.terminal .player { color: #ffe6a6; font-weight: 700; }
+.terminal .gold { color: #e0ad4c; }
+.terminal .teal { color: #79c8c1; }
+.terminal .red { color: #e1847d; }
+
+.cover-foot {
+  position: absolute;
+  right: 22mm;
+  bottom: 17mm;
+  left: 22mm;
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 8.5pt;
+  letter-spacing: 0.04em;
+  color: rgba(245, 236, 217, 0.65);
+}
+
+/* ---------- Contents ---------- */
+
+.toc {
+  break-after: page;
+  page-break-after: always;
+  padding-top: 8mm;
+}
+
+.toc-kicker {
+  margin: 0 0 3mm;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 8.5pt;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--crimson);
+}
+
+.toc h2 {
+  margin: 0 0 8mm;
+  padding: 0 0 4mm;
+  border: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 30pt;
+  font-style: italic;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: toc;
+}
+
+.toc li {
+  counter-increment: toc;
+  display: flex;
+  align-items: baseline;
+  gap: 3mm;
+  padding: 2.4mm 0;
+  border-bottom: 0.2mm dotted var(--rule);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 11.2pt;
+}
+
+.toc li::before {
+  content: counter(toc, decimal-leading-zero);
+  min-width: 8mm;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 9pt;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.toc a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.toc-note {
+  margin-top: 12mm;
+  padding: 5mm 6mm;
+  border-left: 1.2mm solid var(--teal);
+  background: var(--panel);
+  font-size: 9.6pt;
+  color: #39404a;
+}
+
+.toc-note strong {
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 8pt;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+
+/* ---------- Body ---------- */
+
+main {
+  display: block;
+}
+
+h2 {
+  margin: 9mm 0 3.2mm;
+  padding-bottom: 1.8mm;
+  border-bottom: 0.45mm solid var(--crimson);
+  color: var(--ink);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 17.5pt;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  line-height: 1.16;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+h2:first-child {
+  margin-top: 0;
+}
+
+/* Start the "Starting a Run" chapter on a fresh page so the class table,
+   its notes, and the class-path section stay together. */
+main > h2:nth-of-type(2) {
+  margin-top: 0;
+  break-before: page;
+  page-break-before: always;
+}
+
+h3 {
+  margin: 5.8mm 0 1.7mm;
+  color: var(--teal);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 11.3pt;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  line-height: 1.25;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+/* Keep a chapter/topic opening paragraph with the list or table that follows,
+   without chaining an unrelated section heading onto it. */
+h2 + p:has(+ ul),
+h3 + p:has(+ ul),
+h3 + p:has(+ table),
+h2 + p:has(+ table) {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+p {
+  margin: 0 0 2.55mm;
+  orphans: 3;
+  widows: 3;
+}
+
+strong {
+  color: #111418;
+  font-weight: 700;
+}
+
+em {
+  font-style: italic;
+}
+
+a {
+  color: var(--teal);
+}
+
+code,
+kbd {
+  display: inline-block;
+  padding: 0.15mm 1.05mm 0.05mm;
+  border: 0.18mm solid #d8cdb9;
+  border-radius: 0.9mm;
+  background: #f5f0e5;
+  color: #602222;
+  font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  font-size: 0.9em;
+  font-weight: 600;
+  line-height: 1.22;
+  white-space: nowrap;
+}
+
+ul,
+ol {
+  margin: 1.2mm 0 2.5mm;
+  padding-left: 6.2mm;
+}
+
+li {
+  margin: 0 0 1.35mm;
+  padding-left: 0.8mm;
+  break-inside: avoid;
+}
+
+li::marker {
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+blockquote {
+  margin: 2.6mm 0 3.8mm;
+  padding: 2.7mm 4.5mm 2.7mm 4.8mm;
+  border-left: 1.2mm solid var(--gold);
+  border-radius: 0 1.5mm 1.5mm 0;
+  background: var(--panel);
+  color: #323842;
+  font-size: 9.7pt;
+  line-height: 1.45;
+  break-inside: avoid;
+}
+
+blockquote p {
+  margin: 0;
+}
+
+blockquote p + p {
+  margin-top: 2mm;
+  padding-top: 2mm;
+  border-top: 0.2mm solid rgba(154, 106, 30, 0.3);
+}
+
+blockquote strong {
+  color: #6e4a13;
+}
+
+/* ---------- Tables ---------- */
+
+table {
+  width: 100%;
+  margin: 2.2mm 0 3.8mm;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 8.3pt;
+  line-height: 1.3;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+thead {
+  display: table-header-group;
+}
+
+th {
+  padding: 1.35mm 2mm;
+  border-bottom: 0.45mm solid var(--teal);
+  background: #e9f0ed;
+  color: #173f41;
+  font-weight: 700;
+  text-align: left;
+  vertical-align: bottom;
+}
+
+td {
+  padding: 1.1mm 2mm;
+  border-bottom: 0.18mm solid var(--rule);
+  vertical-align: top;
+}
+
+tbody tr:nth-child(even) td {
+  background: #faf7ef;
+}
+
+td:first-child,
+th:first-child {
+  font-weight: 650;
+}
+
+td code,
+th code {
+  padding: 0.05mm 0.85mm;
+  font-size: 0.92em;
+}
+
+td[style*="center"],
+th[style*="center"] {
+  text-align: center;
+}
+
+/* ---------- Screen-only preview framing ---------- */
+
+@media screen {
+  html {
+    padding: 10mm 0;
+    background: #d9d5cc;
+  }
+
+  body {
+    width: 210mm;
+    box-shadow: 0 3mm 18mm rgba(0, 0, 0, 0.22);
+  }
+
+  main {
+    padding: 17mm 17mm 18mm;
+  }
+
+  .toc {
+    padding: 25mm 17mm 18mm;
+  }
+}
