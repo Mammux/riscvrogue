@@ -69,8 +69,10 @@ const MYTH_FOOD_SATIETY: i32 = 250;
 const MESSAGE_LINES: usize = 3;
 const MESSAGE_WIDTH: usize = 78;
 
+#[derive(Clone, Debug)]
 struct DisplayLine {
     text: alloc::string::String,
+    current_turn: bool,
 }
 const MONSTER_PAGE_SIZE: usize = 18;
 const MESSAGE_HISTORY: usize = 64;
@@ -454,6 +456,10 @@ pub struct DungeonState {
     pub(crate) messages: Vec<Vec<u8>>,
     pub(crate) message_shown: usize,
     pub(crate) message_line_offset: usize,
+    /// Page back through messages from before the current action; 0 is live.
+    pub(crate) message_history_page: usize,
+    /// Quantity prefix typed into a quantity-aware item prompt; 0 means one.
+    pub(crate) item_prompt_count: u32,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
     pub(crate) save_quit_prompt: bool,
@@ -490,6 +496,8 @@ pub struct DungeonState {
     pub(crate) challenge_seed: u64,
     pub(crate) seed_input: Option<Vec<u8>>,
     pub(crate) perk_screen: bool,
+    /// Whether the current equip prompt opened the inventory itself.
+    pub(crate) equip_opened_inventory: bool,
 }
 
 impl DungeonState {
@@ -626,6 +634,8 @@ impl DungeonState {
             messages: vec![b"Welcome to the dungeon.".to_vec()],
             message_shown: 0,
             message_line_offset: 0,
+            message_history_page: 0,
+            item_prompt_count: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
             save_quit_prompt: false,
@@ -662,6 +672,7 @@ impl DungeonState {
             challenge_seed: 0,
             seed_input: None,
             perk_screen: false,
+            equip_opened_inventory: false,
         };
         state.place_plot_sites(&rooms);
         state
@@ -1416,6 +1427,7 @@ impl DungeonState {
     }
 
     fn set_message(&mut self, text: &str) {
+        self.message_history_page = 0;
         self.message_serial = self.message_serial.wrapping_add(1);
         self.messages.push(text.as_bytes().to_vec());
         if self.messages.len() > MESSAGE_HISTORY {
@@ -1446,52 +1458,133 @@ impl DungeonState {
         }
     }
 
-    fn flowed_message_lines(&self) -> Vec<alloc::string::String> {
-        let mut lines: Vec<alloc::string::String> = Vec::new();
+    /// Index of the first message produced during the current player action.
+    fn current_action_message_start(&self) -> usize {
+        let count = self.message_serial.saturating_sub(self.action_serial);
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        self.messages.len().saturating_sub(count)
+    }
+
+    fn flowed_message_lines_range(&self, start: usize, end: usize) -> Vec<DisplayLine> {
+        let mut lines: Vec<DisplayLine> = Vec::new();
         let mut current = alloc::string::String::new();
-        let start = self.message_shown.min(self.messages.len());
-        for bytes in &self.messages[start..] {
+        let mut current_turn = false;
+        let start = start.min(self.messages.len());
+        let end = end.min(self.messages.len()).max(start);
+        let current_start = self.current_action_message_start();
+        for (offset, bytes) in self.messages[start..end].iter().enumerate() {
+            let is_current = start + offset >= current_start;
             let text = core::str::from_utf8(bytes).unwrap_or("");
             for word in text.split_whitespace() {
                 if word.len() > MESSAGE_WIDTH {
                     if !current.is_empty() {
-                        lines.push(core::mem::take(&mut current));
+                        lines.push(DisplayLine {
+                            text: core::mem::take(&mut current),
+                            current_turn,
+                        });
                     }
                     let mut chunk = alloc::string::String::new();
                     for ch in word.chars() {
                         if chunk.len() + ch.len_utf8() > MESSAGE_WIDTH {
-                            lines.push(core::mem::take(&mut chunk));
+                            lines.push(DisplayLine {
+                                text: core::mem::take(&mut chunk),
+                                current_turn: is_current,
+                            });
                         }
                         chunk.push(ch);
                     }
                     if !chunk.is_empty() {
-                        lines.push(chunk);
+                        lines.push(DisplayLine {
+                            text: chunk,
+                            current_turn: is_current,
+                        });
                     }
                     continue;
                 }
                 if !current.is_empty() && current.len() + 1 + word.len() > MESSAGE_WIDTH {
-                    lines.push(core::mem::take(&mut current));
+                    lines.push(DisplayLine {
+                        text: core::mem::take(&mut current),
+                        current_turn,
+                    });
                 }
                 if !current.is_empty() {
                     current.push(' ');
+                    current_turn = current_turn && is_current;
+                } else {
+                    current_turn = is_current;
                 }
                 current.push_str(word);
             }
         }
         if !current.is_empty() {
-            lines.push(current);
+            lines.push(DisplayLine {
+                text: current,
+                current_turn,
+            });
         }
         lines
     }
 
+    fn flowed_message_lines(&self) -> Vec<DisplayLine> {
+        let start = self.message_shown.min(self.messages.len());
+        self.flowed_message_lines_range(start, self.messages.len())
+    }
+
+    fn history_message_lines(&self) -> Vec<DisplayLine> {
+        let end = self.message_shown.min(self.messages.len());
+        self.flowed_message_lines_range(0, end)
+    }
+
+    fn history_page_count(&self) -> usize {
+        let lines = self.history_message_lines().len();
+        (lines + MESSAGE_LINES - 1) / MESSAGE_LINES
+    }
+
+    fn history_page_window(&self) -> Vec<DisplayLine> {
+        if self.message_history_page == 0 {
+            return Vec::new();
+        }
+        let lines = self.history_message_lines();
+        let total = lines.len();
+        let skip_back = self
+            .message_history_page
+            .saturating_sub(1)
+            .saturating_mul(MESSAGE_LINES);
+        let end = total.saturating_sub(skip_back);
+        let start = end.saturating_sub(MESSAGE_LINES);
+        lines[start..end].to_vec()
+    }
+
+    fn scroll_message_history_back(&mut self) {
+        let pages = self.history_page_count();
+        if pages == 0 {
+            return;
+        }
+        if self.message_history_page == 0 {
+            self.message_history_page = 1;
+        } else if self.message_history_page < pages {
+            self.message_history_page += 1;
+        }
+    }
+
+    fn scroll_message_history_forward(&mut self) {
+        if self.message_history_page > 1 {
+            self.message_history_page -= 1;
+        } else {
+            self.message_history_page = 0;
+        }
+    }
+
     fn wrapped_message_page(&self) -> (Vec<DisplayLine>, bool) {
+        if self.message_history_page > 0 {
+            let lines = self.history_page_window();
+            if !lines.is_empty() {
+                return (lines, false);
+            }
+        }
         let all_lines = self.flowed_message_lines();
         let offset = self.message_line_offset.min(all_lines.len());
-        let lines: Vec<DisplayLine> = all_lines
-            .into_iter()
-            .skip(offset)
-            .map(|text| DisplayLine { text })
-            .collect();
+        let lines: Vec<DisplayLine> = all_lines.into_iter().skip(offset).collect();
         let more = lines.len() > MESSAGE_LINES;
         (lines, more)
     }
@@ -1519,10 +1612,99 @@ impl DungeonState {
         }
     }
 
+    fn prompt_accepts_count(prompt: ItemPrompt) -> bool {
+        matches!(prompt, ItemPrompt::Drop | ItemPrompt::Cook)
+    }
+
+    pub(crate) fn item_prompt_text(prompt: ItemPrompt, count: u32) -> alloc::string::String {
+        match prompt {
+            ItemPrompt::Drop if count > 0 => {
+                alloc::format!("Drop {} of which carried item? [a-z or $]", count)
+            }
+            ItemPrompt::Cook if count > 0 => {
+                alloc::format!("Cook {} of which raw meat? [a-z, Esc cancels]", count)
+            }
+            ItemPrompt::Equip => alloc::string::String::from("Equip which item? [a-z]"),
+            ItemPrompt::Unequip => alloc::string::String::from("Unequip which? [a-z]"),
+            ItemPrompt::Drop => {
+                alloc::string::String::from("Drop which carried item? [a-z or $]")
+            }
+            ItemPrompt::Apply => alloc::string::String::from("Apply which item? [a-z]"),
+            ItemPrompt::Quaff => alloc::string::String::from("Quaff which potion? [a-z]"),
+            ItemPrompt::ReadScroll => alloc::string::String::from("Read which scroll? [a-z]"),
+            ItemPrompt::IdentifyTarget => {
+                alloc::string::String::from("Identify which item? [a-z]")
+            }
+            ItemPrompt::CastSpell => {
+                alloc::string::String::from("Cast which spell? [letter, ? help]")
+            }
+            ItemPrompt::SpellTarget(_) => alloc::string::String::from("Which direction?"),
+            ItemPrompt::Eat => alloc::string::String::from("Eat which food? [a-z]"),
+            ItemPrompt::Examine => alloc::string::String::from("Examine which item? [a-z]"),
+            ItemPrompt::Pickup => alloc::string::String::from("Pick up which item? [a-z]"),
+            ItemPrompt::Monster => {
+                alloc::string::String::from("Which monster? [a-r] < >")
+            }
+            ItemPrompt::SurveyCairn => {
+                alloc::string::String::from("Survey cairn: [k]it or [b]earings?")
+            }
+            ItemPrompt::TollHouse => {
+                alloc::string::String::from("Toll house: [p]ay or [r]efuse?")
+            }
+            ItemPrompt::Cellar => {
+                alloc::string::String::from("Cellar: [d]rink or [t]ake bottle?")
+            }
+            ItemPrompt::ShopMenu => {
+                alloc::string::String::from("Buy which item? [a-z] s sell")
+            }
+            ItemPrompt::ShopSell => alloc::string::String::from("Sell which item? [a-z]"),
+            ItemPrompt::Train => alloc::string::String::from("Train which skill? [m/r/a/s]"),
+            ItemPrompt::Brew => alloc::string::String::from("Brew which recipe? [a-z]"),
+            ItemPrompt::PutJar => alloc::string::String::from("Put into which jar? [a-z]"),
+            ItemPrompt::PutJarItem(_) => alloc::string::String::from("Put which item? [a-z]"),
+            ItemPrompt::GetJar => alloc::string::String::from("Get from which jar? [a-z]"),
+            ItemPrompt::GetJarItem(_) => alloc::string::String::from("Take which item? [a-z]"),
+            ItemPrompt::Butcher => alloc::string::String::from("Butcher which corpse? [a-z]"),
+            ItemPrompt::Cook => {
+                alloc::string::String::from("Cook which raw meat? [a-z, Esc cancels]")
+            }
+        }
+    }
+
     fn handle_item_prompt(&mut self, key: GameKey) {
+        if let Some(prompt) = self.item_prompt {
+            if Self::prompt_accepts_count(prompt) {
+                if let Some(ch) = Self::command_char(key) {
+                    if ch.is_ascii_digit() {
+                        if !(self.item_prompt_count == 0 && ch == b'0') {
+                            self.item_prompt_count = self
+                                .item_prompt_count
+                                .saturating_mul(10)
+                                .saturating_add((ch - b'0') as u32)
+                                .min(999);
+                            let text = Self::item_prompt_text(prompt, self.item_prompt_count);
+                            self.replace_message(&text);
+                        }
+                        return;
+                    }
+                    if matches!(ch, 0x08 | 0x7f) && self.item_prompt_count > 0 {
+                        self.item_prompt_count /= 10;
+                        let text = Self::item_prompt_text(prompt, self.item_prompt_count);
+                        self.replace_message(&text);
+                        return;
+                    }
+                }
+            }
+        }
         let Some(prompt) = self.item_prompt.take() else {
             return;
         };
+        let count = if self.item_prompt_count == 0 {
+            1
+        } else {
+            self.item_prompt_count
+        };
+        self.item_prompt_count = 0;
         self.pickup_list = false;
         self.monster_list = false;
         self.begin_action();
@@ -1626,11 +1808,12 @@ impl DungeonState {
                     self.set_message("Cancelled.");
                     return;
                 }
-                if self.cook_raw_meat(letter) {
+                if self.cook_raw_meat_count(letter, count) {
                     self.end_turn();
                 } else {
                     self.item_prompt = Some(ItemPrompt::Cook);
-                    self.replace_message("Cook which raw meat? [a-z, Esc cancels]");
+                    let text = Self::item_prompt_text(ItemPrompt::Cook, 0);
+                    self.replace_message(&text);
                 }
             }
             ItemPrompt::Train => {
@@ -1768,6 +1951,10 @@ impl DungeonState {
                         .map(|gear| Self::equip_turn_cost(gear.kind))
                         .unwrap_or(1);
                     if self.equip_carried(index) {
+                        if self.equip_opened_inventory {
+                            self.options.inventory_open = false;
+                            self.equip_opened_inventory = false;
+                        }
                         self.advance_action_turns(turns);
                     }
                 }
@@ -1801,11 +1988,11 @@ impl DungeonState {
                 let dropped = if self.jar_index_for_letter(letter).is_some() {
                     self.drop_jar(letter)
                 } else if self.potion_stack_for_letter(letter).is_some() {
-                    self.drop_one_potion(letter)
+                    self.drop_n_potion(letter, count)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
-                    self.drop_one_scroll(letter)
+                    self.drop_n_scroll(letter, count)
                 } else if self.food_stack_for_letter(letter).is_some() {
-                    self.drop_one_food(letter)
+                    self.drop_n_food(letter, count)
                 } else if let Some(index) = self.carried_index_for_letter(letter) {
                     self.drop_inventory_index(index)
                 } else {
@@ -2549,6 +2736,7 @@ impl DungeonState {
     fn begin_action(&mut self) {
         self.message_shown = self.messages.len();
         self.message_line_offset = 0;
+        self.message_history_page = 0;
         self.action_serial = self.message_serial;
     }
 
@@ -2571,6 +2759,7 @@ impl DungeonState {
     }
 
     fn close_overlays_for_extended_command(&mut self) {
+        self.item_prompt_count = 0;
         self.options.inventory_open = false;
         self.options.menu_open = false;
         self.options.help_open = false;
@@ -2677,6 +2866,25 @@ impl DungeonState {
             self.make_noise((self.px, self.py), radius);
             self.end_turn();
             return;
+        }
+        match self.tiles[index] {
+            TILE_CHEST => {
+                self.set_message("There is a large chest there; use #loot to open it.");
+                return;
+            }
+            TILE_STATUE => {
+                self.set_message("A stone statue blocks your way.");
+                return;
+            }
+            TILE_GRAVE => {
+                self.set_message("A gravestone blocks your way.");
+                return;
+            }
+            TILE_CAMPFIRE => {
+                self.set_message("A campfire blocks your way.");
+                return;
+            }
+            _ => {}
         }
         if self.is_walkable(nx as i32, ny as i32) {
             self.px = nx;
@@ -3169,7 +3377,6 @@ impl GameState for DungeonState {
 
         if self.choosing_class {
             if self.perk_screen {
-                self.render_perk_screen(ctx);
                 if let Some(key) = ctx.poll_key() {
                     let before = crate::save::encode_options(&self.options);
                     self.handle_perk_key(key);
@@ -3178,47 +3385,75 @@ impl GameState for DungeonState {
                         let _ = ctx.console_mut().save_options(&after);
                     }
                 }
+                if self.perk_screen {
+                    self.render_perk_screen(ctx);
+                } else {
+                    self.render_class_select(ctx);
+                }
                 return TickResult::Continue;
             }
-            self.render_class_select(ctx);
+            let mut started = false;
             if let Some(key) = ctx.poll_key() {
                 if self.seed_input.is_some() {
                     self.handle_seed_entry_key(key);
-                    return TickResult::Continue;
-                }
-                match key {
-                    GameKey::Char(b'k') | GameKey::Char(b'K') | GameKey::Move { dx: 0, dy: -1 } => {
-                        self.perk_screen = true;
-                        return TickResult::Continue;
-                    }
-                    GameKey::Char(b'e') | GameKey::Char(b'E') => {
-                        self.seed_input = Some(Vec::new());
-                        return TickResult::Continue;
-                    }
-                    GameKey::Char(b'1'..=b'4') => {
-                        if let GameKey::Char(ch) = key {
-                            let index = (ch - b'1') as usize;
-                            let _ = self.start_featured_challenge(index);
+                } else {
+                    match key {
+                        GameKey::Char(b'k')
+                        | GameKey::Char(b'K')
+                        | GameKey::Move { dx: 0, dy: -1 } => {
+                            self.perk_screen = true;
                         }
-                        return TickResult::Continue;
+                        GameKey::Char(b'e') | GameKey::Char(b'E') => {
+                            self.seed_input = Some(Vec::new());
+                        }
+                        GameKey::Char(b'1'..=b'4') => {
+                            if let GameKey::Char(ch) = key {
+                                let index = (ch - b'1') as usize;
+                                let _ = self.start_featured_challenge(index);
+                            }
+                        }
+                        _ => {
+                            let class = match key {
+                                GameKey::Char(b'w') | GameKey::Char(b'W') => {
+                                    Some(CharacterClass::Warrior)
+                                }
+                                GameKey::Char(b'r') | GameKey::Char(b'R') => {
+                                    Some(CharacterClass::Rogue)
+                                }
+                                GameKey::Char(b'p') | GameKey::Char(b'P') => {
+                                    Some(CharacterClass::Paladin)
+                                }
+                                GameKey::Char(b'c') | GameKey::Char(b'C') => {
+                                    Some(CharacterClass::Cleric)
+                                }
+                                GameKey::Char(b'z') | GameKey::Char(b'Z') => {
+                                    Some(CharacterClass::Wizard)
+                                }
+                                GameKey::Char(b'a') | GameKey::Char(b'A') => {
+                                    Some(CharacterClass::Ranger)
+                                }
+                                GameKey::Char(b'm') | GameKey::Char(b'M') => {
+                                    Some(CharacterClass::Bard)
+                                }
+                                GameKey::Char(b'd') | GameKey::Char(b'D') => {
+                                    Some(CharacterClass::Druid)
+                                }
+                                _ => None,
+                            };
+                            if let Some(class) = class {
+                                self.select_class(class);
+                                started = true;
+                            }
+                        }
                     }
-                    _ => {}
                 }
-                let class = match key {
-                    GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
-                    GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),
-                    GameKey::Char(b'p') | GameKey::Char(b'P') => Some(CharacterClass::Paladin),
-                    GameKey::Char(b'c') | GameKey::Char(b'C') => Some(CharacterClass::Cleric),
-                    GameKey::Char(b'z') | GameKey::Char(b'Z') => Some(CharacterClass::Wizard),
-                    GameKey::Char(b'a') | GameKey::Char(b'A') => Some(CharacterClass::Ranger),
-                    GameKey::Char(b'm') | GameKey::Char(b'M') => Some(CharacterClass::Bard),
-                    GameKey::Char(b'd') | GameKey::Char(b'D') => Some(CharacterClass::Druid),
-                    _ => None,
-                };
-                if let Some(class) = class {
-                    self.select_class(class);
-                    self.render_current(ctx);
-                }
+            }
+            if started {
+                self.render_current(ctx);
+            } else if self.perk_screen {
+                self.render_perk_screen(ctx);
+            } else if self.choosing_class {
+                self.render_class_select(ctx);
             }
             return TickResult::Continue;
         }
@@ -3267,14 +3502,43 @@ impl GameState for DungeonState {
                 self.record_death_and_store(ctx.console_mut());
             }
             self.render_dead(ctx);
-            return if ctx.poll_key().is_some() {
-                TickResult::Quit
-            } else {
-                TickResult::Continue
-            };
+            if matches!(
+                ctx.poll_key(),
+                Some(GameKey::Char(b'q')) | Some(GameKey::Char(b'Q'))
+            ) {
+                let mut next_seed = ((self.rng.next_u32() as u64) << 32)
+                    | self.rng.next_u32() as u64;
+                if next_seed == 0 {
+                    next_seed = 1;
+                }
+                self.restart_with_seed(next_seed);
+                self.render_class_select(ctx);
+            }
+            return TickResult::Continue;
         }
 
         let key = ctx.poll_key();
+
+        if matches!(&key, Some(GameKey::MessageHistoryBack)) {
+            self.scroll_message_history_back();
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+        if matches!(&key, Some(GameKey::MessageHistoryForward)) {
+            self.scroll_message_history_forward();
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+        if self.message_history_page > 0 {
+            if matches!(&key, Some(GameKey::Char(0x1b))) {
+                self.message_history_page = 0;
+                self.render_current(ctx);
+                return TickResult::Continue;
+            }
+            if key.is_some() {
+                self.message_history_page = 0;
+            }
+        }
 
         // A full message page waits for acknowledgement before another
         // command can be issued, just like Hack/NetHack's --more-- prompt.
@@ -3316,6 +3580,7 @@ impl GameState for DungeonState {
                         || self.note_edit.is_some()
                         || self.travel_choices.is_some();
                     let cancelling_fire = self.fire_mode;
+                    self.item_prompt_count = 0;
                     self.options.menu_open = false;
                     self.options.inventory_open = false;
                     self.options.help_open = false;
@@ -3457,7 +3722,9 @@ impl GameState for DungeonState {
                 self.options.inventory_open = false;
                 self.options.help_open = false;
             } else {
+                let inventory_was_open = self.options.inventory_open;
                 self.begin_action();
+                self.options.help_open = false;
                 if !matches!(
                     key,
                     GameKey::Char(b'i') | GameKey::Char(b'e') | GameKey::Char(b'T')
@@ -3511,6 +3778,7 @@ impl GameState for DungeonState {
                         self.replace_message("Eat which food? [a-z]");
                     }
                     GameKey::Char(b'w') | GameKey::Char(b'W') => {
+                        self.equip_opened_inventory = !inventory_was_open;
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Equip);
                         self.replace_message("Equip which carried item? [a-z]");
@@ -3571,9 +3839,11 @@ impl GameState for DungeonState {
                         }
                     }
                     GameKey::Char(b'd') => {
+                        self.item_prompt_count = 0;
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
-                        self.replace_message("Drop which carried item? [a-z or $]");
+                        let text = Self::item_prompt_text(ItemPrompt::Drop, 0);
+                        self.replace_message(&text);
                     }
                     GameKey::Char(b'.') => {
                         self.set_message("You wait.");
@@ -3629,7 +3899,11 @@ impl GameState for DungeonState {
                             self.set_message("No save data found.");
                         }
                     }
-                    GameKey::Options | GameKey::Char(_) | GameKey::Unknown => {}
+                    GameKey::Options
+                    | GameKey::Char(_)
+                    | GameKey::MessageHistoryBack
+                    | GameKey::MessageHistoryForward
+                    | GameKey::Unknown => {}
                 }
                 if !reloaded {
                     self.finish_action();

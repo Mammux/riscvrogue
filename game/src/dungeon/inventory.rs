@@ -337,7 +337,7 @@ impl DungeonState {
         }
     }
 
-    pub(super) fn drop_one_potion(&mut self, letter: u8) -> bool {
+    pub(super) fn drop_n_potion(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self
             .potion_stacks
             .iter()
@@ -347,22 +347,49 @@ impl DungeonState {
         };
         let kind = self.potion_stacks[index].kind;
         let myth_id = self.potion_stacks[index].myth_id;
-        self.potion_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.potion_stacks[index].count as u32) as u16;
+        self.potion_stacks[index].count -= amount;
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { blessing: Blessing::Uncursed, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
+        for _ in 0..amount {
+            self.items.push(Item {
+                blessing: Blessing::Uncursed,
+                x: self.px,
+                y: self.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id,
+            });
+        }
         let msg = if let Some(def) = myth_def(myth_id) {
-            alloc::format!("You drop {}.", def.name)
-        } else {
+            if amount == 1 {
+                alloc::format!("You drop {}.", def.name)
+            } else {
+                alloc::format!("You drop {} {}.", amount, def.name)
+            }
+        } else if amount == 1 {
             alloc::format!("You drop a {}.", kind.name())
+        } else {
+            alloc::format!("You drop {} {}.", amount, kind.plural_name())
         };
         self.set_message(&msg);
-        self.record_debug(alloc::format!("Player dropped {}.", if myth_def(myth_id).is_some() { msg.trim_start_matches("You drop ").trim_end_matches('.') } else { kind.name() }));
+        let dropped_name = myth_def(myth_id)
+            .map(|def| alloc::string::String::from(def.name))
+            .unwrap_or_else(|| alloc::string::String::from(kind.name()));
+        self.record_debug(alloc::format!(
+            "Player dropped {} {}.",
+            amount, dropped_name
+        ));
         true
     }
 
-    pub(super) fn drop_one_scroll(&mut self, letter: u8) -> bool {
+    pub(super) fn drop_n_scroll(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self
             .scroll_stacks
             .iter()
@@ -371,27 +398,49 @@ impl DungeonState {
             return false;
         };
         let kind = self.scroll_stacks[index].kind;
-        self.scroll_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.scroll_stacks[index].count as u32) as u16;
+        self.scroll_stacks[index].count -= amount;
         if self.scroll_stacks[index].count == 0 {
             self.scroll_stacks.remove(index);
         }
-        self.items.push(Item {
-            blessing: Blessing::Uncursed,
-            x: self.px,
-            y: self.py,
-            kind,
-            amount: 0,
-            bonus: 0, bonus_known: false,
-            unique: 0,
-            myth_id: 0,
-        });
-        let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
-        self.set_message(&alloc::format!("You drop a {}.", label));
-        self.record_debug(alloc::format!("Player dropped {}.", label));
+        for _ in 0..amount {
+            self.items.push(Item {
+                blessing: Blessing::Uncursed,
+                x: self.px,
+                y: self.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id: 0,
+            });
+        }
+        let identified = self.is_scroll_identified(kind);
+        let label = self.scroll_display_name(kind, identified);
+        if amount == 1 {
+            self.set_message(&alloc::format!("You drop a {}.", label));
+        } else {
+            let stack = ScrollStack {
+                kind,
+                count: amount,
+                letter,
+            };
+            self.set_message(&alloc::format!(
+                "You drop {}.",
+                self.scroll_stack_name(stack)
+            ));
+        }
+        self.record_debug(alloc::format!(
+            "Player dropped {} {}.",
+            amount, label
+        ));
         true
     }
 
-    pub(super) fn drop_one_food(&mut self, letter: u8) -> bool {
+    pub(super) fn drop_n_food(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self
             .food_stacks
             .iter()
@@ -401,27 +450,51 @@ impl DungeonState {
         };
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
-        self.food_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.food_stacks[index].count as u32) as u16;
+        self.food_stacks[index].count -= amount;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
         }
-        self.items.push(Item {
-            blessing: Blessing::Uncursed,
-            x: self.px,
-            y: self.py,
-            kind,
-            amount: 0,
-            bonus: 0, bonus_known: false,
-            unique: 0,
-            myth_id,
-        });
+        for _ in 0..amount {
+            self.items.push(Item {
+                blessing: Blessing::Uncursed,
+                x: self.px,
+                y: self.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id,
+            });
+        }
         if let Some(def) = myth_def(myth_id) {
-            self.set_message(&alloc::format!("You drop {}.", def.name));
-            self.record_debug(alloc::format!("Player dropped {}.", def.name));
-        } else {
+            if amount == 1 {
+                self.set_message(&alloc::format!("You drop {}.", def.name));
+            } else {
+                self.set_message(&alloc::format!("You drop {} {}.", amount, def.name));
+            }
+            self.record_debug(alloc::format!(
+                "Player dropped {} {}.",
+                amount, def.name
+            ));
+        } else if amount == 1 {
             let label = alloc::format!("{} {}", kind.article(), kind.name());
             self.set_message(&alloc::format!("You drop {}.", label));
             self.record_debug(alloc::format!("Player dropped {}.", label));
+        } else {
+            self.set_message(&alloc::format!(
+                "You drop {} {}.",
+                amount,
+                kind.plural_name()
+            ));
+            self.record_debug(alloc::format!(
+                "Player dropped {} {}.",
+                amount,
+                kind.plural_name()
+            ));
         }
         true
     }
@@ -697,339 +770,301 @@ impl DungeonState {
             .copied()?;
 
         let kind = gear.kind;
+        let mut text = alloc::string::String::new();
         let lore_note = if gear.myth_id > 0 {
             alloc::format!(" {}", self.mythic_lore_line(gear.myth_id))
         } else {
             alloc::string::String::new()
         };
-        let mut text = alloc::string::String::new();
-        let mut parts = alloc::string::String::new();
+        let known_bonus = gear.is_named() || gear.bonus_known;
 
+        // Lore and identity for named items.
+        let subject = if gear.unique > 0 || gear.myth_id > 0 {
+            if let Some(def) = unique_def(gear.unique) {
+                text.push_str(def.description);
+                text.push(' ');
+            } else if let Some(def) = gear.myth_def() {
+                text.push_str(def.description);
+                text.push(' ');
+            }
+            gear.message_name()
+        } else if known_bonus && gear.bonus > 0 {
+            alloc::format!("{} +{}", kind.name(), gear.bonus)
+        } else {
+            alloc::string::String::from(kind.name())
+        };
+        let magic_prefix = if kind.is_magic() && !kind.is_jewelry() {
+            "magical "
+        } else {
+            ""
+        };
+        let named_kind = if gear.unique > 0 {
+            Some("unique")
+        } else if gear.myth_id > 0 {
+            Some("legendary")
+        } else {
+            None
+        };
+
+        // Attribute, light, speed, search and hunger effects.
+        let mut effects = alloc::string::String::new();
         let attributes = gear.attribute_bonuses();
         let names = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
+        let mut attr_parts = alloc::string::String::new();
         for (index, bonus) in attributes.iter().enumerate() {
             if *bonus != 0 {
-                if !parts.is_empty() {
-                    parts.push_str(", ");
+                if !attr_parts.is_empty() {
+                    attr_parts.push_str(", ");
                 }
-                parts.push_str(&alloc::format!("{} {:+}", names[index], bonus));
+                attr_parts.push_str(&alloc::format!("{} {:+}", names[index], bonus));
             }
         }
-        if !parts.is_empty() {
-            text.push_str(&alloc::format!("It grants {}. ", parts));
+        if !attr_parts.is_empty() {
+            effects.push_str(&alloc::format!("It grants {}. ", attr_parts));
         }
         if gear.sight_bonus() > 0 {
             let squares = if gear.sight_bonus() == 1 { "square" } else { "squares" };
-            text.push_str(&alloc::format!(
+            effects.push_str(&alloc::format!(
                 "It extends light radius by {} {}. ",
                 gear.sight_bonus(),
                 squares
             ));
         }
         if gear.speed_bonus() > 0 {
-            text.push_str(&alloc::format!(
+            effects.push_str(&alloc::format!(
                 "It increases speed by 0.{}. ",
                 gear.speed_bonus()
             ));
         }
         if gear.search_chance() > 0 {
-            text.push_str(&alloc::format!(
+            effects.push_str(&alloc::format!(
                 "It has a {}% chance each turn to search nearby for hidden things. ",
                 gear.search_chance()
             ));
         }
         if gear.hunger_increase_percent() > 0 {
-            text.push_str(&alloc::format!(
+            effects.push_str(&alloc::format!(
                 "It increases hunger rate by {}%. ",
                 gear.hunger_increase_percent()
             ));
         }
+
+        let mut blessing_sentence = alloc::string::String::new();
         if gear.bonus_known {
-            if let Blessing::Blessed(god) = gear.blessing {
-                text.push_str(&alloc::format!(
-                    "It carries the blessing of {}: {}. ",
-                    god.label(),
-                    god.weapon_blessing_help()
-                ));
+            match gear.blessing {
+                Blessing::Blessed(god) => {
+                    let effect = god.weapon_blessing_help();
+                    if effect.starts_with('+') {
+                        blessing_sentence = alloc::format!(
+                            "Because it is blessed by {}, you gain {}.",
+                            god.label(),
+                            effect
+                        );
+                    } else {
+                        blessing_sentence = alloc::format!(
+                            "Because it is blessed by {}, {}.",
+                            god.label(),
+                            effect
+                        );
+                    }
+                }
+                Blessing::Cursed(god) => {
+                    blessing_sentence = alloc::format!("It is cursed by {}.", god.label());
+                }
+                Blessing::Uncursed => {}
             }
         }
-        let blessing_note = if gear.bonus_known {
-            gear.blessing
-                .phrase()
-                .map(|phrase| alloc::format!(" It is {}.", phrase))
-                .unwrap_or_default()
+        let unknown_sentence = if gear.needs_identification() {
+            "Its enhancement bonus and blessing have not been identified. "
         } else {
-            alloc::string::String::new()
+            ""
         };
 
         if kind == ItemKind::Lantern {
             return Some(alloc::format!(
-                "A hand-held lantern that shines in the dark. It extends light radius by 5 squares while carried in a hand.{}",
-                blessing_note
-            ));
+                "This {} extends light radius by 5 squares while carried in a hand. {}{}",
+                subject,
+                blessing_sentence,
+                lore_note.trim_start()
+            )
+            .trim()
+            .into());
         }
 
         if kind.is_weapon() {
             let die = kind.weapon_dice();
             let ability = if kind.weapon_uses_dexterity() { "DEX" } else { "STR" };
-            if gear.unique > 0 {
-                if let Some(def) = unique_def(gear.unique) {
-                    text.push_str(&alloc::format!(
-                        "{} It is {}, a unique {} +{} that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits.",
-                        def.description,
-                        gear.name(),
-                        kind.name(),
-                        gear.bonus,
-                        die.count,
-                        die.sides,
-                        gear.damage_type().label(),
-                        gear.bonus,
-                        kind.critical_multiplier()
-                    ));
-                }
-            } else if let Some(def) = gear.myth_def() {
+            let damage = alloc::format!(
+                "{}d{} {} damage",
+                die.count,
+                die.sides,
+                gear.damage_type().label()
+            );
+            if let Some(named) = named_kind {
                 text.push_str(&alloc::format!(
-                    "{} It is {}, a legendary {} +{} that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits; its ability is {}.",
-                    def.description,
-                    gear.name(),
+                    "{} is a {} {} +{} that deals {}",
+                    subject,
+                    named,
                     kind.name(),
                     gear.bonus,
-                    die.count,
-                    die.sides,
-                    gear.damage_type().label(),
-                    gear.bonus,
-                    kind.critical_multiplier(),
-                    ability
-                ));
-            } else if gear.needs_identification() {
-                let magical = if kind.is_magic() { "magical " } else { "" };
-                text.push_str(&alloc::format!(
-                    "The {}{} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}; its enhancement bonus and blessing have not been identified.",
-                    magical,
-                    gear.name(),
-                    gear.damage_type().label(),
-                    die.count,
-                    die.sides,
-                    gear.damage_type().label(),
-                    kind.critical_multiplier(),
-                    ability
-                ));
-            } else if gear.bonus > 0 {
-                text.push_str(&alloc::format!(
-                    "The magical {} is a {} weapon that deals {}d{} {} damage, adds +{} to hit and damage, and has x{} critical hits; its ability is {}.",
-                    gear.name(),
-                    gear.damage_type().label(),
-                    die.count,
-                    die.sides,
-                    gear.damage_type().label(),
-                    gear.bonus,
-                    kind.critical_multiplier(),
-                    ability
-                ));
-            } else if kind.is_magic() {
-                text.push_str(&alloc::format!(
-                    "The magical {} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}.",
-                    gear.name(),
-                    gear.damage_type().label(),
-                    die.count,
-                    die.sides,
-                    gear.damage_type().label(),
-                    kind.critical_multiplier(),
-                    ability
+                    damage
                 ));
             } else {
                 text.push_str(&alloc::format!(
-                    "The mundane {} is a {} weapon that deals {}d{} {} damage and has x{} critical hits; its ability is {}.",
-                    gear.name(),
-                    gear.damage_type().label(),
-                    die.count,
-                    die.sides,
-                    gear.damage_type().label(),
-                    kind.critical_multiplier(),
-                    ability
+                    "This {}{} deals {}",
+                    magic_prefix,
+                    subject,
+                    damage
                 ));
             }
-            if kind.is_weapon() && gear.damage_type() == DamageType::Fire {
-                text.push_str(" It burns brightly and lights the surrounding squares.");
+            let to_hit = if known_bonus { gear.to_hit_bonus() } else { 0 };
+            if to_hit != 0 {
+                text.push_str(&alloc::format!(", with {:+} to hit and damage", to_hit));
             }
-            text.push_str(&blessing_note);
-            text.push_str(&lore_note);
-            return Some(alloc::string::String::from(text.trim_end()));
+            text.push_str(&alloc::format!(
+                " and x{} critical hits ({}). ",
+                kind.critical_multiplier(),
+                ability
+            ));
+            if gear.damage_type() == DamageType::Fire {
+                text.push_str("It burns brightly and lights the surrounding squares. ");
+            }
+            text.push_str(unknown_sentence);
+            text.push_str(&effects);
+            if !blessing_sentence.is_empty() {
+                text.push_str(&blessing_sentence);
+                text.push(' ');
+            }
+            text.push_str(lore_note.trim_start());
+            return Some(alloc::string::String::from(text.trim()));
         }
 
-        let total_ac = kind.gear_ac() + gear.ac_bonus();
-        let mut myth_intro = gear
-            .myth_def()
-            .map(|def| alloc::format!("{} ", def.description))
-            .unwrap_or_default();
-        myth_intro.push_str(&lore_note);
         if kind.is_jewelry() {
-            let unknown_suffix = if gear.needs_identification() {
-                " Its enhancement bonus and blessing have not been identified."
-            } else {
-                ""
-            };
-            let jewelry_blessing = if gear.bonus_known {
-                gear.blessing
-                    .phrase()
-                    .map(|phrase| alloc::format!(" It is {}.", phrase))
-                    .unwrap_or_default()
-            } else {
-                alloc::string::String::new()
-            };
-            let mut effects = alloc::string::String::new();
-            if total_ac > 0 {
-                effects.push_str(&alloc::format!("{} AC", total_ac));
-            }
-            if !parts.is_empty() {
-                if !effects.is_empty() {
-                    effects.push_str(" and ");
+            let base_ac = kind.gear_ac();
+            if let Some(named) = named_kind {
+                text.push_str(&alloc::format!(
+                    "{} is a {} {}",
+                    subject,
+                    named,
+                    kind.name()
+                ));
+                if base_ac > 0 {
+                    text.push_str(&alloc::format!(" giving {} AC", base_ac));
                 }
-                effects.push_str(&parts);
-            }
-            if gear.hunger_increase_percent() > 0 {
-                if !effects.is_empty() {
-                    effects.push_str(" and ");
-                }
-                effects.push_str(&alloc::format!(
-                    "increases hunger rate by {}%",
-                    gear.hunger_increase_percent()
+                text.push_str(". ");
+            } else if base_ac > 0 {
+                text.push_str(&alloc::format!(
+                    "This {}{} gives {} AC. ",
+                    magic_prefix, subject, base_ac
+                ));
+            } else if !effects.is_empty() || !blessing_sentence.is_empty() {
+                text.push_str(&alloc::format!(
+                    "This {}{} has a magical effect. ",
+                    magic_prefix, subject
+                ));
+            } else {
+                text.push_str(&alloc::format!(
+                    "This {}{} has no magical effect. ",
+                    magic_prefix, subject
                 ));
             }
-            if gear.sight_bonus() > 0 || gear.speed_bonus() > 0 || gear.search_chance() > 0 {
-                return Some(alloc::format!(
-                    "{}{} {}{}{}",
-                    myth_intro,
-                    if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is jewelry.", gear.name()) },
-                    text.trim_end(),
-                    unknown_suffix,
-                    jewelry_blessing
-                ));
+            text.push_str(unknown_sentence);
+            text.push_str(&effects);
+            if !blessing_sentence.is_empty() {
+                text.push_str(&blessing_sentence);
+                text.push(' ');
             }
-            if effects.is_empty() {
-                return Some(alloc::format!(
-                    "{}{}{}{}",
-                    myth_intro,
-                    if gear.myth_id > 0 { alloc::format!("The legendary {} is jewelry.", gear.name()) } else { alloc::format!("The {} is inert jewelry.", gear.name()) },
-                    unknown_suffix,
-                    jewelry_blessing
-                ));
-            }
-            return Some(alloc::format!(
-                "{}{} {} grants {}.{}{}",
-                myth_intro,
-                if gear.myth_id > 0 { "Legendary jewelry" } else { "The jewelry" },
-                gear.name(),
-                effects,
-                unknown_suffix,
-                jewelry_blessing
-            ));
+            text.push_str(lore_note.trim_start());
+            return Some(alloc::string::String::from(text.trim()));
         }
 
-        if gear.unique > 0 {
-            if let Some(def) = unique_def(gear.unique) {
-                text.push_str(&alloc::format!(
-                    "{} It is {}, a unique {} +{} that gives {} base AC plus {} magical AC ({} total).",
-                    def.description,
-                    gear.name(),
-                    kind.name(),
-                    gear.bonus,
-                    kind.gear_ac(),
-                    gear.bonus,
-                    total_ac
-                ));
+        let generic_bonus = if known_bonus { gear.bonus as i32 } else { 0 };
+        let displayed_ac = kind.gear_ac() + generic_bonus;
+        let mut positive_mods: Vec<(i32, &'static str)> = Vec::new();
+        let mut negative_mods: Vec<(i32, &'static str)> = Vec::new();
+        for damage_type in ALL_DAMAGE_TYPES {
+            let delta = kind.ac_modifier_vs(damage_type);
+            if delta > 0 {
+                positive_mods.push((delta, damage_type.label()));
+            } else if delta < 0 {
+                negative_mods.push((delta, damage_type.label()));
             }
-        } else if let Some(def) = gear.myth_def() {
+        }
+        let leading_positive = if displayed_ac == 0 {
+            positive_mods.first().copied()
+        } else {
+            None
+        };
+        let style = if kind == ItemKind::LeatherCap {
+            "fashionable "
+        } else {
+            ""
+        };
+        if let Some(named) = named_kind {
             text.push_str(&alloc::format!(
-                "{} It is {}, a legendary {} +{} that gives {} base AC plus {} magical AC ({} total).",
-                def.description,
-                gear.name(),
+                "{} is a {} {} +{} giving ",
+                subject,
+                named,
                 kind.name(),
-                gear.bonus,
-                kind.gear_ac(),
-                gear.bonus,
-                total_ac
-            ));
-        } else if gear.needs_identification() {
-            let magical = if kind.is_magic() { "magical " } else { "" };
-            text.push_str(&alloc::format!(
-                "The {}{} gives {} base AC; its enhancement bonus and blessing have not been identified.",
-                magical,
-                gear.name(),
-                kind.gear_ac()
-            ));
-        } else if gear.bonus > 0 {
-            text.push_str(&alloc::format!(
-                "The magical {} gives {} base AC plus {} magical AC ({} total).",
-                gear.name(),
-                kind.gear_ac(),
-                gear.bonus,
-                total_ac
-            ));
-        } else if kind.is_magic() {
-            text.push_str(&alloc::format!(
-                "The magical {} gives {} base AC.",
-                gear.name(),
-                kind.gear_ac()
+                gear.bonus
             ));
         } else {
             text.push_str(&alloc::format!(
-                "The mundane {} gives {} base AC.",
-                gear.name(),
-                kind.gear_ac()
+                "This {}{}{} gives ",
+                style, magic_prefix, subject
             ));
         }
-
-        let mut modifiers = alloc::string::String::new();
+        if let Some((value, label)) = leading_positive {
+            text.push_str(&alloc::format!("{} AC against {}", value, label));
+        } else {
+            text.push_str(&alloc::format!("{} AC", displayed_ac));
+        }
+        text.push_str(". ");
+        if !blessing_sentence.is_empty() {
+            text.push_str(&blessing_sentence);
+            text.push(' ');
+        }
+        let mut modifier_clauses: Vec<alloc::string::String> = Vec::new();
+        let mut skipped_leading = false;
+        for (value, label) in positive_mods.iter().copied() {
+            if leading_positive == Some((value, label)) && !skipped_leading {
+                skipped_leading = true;
+                continue;
+            }
+            modifier_clauses.push(alloc::format!("{:+} AC against {}", value, label));
+        }
+        for (value, label) in negative_mods.iter().copied() {
+            modifier_clauses.push(alloc::format!("{:+} AC against {}", value, label));
+        }
+        // When a zero-base item is defined by its positive conditional AC
+        // (such as a leather cap's cold protection), that is the concise
+        // headline; avoid burying it under a list of secondary adjustments.
+        if leading_positive.is_none() && !modifier_clauses.is_empty() {
+            let mut joined = alloc::string::String::new();
+            for (index, clause) in modifier_clauses.iter().enumerate() {
+                if index > 0 {
+                    joined.push_str(", ");
+                }
+                joined.push_str(clause);
+            }
+            text.push_str(&alloc::format!("It gives {}. ", joined));
+        }
         let mut soaks = alloc::string::String::new();
         for damage_type in ALL_DAMAGE_TYPES {
-            let delta = kind.ac_modifier_vs(damage_type);
-            if delta != 0 {
-                if !modifiers.is_empty() {
-                    modifiers.push_str(", ");
-                }
-                modifiers.push_str(&alloc::format!(
-                    "{} {:+}",
-                    damage_type.label(),
-                    delta
-                ));
-            }
             let soak = kind.soak_vs(damage_type);
             if soak > 0 {
                 if !soaks.is_empty() {
                     soaks.push_str(", ");
                 }
-                soaks.push_str(&alloc::format!(
-                    "{} {}",
-                    damage_type.label(),
-                    soak
-                ));
+                soaks.push_str(&alloc::format!("{} {}", soak, damage_type.label()));
             }
         }
-        if !modifiers.is_empty() || !soaks.is_empty() {
-            text.push(' ');
-            if !modifiers.is_empty() {
-                text.push_str(&alloc::format!(
-                    "Against specific damage types its AC is adjusted by {}",
-                    modifiers
-                ));
-                if !soaks.is_empty() {
-                    text.push_str(" and");
-                }
-            }
-            if !soaks.is_empty() {
-                if modifiers.is_empty() {
-                    text.push_str(&alloc::format!(
-                        "It soaks {} damage",
-                        soaks
-                    ));
-                } else {
-                    text.push_str(&alloc::format!(" it soaks {}", soaks));
-                }
-            }
-            text.push('.');
+        if !soaks.is_empty() {
+            text.push_str(&alloc::format!("It soaks {} damage. ", soaks));
         }
-        text.push_str(&blessing_note);
+        text.push_str(unknown_sentence);
+        text.push_str(&effects);
+        text.push_str(lore_note.trim_start());
         Some(alloc::string::String::from(text.trim()))
     }
 

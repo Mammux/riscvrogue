@@ -21,9 +21,10 @@ the device tree and isolates board-specific addresses behind drivers.
 - **Console and input:** NS16550 UART output plus interrupt-driven receive via
   the PLIC. VirtIO GPU framebuffer and VirtIO keyboard remain available; the
   UART is the fallback console. The kernel renders a fixed logical canvas
-  (640x400 for 8x8 fonts, 720x560 for the 80x40 9x14 layout) and uniformly
-  scales it inside the guest into a scanout sized to the host physical
-  display, preserving aspect ratio with letterboxing. The game sends only the
+  (640x400 for 8x8 fonts, 720x560 for the 80x40 9x14 layout, and 1280x640 or
+  1440x1120 for the pixel-doubled 16x16 and 18x28 large-font modes) and
+  uniformly scales it inside the guest into a scanout sized to the host
+  physical display, preserving aspect ratio with letterboxing. The game sends only the
   characters that changed, and only their rows are drawn again. Input bytes and key
   events feed the same console interface.
 - **Memory:** physical frame allocation from discovered RAM, a higher-half
@@ -122,12 +123,13 @@ cargo run -p kernel
 
 The default QEMU runner opens a normal graphical window with VirtIO GPU and
 VirtIO keyboard on Windows, macOS, and Linux. It detects the host physical display
-resolution (with `system_profiler` or `xrandr`, overridable with
-`RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
-passes it to the VirtIO GPU as its preferred EDID mode. The guest queries that
-mode, uses it as the emulated screen resolution, and scales its logical text
-canvas internally with aspect-preserving letterboxing instead of relying on
-QEMU full-screen stretching. Without those devices the kernel falls back to
+resolution (with `system_profiler`, `xrandr`, or DPI-aware Windows screen
+metrics, overridable with `RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
+passes it to the VirtIO GPU as its preferred EDID mode. The guest queries both
+that mode and its current resolution, uses the larger valid one as the emulated
+screen resolution, and scales its logical text canvas internally with
+aspect-preserving letterboxing instead of relying on QEMU full-screen
+stretching. Without those devices the kernel falls back to
 the UART console on the serial port.
 
 The runner uses the first of QEMU's `cocoa`, `gtk` and `sdl` windows that is
@@ -210,8 +212,10 @@ features implemented by the game:
   item (or the last potion in the stack) is dropped. Money is listed with the
   special inventory letter `$` (for example `$ - 120 gold`).
 - `w` or `W`, then an item letter: equip carried gear. While choosing, the
-  inventory overlay grays out items that cannot be equipped. Wearing or
-  removing armor takes two turns; other gear takes one.
+  inventory overlay grays out items that cannot be equipped. The overlay closes
+  after a successful equip when `w` opened it, and stays open if the inventory
+  was already open. Wearing or removing armor takes two turns; other gear takes
+  one.
 - `T`, then an equipment letter: unequip gear. Removing armor takes two turns.
 - `a`, then an item letter: apply a usable item. Currently this applies the
   single-use **Whetstone of Tudwal Tudglyd** to your wielded weapon, raising
@@ -237,10 +241,12 @@ features implemented by the game:
   prompts. Whenever an Identify target is requested, the inventory overlay
   opens and lists all carried and equipped items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
-  food item from its stack. While choosing, the inventory overlay grays out
-  equipped items. Choose `$` to drop money: enter the number of coins to drop
-  and press Enter (backspace edits the amount, Esc cancels). Potions, scrolls,
-  and food stack by type, each with its own sticky inventory letter.
+  food item from its stack. A number before the letter drops that many from a
+  stack (for example `d` `9` `a`), clamped to what is carried. While choosing,
+  the inventory overlay grays out equipped items. Choose `$` to drop money:
+  enter the number of coins to drop and press Enter (backspace edits the
+  amount, Esc cancels). Potions, scrolls, and food stack by type, each with its
+  own sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items, hidden doors, and
   hidden traps, and attempt to disarm revealed traps.
   Searching consumes one turn.
@@ -265,7 +271,8 @@ features implemented by the game:
   if a save exists you are asked whether to reload it (`y`) or start a new
   game (`n`).
 - `O`: show the options overlay on the right side (`R` opens the Hall of
-  Legends run history; `F` font,
+  Legends run history; `F` cycles fonts `8x8`, `8x8 bold`, `9x14`, `16x16`,
+  and `18x28`; the two largest pixel-double the glyphs for large displays,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
   or item symbols such as `!$`; press Enter to apply. Changed options are
@@ -302,10 +309,12 @@ features implemented by the game:
   on depth 1 before any deeper depth is reached refuses without being
   consumed.
 - `#cook`: cook one raw meat stack into cooked meat (higher satiety, no disease
-  risk), selecting the raw meat from your food stacks. You need a carried
-  starter tinderbox (all classes begin with one) or a nearby campfire. Cooking
-  takes one turn and does nothing without heat or raw meat. Eating raw meat
-  gives less satiety and can cause disease.
+  risk), selecting the raw meat from your food stacks. A number before the
+  letter cooks that many portions (for example `#cook` then `9` then `a`),
+  clamped to the stack. You need a carried starter tinderbox (all classes
+  begin with one) or a nearby campfire. Cooking takes one turn and does nothing
+  without heat or raw meat. Eating raw meat gives less satiety and can cause
+  disease.
 - `v` or `#talents`: open the full-screen talent tree. Every level-up after
   level 1 grants 1 talent point. Each class has three base branches of passive
   and active talents plus two level-10 path talents; entry letters `a`-`h`
@@ -343,15 +352,19 @@ features implemented by the game:
   to-hit, damage breakdown per hand), equipped gear, and a wrapped action log
   of recent rolls, hit/miss calculations, damage, monster attacks, pickups,
   equipment changes, potions, and descents. `D` or Esc closes it.
-- `Esc`: close inventory, options, and help overlays and cancel prompts.
+- `Esc`: close inventory, options, and help overlays and cancel prompts. The
+  help overlay also closes when you perform a gameplay command.
+- `Ctrl-P` / `Ctrl-N`: page back through earlier messages or forward toward the
+  current action; `Esc` returns to the live message view. The message panel
+  shows `--history--` while browsing.
 - Extended commands start with `#` and run on Enter. Unambiguous prefixes
   work, so `#qu` + Enter quits (then `y` confirms), `#do` descends, `#de`
   also descends, `#u` ascends, `#a` ascends, `#ex` examines an item, `#pr`
   calls on your god, and `#lo` loots a chest. `#d` alone reports ambiguity.
-  `#examine` opens the inventory prompt; enter an item letter to see a clean
-  prose summary of its damage/AC, magic bonus, ability bonuses, sight/speed
-  effect, typed AC modifiers, soak values, and lore for unique and legendary
-  items. `#monster` lists monsters
+  `#examine` opens the inventory prompt; enter an item letter to see concise
+  prose describing its damage or AC, conditional AC modifiers, soak values,
+  ability bonuses, sight/speed/search/hunger effects, known blessing or curse
+  and its god's effect, and lore for unique and legendary items. `#monster` lists monsters
   you have encountered (tracked in the save); choose a letter to read a prose
   description of the creature and its special abilities, such as poison,
   regeneration, ranged attacks, life drain, immunities, or weaknesses. Basic
@@ -373,7 +386,9 @@ together word-by-word and wrap at 78 columns without forcing a new line at each
 message boundary. If a turn produces more than three display lines, the rest
 wait behind `--more--` and any key pages through them without breaking words.
 Once a long message has been paged through, later silent moves do not restart
-it from the top. Monster hit
+it from the top. Every line from the current action is bright white; after the
+next move it fades to gray. Earlier messages can be reviewed with `Ctrl-P` and
+`Ctrl-N`. Monster hit
 messages use creature verbs such as `The rat bites you.`
 
 ## Doors
@@ -381,7 +396,8 @@ messages use creature verbs such as `The rat bites you.`
 Each door is generated roughly 50% open and 50% closed, and about one in ten
 doors is instead a hidden door that looks like an ordinary wall until found
 with `s`. Closed and hidden doors block movement and line of sight; closed
-doors become visible when bordering a visible floor tile. Walking into a
+doors become visible when bordering a visible floor tile. Walls beside a
+still-hidden door stay hidden until the door is searched out. Walking into a
 closed door opens it without moving the player into the doorway,
 consuming the turn. Open doors are transparent and can be entered on a later
 turn. In text mode doors are
@@ -397,6 +413,8 @@ with `s`, which reveals hidden items and hidden doors within two tiles. The
 ring of seeking grants a 10% chance each turn to perform that search for free.
 The chest contains one to three random items; stand on or next to it and press
 `#loot` to open it, dropping its contents onto the now-empty floor tile.
+Walking into the chest, a statue, a gravestone, or a campfire explains what
+blocks the way and, for a chest, reminds you to use `#loot`.
 
 ## Traps
 
@@ -421,8 +439,9 @@ within the player's light radius. Walls bordering a visible floor square are
 revealed normally. Explored terrain and items stay on the map, but monsters are
 only drawn while they are in view. Remembered terrain, items, and features
 outside sight are shaded in darker colors (a memory-shading effect inspired by
-Brogue and Dungeon Crawl). Message lines fade from bright white for the newest
-line through gray for older ones. With color enabled, visible campfires flicker
+Brogue and Dungeon Crawl). All lines produced by the current action are bright
+white; after the next move they soften to light gray for the newest line and
+darker gray for older ones. With color enabled, visible campfires flicker
 gently between ember red and yellow, and the HP readout pulses between bright
 and dark red at low health.
 
@@ -587,8 +606,10 @@ clings to you once equipped, preventing removal until its curse is lifted.
 The god and polarity are hidden like enhancement bonuses and are revealed
 together when the item is identified, for example
 `rapier +2 (blessed by Zeus)` or `longsword +1 (cursed by Duskfather)`.
-Examining an identified item also names the god responsible. Trying to remove
-a cursed equipped item reveals that it cannot be removed.
+In the inventory panel, known blessed items are shown in very light yellow
+without the wrapping `(blessed by ...)` suffix; examining an identified item
+still names the god and effect. Trying to remove a cursed equipped item reveals
+that it cannot be removed.
 
 Every 10 turns, equipped gear blessed by your own patron god raises your
 standing with that god by 1. Gear blessed by a friend or family member of your
@@ -965,7 +986,8 @@ intact*25`).
 Each death also appends a compact run record (class, path, level, depth, turns,
 gold, cause, seed) to a persistent 20-entry **Hall of Legends** run history
 stored with the options. Open the options overlay (`O`) and press `R` to view
-it newest-first. Leaving the death screen takes any key.
+it newest-first. The death screen waits for `q`; pressing `q` returns to the
+class selection screen for a fresh run, keeping permanent options and records.
 
 The death also writes a persistent **bones record** (depth, class, level, gold,
 score, and killer summary) and updates a persistent top-10 **scoreboard** in
@@ -991,7 +1013,9 @@ Animate Dead), reading an unidentified scroll (-1), meeting a legendary
 creature (-2 once), first seeing an undead kind (-1), finding a mythic item
 (-1 to -3 once per item), and eating aberration meat (-2). Dawnmother prayer
 restores 10 + piety/10 sanity, and Cleric healing/curing spells restore 2.
-Sanity does not kill directly.
+Each sanity loss prints a message naming its cause, such as a legendary horror,
+necromancy, a forbidden scroll, or aberration meat. Sanity does not kill
+directly.
 
 ## World history, factions, and reputation
 

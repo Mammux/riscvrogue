@@ -1239,7 +1239,7 @@ fn potions_stack_in_one_slot_and_carried_gear_can_be_dropped() {
         .any(|i| i.kind == ItemKind::SteelLongsword && i.x == state.px && i.y == state.py));
 
     let letter = state.potion_stacks[0].letter;
-    assert!(state.drop_one_potion(letter));
+    assert!(state.drop_n_potion(letter, 1));
     assert_eq!(state.total_potions(), 2);
 }
 
@@ -4724,10 +4724,10 @@ fn examine_command_reports_gear_properties() {
     assert!(unique_text.contains("+2 to hit and damage"), "{unique_text}");
 
     let armor_text = state.examine_item(b'b').unwrap();
-    assert!(armor_text.contains("gives 4 base AC plus 1 magical AC (5 total)"), "{armor_text}");
-    assert!(armor_text.contains("slashing +2"), "{armor_text}");
-    assert!(armor_text.contains("bludgeoning -2"), "{armor_text}");
-    assert!(armor_text.contains("slashing 1"), "{armor_text}");
+    assert!(armor_text.contains("This chain mail +1 gives 5 AC."), "{armor_text}");
+    assert!(armor_text.contains("+2 AC against slashing"), "{armor_text}");
+    assert!(armor_text.contains("-2 AC against bludgeoning"), "{armor_text}");
+    assert!(armor_text.contains("soaks 1 slashing damage"), "{armor_text}");
 
     for ch in b"#ex" {
         state.handle_command_key(GameKey::Char(*ch));
@@ -6252,6 +6252,15 @@ fn tick_keys(state: &mut DungeonState, keys: &[u8]) {
     };
     let mut ctx = BTerm::new(&mut console);
     let _ = state.tick(&mut ctx);
+}
+
+fn tick_screen(state: &mut DungeonState, keys: &[u8]) -> alloc::string::String {
+    let mut console = KeyConsole {
+        keys: keys.to_vec(),
+    };
+    let mut ctx = BTerm::new(&mut console);
+    let _ = state.tick(&mut ctx);
+    ctx.screen_text()
 }
 
 #[test]
@@ -9668,7 +9677,9 @@ fn item_blessings_affect_gear_and_are_revealed_by_identification() {
     assert!(state.examine_item(b'a').unwrap().contains("not been identified"));
     assert!(state.identify_item(b'a'));
     assert!(state.inventory[0].name().contains("blessed by Dawnmother"), "{}", state.inventory[0].name());
-    assert!(state.examine_item(b'a').unwrap().contains("It is blessed by Dawnmother."));
+    let blessed_text = state.examine_item(b'a').unwrap();
+    assert!(blessed_text.contains("blessed by Dawnmother"), "{blessed_text}");
+    assert!(blessed_text.contains("+2 damage against undead"), "{blessed_text}");
     assert!(state.identify_item(b'b'));
     assert!(state.inventory[1].name().contains("cursed by Duskfather"), "{}", state.inventory[1].name());
     assert!(state.examine_item(b'b').unwrap().contains("It is cursed by Duskfather."));
@@ -10363,7 +10374,7 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     assert!(text.contains("WIZ"), "{text}");
     assert!(text.contains("Seed 0x"), "{text}");
     assert!(text.contains("Deepest depth 5"), "{text}");
-    assert!(text.contains("Press any key to continue."), "{text}");
+    assert!(text.contains("Press q to return to class selection."), "{text}");
 
     let mut fresh = DungeonState::new_with_seed(35);
     fresh.select_class(CharacterClass::Warrior);
@@ -12280,13 +12291,51 @@ fn visual_polish_ages_message_lines_and_highlights_more() {
     long.extend(vec![b'B'; 78]);
     long.extend(vec![b'C'; 78]);
     state.messages = vec![long];
+    state.message_serial = 1;
+    state.action_serial = 0;
     state.message_shown = 0;
     state.message_line_offset = 0;
     let visibility = vec![false; W * H];
     let text = screen(|ctx| state.render(ctx, &visibility));
-    assert_eq!(rendered_cell_color(&text, 1, 0), 90);
-    assert_eq!(rendered_cell_color(&text, 2, 0), 37);
+    assert_eq!(rendered_cell_color(&text, 1, 0), 97);
+    assert_eq!(rendered_cell_color(&text, 2, 0), 97);
     assert_eq!(rendered_cell_color(&text, 3, 0), 97);
+    state.message_serial = 0;
+    state.action_serial = 0;
+    state.begin_action();
+    state.finish_action();
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 90);
+    assert_eq!(rendered_cell_color(&text, 2, 0), 90);
+    assert_eq!(rendered_cell_color(&text, 3, 0), 37);
+}
+
+#[test]
+fn visual_polish_only_highlights_messages_from_the_current_turn() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.messages.clear();
+    state.message_serial = 0;
+    state.action_serial = 0;
+    state.message_shown = 0;
+    state.message_line_offset = 0;
+    let visibility = vec![false; W * H];
+
+    state.begin_action();
+    state.set_message("First turn message.");
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 97);
+
+    // A silent next action redraws the old message, but it is no longer
+    // from the current turn so it must not be bright white.
+    state.begin_action();
+    state.finish_action();
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 37);
+
+    state.begin_action();
+    state.set_message("Second turn message.");
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 97);
 }
 
 struct ClockConsole {
@@ -12350,4 +12399,436 @@ fn visual_polish_schedules_flicker_and_pulses_low_health() {
     assert_eq!(super::render::dim_color(92), 32);
     assert_eq!(super::render::dim_color(97), 37);
     assert!(matches!(super::render::flame_color(4, 7, 0), 91 | 93));
+}
+
+#[test]
+fn class_select_redraws_immediately_after_challenge_seed_and_perk_keys() {
+    let mut state = DungeonState::new_with_seed(1);
+    let screen_text = tick_screen(&mut state, b"1");
+    let seed = FEATURED_CHALLENGES[0].1;
+    assert_eq!(state.challenge_seed, seed);
+    assert!(
+        screen_text.contains(&alloc::format!("Seed: 0x{:016x}", seed)),
+        "{screen_text}"
+    );
+
+    let mut seed_state = DungeonState::new_with_seed(1);
+    let screen_text = tick_screen(&mut seed_state, b"e");
+    assert!(screen_text.contains("Seed: _"), "{screen_text}");
+    let screen_text = tick_screen(&mut seed_state, b"1");
+    assert!(screen_text.contains("Seed: 1_"), "{screen_text}");
+    let screen_text = tick_screen(&mut seed_state, b"\n");
+    assert_eq!(seed_state.seed, 1);
+    assert!(
+        screen_text.contains("Seed: 0x0000000000000001"),
+        "{screen_text}"
+    );
+
+    let mut perks = DungeonState::new_with_seed(1);
+    let screen_text = tick_screen(&mut perks, b"k");
+    assert!(perks.perk_screen);
+    assert!(screen_text.contains("LEGACY PERKS"), "{screen_text}");
+    let screen_text = tick_screen(&mut perks, b"q");
+    assert!(!perks.perk_screen);
+    assert!(screen_text.contains("CHOOSE A CHARACTER CLASS"), "{screen_text}");
+}
+
+#[test]
+fn help_overlay_closes_on_gameplay_command() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.help_open = true;
+    tick_keys(&mut state, b".");
+    assert!(!state.options.help_open);
+    assert_eq!(state.turn, 1);
+
+    tick_keys(&mut state, b"?");
+    assert!(state.options.help_open);
+    tick_keys(&mut state, b"?");
+    assert!(!state.options.help_open);
+}
+
+#[test]
+fn equip_closes_inventory_only_when_w_opened_it() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'a';
+    state.inventory.push(sword);
+    tick_keys(&mut state, b"w");
+    assert!(state.options.inventory_open);
+    assert_eq!(state.item_prompt, Some(ItemPrompt::Equip));
+    tick_keys(&mut state, b"a");
+    assert!(!state.options.inventory_open);
+    assert!(state.item_prompt.is_none());
+    assert!(state.equipment[GearSlot::RightHand.index()].is_some());
+
+    let mut already_open = open_room(CharacterClass::Warrior);
+    already_open.inventory.clear();
+    already_open.equipment = [None; SLOT_COUNT];
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'a';
+    already_open.inventory.push(sword);
+    tick_keys(&mut already_open, b"i");
+    assert!(already_open.options.inventory_open);
+    tick_keys(&mut already_open, b"w");
+    assert_eq!(already_open.item_prompt, Some(ItemPrompt::Equip));
+    tick_keys(&mut already_open, b"a");
+    assert!(already_open.options.inventory_open);
+    assert!(already_open.equipment[GearSlot::RightHand.index()].is_some());
+}
+
+#[test]
+fn bumping_blocked_floor_objects_explains_how_to_interact() {
+    for (tile, expected) in [
+        (TILE_CHEST, "#loot"),
+        (TILE_STATUE, "statue"),
+        (TILE_GRAVE, "gravestone"),
+        (TILE_CAMPFIRE, "campfire"),
+    ] {
+        let mut state = open_room(CharacterClass::Warrior);
+        state.tiles[state.py * W + state.px + 1] = tile;
+        let before = (state.px, state.py);
+        tick_keys(&mut state, b"l");
+        assert_eq!((state.px, state.py), before);
+        let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+        assert!(msg.contains(expected), "{tile}: {msg}");
+    }
+}
+
+#[test]
+fn butcher_message_precedes_auto_pickup_messages() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.autopickup = AutoPickup::from_text(b"All");
+    state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    state.monsters.clear();
+    state.corpses.clear();
+    state.items.clear();
+    state.food_stacks.clear();
+    state.messages.clear();
+    state.spawn_corpse(5, 15, MonsterKind::Rat);
+    state.begin_action();
+    assert!(state.start_butcher());
+    state.finish_action();
+    let texts: Vec<alloc::string::String> = state
+        .messages
+        .iter()
+        .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+        .collect();
+    let butcher = texts
+        .iter()
+        .position(|m| m.contains("You butcher the"))
+        .expect("butcher message");
+    let pickup = texts
+        .iter()
+        .position(|m| m.contains("You pick up"))
+        .expect("pickup message");
+    assert!(butcher < pickup, "{texts:?}");
+}
+
+#[test]
+fn walls_beside_hidden_door_appear_only_after_searching() {
+    let mut state = DungeonState::new_with_seed(6);
+    state.tiles = vec![TILE_ROCK; W * H];
+    state.lit = vec![true; W * H];
+    state.monsters.clear();
+    state.px = 6;
+    state.py = 5;
+    state.tiles[5 * W + 5] = TILE_ROOM;
+    state.tiles[5 * W + 6] = TILE_ROOM;
+    state.tiles[5 * W + 7] = TILE_HIDDEN_DOOR;
+    state.tiles[4 * W + 7] = TILE_WALL;
+    state.tiles[6 * W + 7] = TILE_WALL;
+    state.tiles[4 * W + 6] = TILE_WALL;
+    state.tiles[6 * W + 6] = TILE_WALL;
+    let visible = state.compute_visibility();
+    assert!(visible[5 * W + 7], "hidden door itself looks like a wall");
+    assert!(
+        !visible[4 * W + 7],
+        "wall next to hidden door should stay hidden before searching"
+    );
+    assert!(
+        !visible[6 * W + 7],
+        "wall next to hidden door should stay hidden before searching"
+    );
+    state.search();
+    assert_eq!(state.tiles[5 * W + 7], TILE_DOOR);
+    let visible = state.compute_visibility();
+    assert!(visible[4 * W + 7], "searching reveals the door and its walls");
+    assert!(visible[6 * W + 7], "searching reveals the door and its walls");
+}
+
+#[test]
+fn examine_rewrites_blessed_gear_into_concise_sentences() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.inventory.clear();
+    let mut cap = Gear::with_bonus(ItemKind::LeatherCap, 0);
+    cap.letter = b'a';
+    cap.blessing = Blessing::Blessed(God::Ishtar);
+    state.inventory.push(cap);
+    let text = state.examine_item(b'a').unwrap();
+    assert_eq!(
+        text,
+        "This fashionable leather cap gives 1 AC against cold. Because it is blessed by Ishtar, you gain +2 damage against uninjured foes."
+    );
+}
+
+#[test]
+fn sanity_loss_messages_explain_their_cause() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.sanity = 80;
+    state.change_sanity(-2, "legendary horror");
+    let messages: alloc::string::String = state
+        .messages
+        .iter()
+        .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(messages.contains("sanity"), "{messages}");
+    assert!(messages.contains("legendary horror"), "{messages}");
+    assert_eq!(state.sanity, 78);
+}
+
+#[test]
+fn ctrl_p_pages_back_through_previous_messages() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.messages.clear();
+    state.message_serial = 0;
+    state.action_serial = 0;
+    state.message_shown = 0;
+    state.message_line_offset = 0;
+    state.message_history_page = 0;
+    state.begin_action();
+    state.set_message("You hear an older message.");
+    state.finish_action();
+    state.begin_action();
+    state.set_message("The newest action happened.");
+    state.finish_action();
+
+    let (lines, _) = state.wrapped_message_page();
+    assert!(lines.iter().any(|line| line.text.contains("newest action")), "{lines:?}");
+
+    tick_keys(&mut state, &[0x10]);
+    assert_eq!(state.message_history_page, 1);
+    assert!(!state.has_more_messages());
+    let (lines, _) = state.wrapped_message_page();
+    assert!(lines.iter().any(|line| line.text.contains("older message")), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.text.contains("newest action")), "{lines:?}");
+
+    tick_keys(&mut state, &[0x0e]);
+    assert_eq!(state.message_history_page, 0);
+    let (lines, _) = state.wrapped_message_page();
+    assert!(lines.iter().any(|line| line.text.contains("newest action")), "{lines:?}");
+
+    let text = tick_screen(&mut state, &[0x10]);
+    assert!(text.contains("--history--"), "{text}");
+    let text = tick_screen(&mut state, &[0x1b]);
+    assert!(!text.contains("--history--"), "{text}");
+    assert_eq!(state.message_history_page, 0);
+}
+
+#[test]
+fn larger_font_choices_round_trip_through_options() {
+    assert_eq!(FontChoice::from_u8(3), Some(FontChoice::Large8x8));
+    assert_eq!(FontChoice::from_u8(4), Some(FontChoice::Large9x14));
+    assert_eq!(FontChoice::Large8x8.kernel_index(), 3);
+    assert_eq!(FontChoice::Large9x14.short_label(), "18x28");
+    let mut options = DisplayOptions::default();
+    options.font = FontChoice::Large9x14;
+    let bytes = crate::save::encode_options(&options);
+    let mut loaded = DisplayOptions::default();
+    assert!(crate::save::decode_options(&bytes, &mut loaded));
+    assert_eq!(loaded.font, FontChoice::Large9x14);
+}
+
+#[test]
+fn drop_prompt_accepts_a_quantity_prefix_for_stacks() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.items.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 12,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollIdentify,
+        count: 5,
+        letter: b'b',
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodApple,
+        count: 4,
+        letter: b'c',
+        myth_id: 0,
+    });
+    state.item_prompt = Some(ItemPrompt::Drop);
+    state.item_prompt_count = 0;
+    state.begin_action();
+    state.handle_item_prompt(GameKey::Char(b'9'));
+    assert_eq!(state.item_prompt, Some(ItemPrompt::Drop));
+    assert_eq!(state.item_prompt_count, 9);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Drop 9"), "{msg}");
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.potion_stacks[0].count, 3);
+    assert_eq!(
+        state
+            .items
+            .iter()
+            .filter(|item| item.kind == ItemKind::Potion && item.x == state.px && item.y == state.py)
+            .count(),
+        9
+    );
+    assert_eq!(state.turn, 1);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("You drop 9"), "{msg}");
+
+    // Counts clamp to what is actually in the stack.
+    state.item_prompt = Some(ItemPrompt::Drop);
+    state.item_prompt_count = 0;
+    state.begin_action();
+    state.handle_item_prompt(GameKey::Char(b'9'));
+    state.handle_item_prompt(GameKey::Char(b'9'));
+    assert_eq!(state.item_prompt_count, 99);
+    state.handle_item_prompt(GameKey::Char(b'b'));
+    assert!(state.scroll_stacks.is_empty());
+    assert_eq!(
+        state
+            .items
+            .iter()
+            .filter(|item| item.kind == ItemKind::ScrollIdentify)
+            .count(),
+        5
+    );
+
+    // Non-stack gear ignores the count and drops the single item.
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'd';
+    state.inventory.push(sword);
+    state.item_prompt = Some(ItemPrompt::Drop);
+    state.item_prompt_count = 0;
+    state.begin_action();
+    state.handle_item_prompt(GameKey::Char(b'9'));
+    state.handle_item_prompt(GameKey::Char(b'd'));
+    assert!(state.inventory.is_empty());
+    assert!(state.items.iter().any(|item| item.kind == ItemKind::IronLongsword));
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.letter == b'c')
+            .unwrap()
+            .count,
+        4
+    );
+}
+
+#[test]
+fn cook_prompt_accepts_a_quantity_prefix() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.food_stacks.clear();
+    state.potion_stacks.clear();
+    state.items.clear();
+    state.tinderbox = true;
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 5,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.begin_action();
+    assert!(!state.start_cook());
+    assert_eq!(state.item_prompt, Some(ItemPrompt::Cook));
+    state.handle_item_prompt(GameKey::Char(b'3'));
+    assert_eq!(state.item_prompt, Some(ItemPrompt::Cook));
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Cook 3"), "{msg}");
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::MeatBeast)
+            .unwrap()
+            .count,
+        2
+    );
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::CookedBeast)
+            .unwrap()
+            .count,
+        3
+    );
+    assert_eq!(state.turn, 1);
+
+    // Asking for more than remains cooks the rest of the stack.
+    state.begin_action();
+    assert!(!state.start_cook());
+    state.handle_item_prompt(GameKey::Char(b'9'));
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert!(state
+        .food_stacks
+        .iter()
+        .all(|stack| stack.kind != ItemKind::MeatBeast));
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::CookedBeast)
+            .unwrap()
+            .count,
+        5
+    );
+}
+
+#[test]
+fn inventory_shows_blessed_items_in_light_yellow_without_suffix() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    let mut sword = Gear::new(ItemKind::IronLongsword);
+    sword.letter = b'a';
+    sword.bonus = 1;
+    sword.bonus_known = true;
+    sword.blessing = Blessing::Blessed(God::Zeus);
+    state.inventory.push(sword);
+    state.options.inventory_open = true;
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    assert!(text.contains("a - iron longsword +1"), "{text}");
+    assert!(!text.contains("blessed by Zeus"), "{text}");
+    assert!(text.contains("\x1b[93ma - iron longsword +1"), "{text}");
+}
+
+#[test]
+fn death_screen_waits_for_q_then_returns_to_class_select() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.font = FontChoice::Bold8x8;
+    state.hit_points = 0;
+    state.set_message("You die in the dungeon.");
+
+    let text = tick_screen(&mut state, b" ");
+    assert!(state.is_dead());
+    assert!(state.death_recap.is_some());
+    assert!(text.contains("You are dead."), "{text}");
+    assert!(
+        text.contains("Press q to return to class selection."),
+        "{text}"
+    );
+
+    let text = tick_screen(&mut state, b"x");
+    assert!(state.is_dead());
+    assert!(text.contains("You are dead."), "{text}");
+
+    let text = tick_screen(&mut state, b"q");
+    assert!(state.choosing_class);
+    assert!(!state.is_dead());
+    assert!(state.death_recap.is_none());
+    assert_eq!(state.options.font, FontChoice::Bold8x8);
+    assert!(text.contains("CHOOSE A CHARACTER CLASS"), "{text}");
 }

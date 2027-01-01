@@ -122,7 +122,12 @@ impl DungeonState {
     }
 
     pub(crate) fn restart_with_seed(&mut self, seed: u64) {
-        let options = self.options;
+        let mut options = self.options;
+        options.menu_open = false;
+        options.inventory_open = false;
+        options.help_open = false;
+        options.debug_open = false;
+        options.history_open = false;
         let font_dirty = self.font_dirty;
         let keymap_dirty = self.keymap_dirty;
         let mut fresh = DungeonState::new_with_seed(seed);
