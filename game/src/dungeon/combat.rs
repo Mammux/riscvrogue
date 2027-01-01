@@ -1314,7 +1314,9 @@ impl DungeonState {
                     label
                 ));
             }
-            if let Some(food) = kind.edible_meat() {
+            // Normal monsters yield raw meat through their corpse and
+            // butchering; only explicit exceptions drop it directly.
+            if let Some(food) = kind.direct_meat_drop() {
                 if self.rng.next_u32() % 100 < 25 {
                     let label = alloc::format!("{} {}", food.article(), food.name());
                     self.items.push(Item {
