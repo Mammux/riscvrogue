@@ -344,6 +344,7 @@ impl DungeonState {
         let muting_equip = matches!(self.item_prompt, Some(ItemPrompt::Equip));
         let muting_drop = matches!(self.item_prompt, Some(ItemPrompt::Drop));
         let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
+        let muting_read = matches!(self.item_prompt, Some(ItemPrompt::ReadScroll));
         let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
         if matches!(self.item_prompt, Some(ItemPrompt::Brew)) {
@@ -547,6 +548,7 @@ impl DungeonState {
                 || muting_quaff
                 || muting_equip
                 || muting_apply
+                || muting_read
                 || muting_identify
                 || (muting_drop && self.money == 0);
             let money_text = alloc::format!("$ - {} gold", self.money);
@@ -575,6 +577,7 @@ impl DungeonState {
                         &text,
                         muting_eat
                             || muting_equip
+                            || muting_read
                             || muting_identify
                             || (muting_quaff && whetstone)
                             || (muting_apply && !whetstone),
@@ -613,7 +616,7 @@ impl DungeonState {
                         ctx,
                         row,
                         &text,
-                        muting_quaff || muting_equip || muting_apply || muting_identify,
+                        muting_quaff || muting_equip || muting_apply || muting_read || muting_identify,
                     );
                     row += 1;
                 }
@@ -623,7 +626,7 @@ impl DungeonState {
                         ctx,
                         row,
                         &text,
-                        muting_eat || muting_equip || muting_apply || muting_identify,
+                        muting_eat || muting_equip || muting_apply || muting_read || muting_identify,
                     );
                     row += 1;
                 }
@@ -636,6 +639,7 @@ impl DungeonState {
                         muting_eat
                             || muting_quaff
                             || muting_apply
+                            || muting_read
                             || (muting_equip && !gear.kind.is_gear())
                             || (muting_identify && !gear.needs_identification()),
                     );
@@ -670,6 +674,7 @@ impl DungeonState {
                         || muting_equip
                         || muting_drop
                         || muting_apply
+                        || muting_read
                         || (muting_identify && !gear.needs_identification()),
                 );
                 row += 1;

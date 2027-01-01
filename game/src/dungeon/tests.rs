@@ -7647,6 +7647,15 @@ fn eat_quaff_and_equip_prompts_gray_out_inapplicable_inventory_items() {
     assert!(!text.contains("\x1b[90me - iron longsword"), "{text}");
     assert!(text.contains("\x1b[90mf - LH:"), "{text}");
 
+    state.item_prompt = Some(ItemPrompt::ReadScroll);
+    let text = render(&state);
+    assert!(text.contains("\x1b[90m$ - "), "{text}");
+    assert!(text.contains("\x1b[90mb - healing potion"), "{text}");
+    assert!(text.contains("c - ") && !text.contains("\x1b[90mc - "), "{text}");
+    assert!(text.contains("\x1b[90md - food ration"), "{text}");
+    assert!(text.contains("\x1b[90me - iron longsword"), "{text}");
+    assert!(text.contains("\x1b[90mf - LH:"), "{text}");
+
     state.item_prompt = Some(ItemPrompt::Drop);
     let text = render(&state);
     assert!(text.contains("b - healing potion"), "{text}");
