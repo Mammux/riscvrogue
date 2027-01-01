@@ -37,8 +37,9 @@ pub struct BTerm<'a, C: Console + ?Sized> {
 }
 
 const COLS: usize = 80;
-/// Rows on a screen with 8x8 characters. The large font has fewer.
+/// Rows on a screen with 8x8 characters. The larger fonts have fewer.
 const MAX_ROWS: usize = 50;
+/// First kernel font index whose grid is 80x40 instead of 80x50.
 const LARGE_FONT: u8 = 2;
 const LARGE_FONT_ROWS: usize = 40;
 
@@ -70,7 +71,11 @@ impl<'a, C: Console + ?Sized> BTerm<'a, C> {
     }
 
     fn rows(&self) -> usize {
-        if self.font == LARGE_FONT { LARGE_FONT_ROWS } else { MAX_ROWS }
+        if self.font >= LARGE_FONT {
+            LARGE_FONT_ROWS
+        } else {
+            MAX_ROWS
+        }
     }
 
     pub fn cls(&mut self) {
@@ -133,7 +138,8 @@ impl<'a, C: Console + ?Sized> BTerm<'a, C> {
     }
 
     /// Select a font of the kernel's framebuffer console: 0 = 8x8, 1 = bold
-    /// 8x8, 2 = 9x14. This clears the screen when the font changes.
+    /// 8x8 (50 rows), or 2 = 9x14, 3 = 16x16, 4 = 18x28 (40 rows). This
+    /// clears the screen when the font changes.
     pub fn set_font(&mut self, font: u8) {
         if self.font != font {
             self.font = font;
@@ -376,6 +382,23 @@ mod tests {
         ctx.set_font(LARGE_FONT);
         ctx.print("map");
         assert_eq!(sent(&mut ctx), "\x1b[2z\x1b[2J\x1b[1;1H\x1b[0mmap");
+    }
+
+    #[test]
+    fn large_font_modes_match_the_kernel_row_count() {
+        let mut log = Log::default();
+        let mut ctx = BTerm::new(&mut log);
+        assert_eq!(ctx.rows(), MAX_ROWS);
+        ctx.set_font(1);
+        assert_eq!(ctx.rows(), MAX_ROWS);
+        for font in [2, 3, 4] {
+            ctx.set_font(font);
+            assert_eq!(ctx.rows(), LARGE_FONT_ROWS, "font {font}");
+            ctx.goto(49, 0);
+            assert_eq!(ctx.row, LARGE_FONT_ROWS - 1);
+        }
+        ctx.set_font(0);
+        assert_eq!(ctx.rows(), MAX_ROWS);
     }
 
     #[test]
