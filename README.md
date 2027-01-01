@@ -112,7 +112,8 @@ riscvrogue/
 ## Building and running
 
 Prerequisites: `rustup`, which installs the nightly compiler that
-`rust-toolchain.toml` names, and `qemu-system-riscv64`.
+`rust-toolchain.toml` names, `qemu-system-riscv64`, and Python 3 (used by the
+cross-platform QEMU runner and smoke test).
 
 ```sh
 cargo build -p kernel
@@ -120,7 +121,7 @@ cargo run -p kernel
 ```
 
 The default QEMU runner opens a normal graphical window with VirtIO GPU and
-VirtIO keyboard on macOS and Linux. It detects the host physical display
+VirtIO keyboard on Windows, macOS, and Linux. It detects the host physical display
 resolution (with `system_profiler` or `xrandr`, overridable with
 `RISCVROGUE_SCREEN=WIDTHxHEIGHT`) and
 passes it to the VirtIO GPU as its preferred EDID mode. The guest queries that
@@ -136,7 +137,8 @@ runs in the terminal. `Ctrl-L` paints the whole screen again there.
 
 ### Persistent saves
 
-`cargo run -p kernel` uses `scripts/run-qemu.sh`, which creates an 8 MiB raw
+`cargo run -p kernel` uses `scripts/run-qemu.py` (the shell equivalent
+`scripts/run-qemu.sh` remains for Unix shells), which creates an 8 MiB raw
 disk at `target/riscvrogue-disk.img` on first run and attaches it as a VirtIO
 block device. Press `S` to save; the game confirms the save and asks you to
 press Space to quit. On the next launch it asks whether to reload the saved
