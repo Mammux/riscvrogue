@@ -1168,10 +1168,9 @@ impl DungeonState {
             alloc::format!("You slay {} with your {}.", monster_ref, weapon.message_name())
         } else {
             alloc::format!(
-                "You hit {} with your {} for {} damage.",
+                "You hit {} with your {}.",
                 monster_ref,
-                weapon.message_name(),
-                damage
+                weapon.message_name()
             )
         };
         if band == RangeBand::Poor {

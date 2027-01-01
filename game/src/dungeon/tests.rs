@@ -8037,7 +8037,7 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
     assert!(state.player_fire(1, 0));
     assert_eq!(state.monsters[0].hp, 100 - ideal_damage);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("You hit the rat with your bow for"), "{msg}");
+    assert_eq!(msg, "You hit the rat with your bow.");
     assert!(!msg.contains("poorly ranged"), "{msg}");
 
     // At distance 2 a normal bow is poorly ranged: half damage.
