@@ -7473,7 +7473,7 @@ fn base_hunger_is_slower_and_jewelry_scales_hunger_with_power() {
 }
 
 #[test]
-fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
+fn food_spawns_goblinoids_drop_meals_and_beasts_yield_meat_from_corpses() {
     let mut food_kinds = alloc::collections::BTreeSet::new();
     for seed in 0..300u64 {
         let (tiles, rooms, _, _, _) = generate_level(seed, 4);
@@ -7500,24 +7500,22 @@ fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
         food_kinds.len()
     );
 
-    assert_eq!(
-        MonsterKind::Rat.edible_meat(),
-        Some(ItemKind::FoodMeat)
-    );
-    assert_eq!(MonsterKind::Goblin.edible_meat(), None);
+    // Beasts leave butchering corpses instead of dropping raw meat directly.
+    assert_eq!(MonsterKind::Rat.direct_meat_drop(), None);
+    assert_eq!(MonsterKind::Bat.direct_meat_drop(), None);
+    assert_eq!(MonsterKind::Wolf.direct_meat_drop(), None);
+    assert_eq!(MonsterKind::Goblin.direct_meat_drop(), None);
 
-    // Killing an edible animal sometimes leaves raw meat (25% chance).
-    let mut meat_drops = 0usize;
-    let trials = 400usize;
     let mut kills = 0usize;
     let mut seed = 0u64;
-    while kills < trials {
+    while kills < 300 {
         let mut state = DungeonState::new_with_seed(233 + seed);
         seed += 1;
         state.select_class(CharacterClass::Warrior);
         state.tiles = vec![TILE_ROOM; W * H];
         state.lit = vec![true; W * H];
         state.items.clear();
+        state.corpses.clear();
         state.monsters.clear();
         state.equipment = [None; SLOT_COUNT];
         state.equipment[GearSlot::RightHand.index()] =
@@ -7537,15 +7535,25 @@ fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
         state.attack_monster(0);
         if state.monsters[0].hp <= 0 {
             kills += 1;
-            if state.items.iter().any(|item| item.kind == ItemKind::FoodMeat) {
-                meat_drops += 1;
-            }
+            assert!(
+                !state
+                    .items
+                    .iter()
+                    .any(|item| item.kind == ItemKind::FoodMeat),
+                "rats should not drop raw meat directly"
+            );
+            assert!(
+                state
+                    .corpses
+                    .iter()
+                    .any(|corpse| corpse.x == 11
+                        && corpse.y == 10
+                        && corpse.meat == ItemKind::MeatRodent),
+                "a killed rat should leave a butchering corpse"
+            );
         }
     }
-    assert!(
-        (60..=140).contains(&meat_drops),
-        "expected about 25% meat drops over {trials} kills, got {meat_drops}"
-    );
+    assert_eq!(kills, 300);
 
     // Goblinoids sometimes drop a prepared meal when killed.
     let mut meal_dropped = false;

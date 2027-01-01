@@ -368,17 +368,11 @@ impl MonsterKind {
         }
     }
 
-    pub(crate) fn edible_meat(self) -> Option<ItemKind> {
+    /// Raw meat dropped directly without butchering. Normal monsters leave a
+    /// corpse that must be butchered for meat; reserve this for creatures that
+    /// logically need no butchering, such as a tiny bird or a flesh golem.
+    pub(crate) fn direct_meat_drop(self) -> Option<ItemKind> {
         match self {
-            MonsterKind::Rat
-            | MonsterKind::Bat
-            | MonsterKind::Snake
-            | MonsterKind::Wolf
-            | MonsterKind::GiantSpider
-            | MonsterKind::Griffin
-            | MonsterKind::Manticore
-            | MonsterKind::Taniwha
-            | MonsterKind::Bunyip => Some(ItemKind::FoodMeat),
             _ => None,
         }
     }
