@@ -119,6 +119,32 @@
     // Shift+Arrow); the game's input layer decodes them.
     term.onData(encodeInput);
 
+    // Shift+Numpad produces a plain digit (or nothing with NumLock off) in
+    // xterm.js, so translate it to the game's autorun control bytes first.
+    var NUMPAD_RUN_BYTES = {
+        Numpad7: 0x15,
+        Numpad8: 0x13,
+        Numpad9: 0x16,
+        Numpad4: 0x11,
+        Numpad6: 0x12,
+        Numpad1: 0x17,
+        Numpad2: 0x14,
+        Numpad3: 0x18
+    };
+    term.attachCustomKeyEventHandler(function (event) {
+        if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+            return true;
+        }
+        var byte = NUMPAD_RUN_BYTES[event.code];
+        if (!byte) {
+            return true;
+        }
+        if (event.type === "keydown") {
+            inputQueue.push(byte);
+        }
+        return false;
+    });
+
     function bytesToBase64(bytes) {
         var chunks = [];
         var chunkSize = 0x8000;

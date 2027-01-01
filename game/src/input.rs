@@ -31,11 +31,15 @@ pub fn decode_key(byte: u8) -> GameKey {
         b'u' => GameKey::Move { dx: 1, dy: -1 },
         b'b' => GameKey::Move { dx: -1, dy: 1 },
         b'n' => GameKey::Move { dx: 1, dy: 1 },
-        // Shifted arrow keys from the graphical driver.
+        // Shifted arrow/numpad keys from the graphical driver and browser.
         0x11 => GameKey::Run { dx: -1, dy: 0 },
         0x12 => GameKey::Run { dx: 1, dy: 0 },
         0x13 => GameKey::Run { dx: 0, dy: -1 },
         0x14 => GameKey::Run { dx: 0, dy: 1 },
+        0x15 => GameKey::Run { dx: -1, dy: -1 },
+        0x16 => GameKey::Run { dx: 1, dy: -1 },
+        0x17 => GameKey::Run { dx: -1, dy: 1 },
+        0x18 => GameKey::Run { dx: 1, dy: 1 },
         b'O' => GameKey::Options,
         // Backspace / delete for editing extended commands.
         0x08 | 0x7f => GameKey::Char(0x08),
@@ -105,5 +109,9 @@ mod tests {
         assert_eq!(char_direction(b'5'), None);
         assert!(matches!(decode_key(0x03), GameKey::Quit));
         assert!(matches!(decode_key(0x12), GameKey::Run { dx: 1, dy: 0 }));
+        assert!(matches!(decode_key(0x15), GameKey::Run { dx: -1, dy: -1 }));
+        assert!(matches!(decode_key(0x16), GameKey::Run { dx: 1, dy: -1 }));
+        assert!(matches!(decode_key(0x17), GameKey::Run { dx: -1, dy: 1 }));
+        assert!(matches!(decode_key(0x18), GameKey::Run { dx: 1, dy: 1 }));
     }
 }

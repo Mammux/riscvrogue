@@ -837,22 +837,25 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
         106 => if shift { 0x12 } else { b'l' },
         108 => if shift { 0x14 } else { b'j' },
 
-        // Numpad digits with NumLock on (KEY_KP1..KEY_KP9).
-        79 => b'1',
-        80 => b'2',
-        81 => b'3',
-        75 => b'4',
-        76 => b'5',
-        77 => b'6',
-        71 => b'7',
-        72 => b'8',
-        73 => b'9',
+        // Numpad digits (KEY_KP1..KEY_KP9). The raw evdev keycode is the same
+        // whether NumLock is on or off, so these double as navigation keys.
+        // Shift+Numpad is passed as the distinct control byte for autorun,
+        // matching Shift+Arrow.
+        79 => if shift { 0x17 } else { b'1' }, // KP1 / End: down-left
+        80 => if shift { 0x14 } else { b'2' }, // KP2: down
+        81 => if shift { 0x18 } else { b'3' }, // KP3 / PageDown: down-right
+        75 => if shift { 0x11 } else { b'4' }, // KP4: left
+        76 => b'5', // KP5
+        77 => if shift { 0x12 } else { b'6' }, // KP6: right
+        71 => if shift { 0x15 } else { b'7' }, // KP7 / Home: up-left
+        72 => if shift { 0x13 } else { b'8' }, // KP8: up
+        73 => if shift { 0x16 } else { b'9' }, // KP9 / PageUp: up-right
 
-        // Numpad-as-navigation with NumLock off.
-        107 => b'1', // End
-        109 => b'3', // PageDown
-        102 => b'7', // Home
-        104 => b'9', // PageUp
+        // Dedicated numpad navigation keys when NumLock is off.
+        107 => if shift { 0x17 } else { b'1' }, // End
+        109 => if shift { 0x18 } else { b'3' }, // PageDown
+        102 => if shift { 0x15 } else { b'7' }, // Home
+        104 => if shift { 0x16 } else { b'9' }, // PageUp
         _ => return None,
     };
     // The game's byte-oriented console supports ASCII plus backspace;
@@ -861,7 +864,7 @@ fn map_keycode(code: u16, shift: bool, keymap: KeymapMode) -> Option<u8> {
     if !(key == 0x08
         || key == 0x1b
         || key == b'\n'
-        || (0x11..=0x14).contains(&key)
+        || (0x11..=0x18).contains(&key)
         || (0x20..=0x7e).contains(&key))
     {
         return None;
