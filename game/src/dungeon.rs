@@ -3643,7 +3643,11 @@ impl GameState for DungeonState {
         TickResult::Continue
     }
 
-    fn next_deadline(&self, _now_ms: u64) -> Option<u64> {
-        None
+    fn next_deadline(&self, now_ms: u64) -> Option<u64> {
+        if !self.has_animated_visuals() {
+            return None;
+        }
+        let frame = render::FLICKER_FRAME_MS;
+        Some((now_ms / frame + 1).saturating_mul(frame))
     }
 }

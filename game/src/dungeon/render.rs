@@ -2,7 +2,69 @@
 
 use super::*;
 
+/// Frame interval for gentle ambient animations such as firelight.
+pub(super) const FLICKER_FRAME_MS: u64 = 160;
+
+/// A dimmer palette used for explored tiles and objects currently out of
+/// sight, inspired by the memory shading in Brogue and Dungeon Crawl.
+pub(super) fn dim_color(color: u8) -> u8 {
+    match color {
+        33 | 37 => 90,
+        91..=96 => color - 60,
+        97 => 37,
+        other => other,
+    }
+}
+
+/// A mostly red ember color with an occasional yellow flicker, shifted by
+/// position so nearby fires do not blink in lockstep.
+pub(super) fn flame_color(x: usize, y: usize, phase: u64) -> u8 {
+    let flicker = phase
+        .wrapping_add((x as u64).wrapping_mul(7))
+        .wrapping_add((y as u64).wrapping_mul(13));
+    if flicker % 6 == 0 {
+        93
+    } else {
+        91
+    }
+}
+
+fn message_color(age: usize) -> u8 {
+    match age {
+        0 => 97,
+        1 => 37,
+        _ => 90,
+    }
+}
+
 impl DungeonState {
+    /// Whether timed visual polish should run at all.
+    pub(super) fn animations_active(&self) -> bool {
+        self.options.color
+            && !self.choosing_class
+            && !self.choosing_path
+            && !self.is_dead()
+            && self.boon_choice.is_none()
+            && !self.options.debug_open
+            && !self.talent_screen
+            && !self.world_history_open
+            && !self.stash_open
+            && !self.options.history_open
+            && !self.spell_help_open
+            && !self.save_quit_prompt
+            && self.startup_reload_prompt.is_none()
+    }
+
+    /// Whether anything on the current map actually changes between frames.
+    pub(super) fn has_animated_visuals(&self) -> bool {
+        if !self.animations_active() {
+            return false;
+        }
+        let max_hp = self.max_hp().max(1);
+        let low_hp = self.hit_points > 0 && self.hit_points * 4 <= max_hp;
+        low_hp || self.tiles.iter().any(|&tile| tile == TILE_CAMPFIRE)
+    }
+
     pub(super) fn hp_color(&self) -> u8 {
         let max = self.max_hp().max(1);
         let hp = self.hit_points.clamp(0, max);
@@ -214,6 +276,7 @@ impl DungeonState {
     }
 
     pub(super) fn render<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, visibility: &[bool]) {
+        let visual_phase = ctx.now_ms() / FLICKER_FRAME_MS;
         ctx.cls();
         // Leave the top row blank so text stays clear of rounded/scaled
         // display corners, then draw a fixed-height message panel: three
@@ -221,14 +284,20 @@ impl DungeonState {
         // map never shifts as messages change.
         ctx.put_char(b'\n');
         let (lines, more) = self.wrapped_message_page();
+        let visible_lines = lines.len().min(MESSAGE_LINES);
         for row in 0..MESSAGE_LINES {
             if let Some(line) = lines.get(row) {
+                let age = visible_lines.saturating_sub(1).saturating_sub(row);
+                ctx.set_sgr(message_color(age));
                 ctx.print(&line.text);
+                ctx.reset_style();
             }
             ctx.put_char(b'\n');
         }
         if more {
+            ctx.set_sgr(93);
             ctx.print("--more--");
+            ctx.reset_style();
         }
         ctx.put_char(b'\n');
 
@@ -262,7 +331,7 @@ impl DungeonState {
                         self.draw_tile(ctx, def.glyph, color);
                     }
                 } else if let Some(item) = self.items.iter().find(|i| i.x == x && i.y == y) {
-                    let color = if item.is_myth_food() {
+                    let base = if item.is_myth_food() {
                         33
                     } else if item.unique > 0 || item.myth_id > 0 {
                         93
@@ -271,9 +340,10 @@ impl DungeonState {
                     } else {
                         item.kind.color()
                     };
+                    let color = if visible { base } else { dim_color(base) };
                     self.draw_tile(ctx, item.glyph(), color);
                 } else if let Some(site) = self.plot_site_at(x, y) {
-                    let color = if visible { 93 } else { 90 };
+                    let color = if visible { 93 } else { dim_color(93) };
                     self.draw_tile(ctx, site.kind.glyph(), color);
                 } else if self
                     .corpses
@@ -285,9 +355,10 @@ impl DungeonState {
                         .iter()
                         .filter(|corpse| corpse.x as usize == x && corpse.y as usize == y)
                         .all(|corpse| self.corpse_rotten(corpse));
-                    self.draw_tile(ctx, b'%', if rotten { 90 } else { 37 });
+                    let color = if !visible || rotten { 90 } else { 37 };
+                    self.draw_tile(ctx, b'%', color);
                 } else {
-                    self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
+                    self.draw_map_tile(ctx, x, y, self.tile(x, y), visible, visual_phase);
                 }
             }
             ctx.put_char(b'\n');
@@ -295,7 +366,11 @@ impl DungeonState {
 
         ctx.put_char(b'\n');
         let (hp_part, rest_part, ability_line) = self.format_hud_parts();
-        ctx.set_sgr(self.hp_color());
+        let max_hp = self.max_hp().max(1);
+        let low_hp_pulse = self.hit_points > 0
+            && self.hit_points * 4 <= max_hp
+            && (visual_phase / 2) % 2 == 1;
+        ctx.set_sgr(if low_hp_pulse { 31 } else { self.hp_color() });
         ctx.print(&hp_part);
         ctx.set_sgr(96);
         ctx.print(&rest_part);
@@ -1130,69 +1205,84 @@ impl DungeonState {
         ctx.print(" Press any key to continue.\n");
     }
 
-    fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
+    fn draw_map_tile<C: Console + ?Sized>(
+        &self,
+        ctx: &mut BTerm<'_, C>,
+        x: usize,
+        y: usize,
+        tile: u8,
+        visible: bool,
+        visual_phase: u64,
+    ) {
+        let shade = |color: u8| if visible { color } else { dim_color(color) };
         if let Some((kind, hidden)) = trap_from_tile(tile) {
             if hidden {
                 if self.options.graphical_tiles {
-                    let color = if self.options.color && !visible { 32 } else { 92 };
-                    self.draw_tile(ctx, 0xFA, color);
+                    self.draw_tile(ctx, 0xFA, shade(92));
                 } else {
-                    let color = if self.options.color && !visible { 32 } else { 92 };
-                    self.draw_tile(ctx, b'.', color);
+                    self.draw_tile(ctx, b'.', shade(92));
                 }
             } else {
-                self.draw_tile(ctx, kind.glyph(), 91);
+                self.draw_tile(ctx, kind.glyph(), shade(91));
             }
             return;
         }
         if self.options.graphical_tiles {
             match tile {
-                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, self.wall_glyph(x, y), 37),
-                TILE_ROOM => {
-                    let color = if self.options.color && !visible { 32 } else { 92 };
-                    self.draw_tile(ctx, 0xFA, color)
+                TILE_WALL | TILE_HIDDEN_DOOR => {
+                    self.draw_tile(ctx, self.wall_glyph(x, y), shade(37))
                 }
-                TILE_DOOR => self.draw_tile(ctx, b'+', 33),
-                TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, 33),
-                TILE_CHEST => self.draw_tile(ctx, b'(', 33),
-                TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
-                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
-                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', 93),
-                TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
-                TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
-                TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
+                TILE_ROOM => self.draw_tile(ctx, 0xFA, shade(92)),
+                TILE_DOOR => self.draw_tile(ctx, b'+', shade(33)),
+                TILE_DOOR_OPEN => self.draw_tile(ctx, 0xFE, shade(33)),
+                TILE_CHEST => self.draw_tile(ctx, b'(', shade(33)),
+                TILE_STAIRS => self.draw_tile(ctx, b'>', shade(97)),
+                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', shade(97)),
+                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', shade(93)),
+                TILE_STATUE => self.draw_tile(ctx, b'&', shade(37)),
+                TILE_BONES => self.draw_tile(ctx, b'%', shade(37)),
+                TILE_GRAVE => self.draw_tile(ctx, b'|', shade(37)),
                 TILE_WEB => self.draw_tile(ctx, b'~', if visible { 97 } else { 90 }),
-                TILE_CAMPFIRE => self.draw_tile(ctx, b'^', if visible { 91 } else { 90 }),
+                TILE_CAMPFIRE => {
+                    let color = if visible {
+                        flame_color(x, y, visual_phase)
+                    } else {
+                        90
+                    };
+                    self.draw_tile(ctx, b'^', color)
+                }
                 TILE_CORRIDOR => {
                     let glyph = if visible { 0xB1 } else { 0xB0 };
-                    self.draw_tile(ctx, glyph, 96)
+                    self.draw_tile(ctx, glyph, shade(96))
                 }
                 TILE_ROCK => self.draw_tile(ctx, b' ', 37),
-                _ => self.draw_tile(ctx, tile, 37),
+                _ => self.draw_tile(ctx, tile, shade(37)),
             }
         } else {
             match tile {
-                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, b'#', 37),
-                TILE_ROOM => {
-                    let color = if self.options.color && !visible { 32 } else { 92 };
-                    self.draw_tile(ctx, b'.', color)
-                }
-                TILE_DOOR => self.draw_tile(ctx, b'+', 33),
-                TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', 33),
-                TILE_CHEST => self.draw_tile(ctx, b'(', 33),
-                TILE_STAIRS => self.draw_tile(ctx, b'>', 97),
-                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', 97),
-                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', 93),
-                TILE_STATUE => self.draw_tile(ctx, b'&', if visible { 37 } else { 90 }),
-                TILE_BONES => self.draw_tile(ctx, b'%', if visible { 37 } else { 90 }),
-                TILE_GRAVE => self.draw_tile(ctx, b'|', if visible { 37 } else { 90 }),
+                TILE_WALL | TILE_HIDDEN_DOOR => self.draw_tile(ctx, b'#', shade(37)),
+                TILE_ROOM => self.draw_tile(ctx, b'.', shade(92)),
+                TILE_DOOR => self.draw_tile(ctx, b'+', shade(33)),
+                TILE_DOOR_OPEN => self.draw_tile(ctx, b'-', shade(33)),
+                TILE_CHEST => self.draw_tile(ctx, b'(', shade(33)),
+                TILE_STAIRS => self.draw_tile(ctx, b'>', shade(97)),
+                TILE_STAIRS_UP => self.draw_tile(ctx, b'<', shade(97)),
+                TILE_SHOPKEEPER => self.draw_tile(ctx, b'@', shade(93)),
+                TILE_STATUE => self.draw_tile(ctx, b'&', shade(37)),
+                TILE_BONES => self.draw_tile(ctx, b'%', shade(37)),
+                TILE_GRAVE => self.draw_tile(ctx, b'|', shade(37)),
                 TILE_WEB => self.draw_tile(ctx, b'~', if visible { 97 } else { 90 }),
-                TILE_CAMPFIRE => self.draw_tile(ctx, b'^', if visible { 91 } else { 90 }),
-                TILE_CORRIDOR => {
-                    self.draw_tile(ctx, b',', 96)
+                TILE_CAMPFIRE => {
+                    let color = if visible {
+                        flame_color(x, y, visual_phase)
+                    } else {
+                        90
+                    };
+                    self.draw_tile(ctx, b'^', color)
                 }
+                TILE_CORRIDOR => self.draw_tile(ctx, b',', shade(96)),
                 TILE_ROCK => self.draw_tile(ctx, b' ', 37),
-                _ => self.draw_tile(ctx, tile, 37),
+                _ => self.draw_tile(ctx, tile, shade(37)),
             }
         }
     }

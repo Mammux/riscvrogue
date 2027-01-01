@@ -12063,3 +12063,156 @@ fn featured_challenge_records_only_improve_and_class_select_keys_work() {
     assert!(!choosing.choosing_class);
     assert_eq!(choosing.class, CharacterClass::Warrior);
 }
+
+fn rendered_cell_color(text: &str, row: usize, col: usize) -> u8 {
+    let line = text.lines().nth(row).expect("screen row");
+    let mut color = 0u8;
+    let mut column = 0usize;
+    let mut chars = line.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            let mut digits = alloc::string::String::new();
+            for next in chars.by_ref() {
+                if next == 'm' {
+                    break;
+                }
+                if next.is_ascii_digit() {
+                    digits.push(next);
+                }
+            }
+            color = digits.parse().unwrap_or(0);
+        } else {
+            if column == col {
+                return color;
+            }
+            column += 1;
+        }
+    }
+    color
+}
+
+#[test]
+fn visual_polish_dims_remembered_tiles_and_items() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.graphical_tiles = false;
+    state.options.color = true;
+    state.px = 10;
+    state.py = 10;
+    state.tiles = vec![TILE_WALL; W * H];
+    state.explored = vec![true; W * H];
+    state.messages.clear();
+    state.message_shown = 0;
+    let mut visibility = vec![false; W * H];
+    visibility[10 * W + 10] = true;
+    visibility[10 * W + 11] = true;
+    let map_row = 5 + 10;
+
+    let visible = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(
+        rendered_cell_color(&visible, map_row, 11),
+        37,
+        "row={:?}",
+        visible.lines().nth(map_row)
+    );
+
+    visibility[10 * W + 11] = false;
+    let remembered = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&remembered, map_row, 11), 90);
+
+    state.items.push(Item {
+        x: 11,
+        y: 10,
+        kind: ItemKind::Gold,
+        amount: 5,
+        bonus: 0,
+        bonus_known: false,
+        unique: 0,
+        myth_id: 0,
+        blessing: Blessing::Uncursed,
+    });
+    visibility[10 * W + 11] = true;
+    let visible_item = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&visible_item, map_row, 11), 93);
+    visibility[10 * W + 11] = false;
+    let remembered_item = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&remembered_item, map_row, 11), 33);
+}
+
+#[test]
+fn visual_polish_ages_message_lines_and_highlights_more() {
+    let mut state = open_room(CharacterClass::Warrior);
+    let mut long = vec![b'A'; 78];
+    long.extend(vec![b'B'; 78]);
+    long.extend(vec![b'C'; 78]);
+    state.messages = vec![long];
+    state.message_shown = 0;
+    state.message_line_offset = 0;
+    let visibility = vec![false; W * H];
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 90);
+    assert_eq!(rendered_cell_color(&text, 2, 0), 37);
+    assert_eq!(rendered_cell_color(&text, 3, 0), 97);
+}
+
+struct ClockConsole {
+    now: u64,
+}
+
+impl Console for ClockConsole {
+    fn write_byte(&mut self, _byte: u8) {}
+    fn poll_byte(&mut self) -> Option<u8> {
+        None
+    }
+    fn now_ms(&mut self) -> u64 {
+        self.now
+    }
+}
+
+#[test]
+fn visual_polish_schedules_flicker_and_pulses_low_health() {
+    let mut state = open_room(CharacterClass::Warrior);
+    assert_eq!(state.next_deadline(0), None);
+    state.tiles[10 * W + 6] = TILE_CAMPFIRE;
+    assert_eq!(state.next_deadline(0), Some(160));
+    assert_eq!(state.next_deadline(159), Some(160));
+    assert_eq!(state.next_deadline(160), Some(320));
+    state.options.color = false;
+    assert_eq!(state.next_deadline(0), None);
+    state.options.color = true;
+    state.tiles = vec![TILE_ROOM; W * H];
+    state.hit_points = 1;
+    assert_eq!(state.next_deadline(0), Some(160));
+
+    // The campfire cell changes from red to yellow on its flicker frame.
+    state.hit_points = state.max_hp();
+    state.tiles[10 * W + 6] = TILE_CAMPFIRE;
+    state.explored = vec![true; W * H];
+    state.messages.clear();
+    state.message_shown = 0;
+    let visibility = vec![true; W * H];
+    let fire_color = |now: u64| -> u8 {
+        let mut console = ClockConsole { now };
+        let mut ctx = BTerm::new(&mut console);
+        state.render(&mut ctx, &visibility);
+        rendered_cell_color(&ctx.screen_text(), 5 + 10, 6)
+    };
+    assert_eq!(fire_color(0), 91);
+    assert_eq!(fire_color(320), 93);
+
+    // Low health pulses between bright and dark red.
+    state.tiles = vec![TILE_ROOM; W * H];
+    state.hit_points = 1;
+    let hp_color_at = |now: u64| -> u8 {
+        let mut console = ClockConsole { now };
+        let mut ctx = BTerm::new(&mut console);
+        state.render(&mut ctx, &visibility);
+        rendered_cell_color(&ctx.screen_text(), 36, 1)
+    };
+    assert_eq!(hp_color_at(0), 91);
+    assert_eq!(hp_color_at(320), 31);
+    assert_eq!(hp_color_at(640), 91);
+    assert_eq!(super::render::dim_color(37), 90);
+    assert_eq!(super::render::dim_color(92), 32);
+    assert_eq!(super::render::dim_color(97), 37);
+    assert!(matches!(super::render::flame_color(4, 7, 0), 91 | 93));
+}

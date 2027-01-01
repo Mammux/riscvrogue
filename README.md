@@ -419,7 +419,12 @@ soon as the player has line of sight to them, regardless of distance. Dark
 room squares, corridors, and caves require line of sight and must also be
 within the player's light radius. Walls bordering a visible floor square are
 revealed normally. Explored terrain and items stay on the map, but monsters are
-only drawn while they are in view.
+only drawn while they are in view. Remembered terrain, items, and features
+outside sight are shaded in darker colors (a memory-shading effect inspired by
+Brogue and Dungeon Crawl). Message lines fade from bright white for the newest
+line through gray for older ones. With color enabled, visible campfires flicker
+gently between ember red and yellow, and the HP readout pulses between bright
+and dark red at low health.
 
 Some magical weapons also shed their own light: a radiant mace adds 1 square to
 the bearer's light radius, and burning weapons held by the player or lying on
