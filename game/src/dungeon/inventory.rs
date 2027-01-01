@@ -1093,29 +1093,34 @@ impl DungeonState {
             self.food_stacks.remove(index);
         }
         let before = self.satiety;
+        let cannibalism = self.punish_cannibalism(kind);
         if let Some(def) = myth_def(myth_id) {
             self.satiety = (self.satiety + MYTH_FOOD_SATIETY).min(MAX_SATIETY);
-            self.set_message(&alloc::format!("You eat the {}.", def.name));
+            let mut msg = alloc::format!("You eat the {}.", def.name);
             match kind {
                 ItemKind::CurePoisonPotion => {
                     if self.poisoned_turns > 0 {
                         self.poisoned_turns = 0;
-                        self.set_message("The poison leaves your body.");
+                        msg.push_str(" The poison leaves your body.");
                     }
                 }
                 ItemKind::CureDiseasePotion => {
                     if self.diseased {
                         self.diseased = false;
-                        self.set_message("Your disease is cured.");
+                        msg.push_str(" Your disease is cured.");
                     }
                 }
                 ItemKind::Potion => {
                     let heal = 8 + (self.wisdom.max(0) / 2);
                     self.heal_player(heal);
-                    self.set_message("You feel better.");
+                    msg.push_str(" You feel better.");
                 }
                 _ => {}
             }
+            if let Some(anger) = &cannibalism {
+                msg.push_str(anger);
+            }
+            self.set_message(&msg);
             self.record_debug(alloc::format!(
                 "Player ate {} (satiety {} -> {}/{}).",
                 def.name,
@@ -1134,6 +1139,9 @@ impl DungeonState {
                 self.diseased = true;
                 self.hit_points = self.hit_points.min(self.max_hp());
                 msg.push_str(" Your stomach turns; you feel diseased.");
+            }
+            if let Some(anger) = &cannibalism {
+                msg.push_str(anger);
             }
             self.set_message(&msg);
             self.record_debug(alloc::format!(

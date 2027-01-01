@@ -292,8 +292,9 @@ features implemented by the game:
 - `B` or `#butcher`: butcher a fresh corpse on your tile or an adjacent tile
   (a chooser opens if several are nearby). Requires an equipped bladed melee
   weapon; blunt weapons or bare hands refuse without spending a turn.
-  Butchering takes one turn and yields 2 portions of raw meat on your tile
-  (subject to auto-pickup). Mortal monsters leave a corpse on death that stays
+  Butchering takes one turn and yields 2 portions of raw meat; the meat is
+  always picked up automatically, even when auto-pickup is off or filters out
+  food (other ground items still obey auto-pickup). Mortal monsters leave a corpse on death that stays
   fresh for 200 turns, is rotten for the next 20 turns, then disappears; undead
   leave no corpse. Rotten corpses cannot be butchered.
 - `#stash`: open the two-pane home vault on depth 1 (no turn cost). Lowercase
@@ -607,8 +608,9 @@ clings to you once equipped, preventing removal until its curse is lifted.
 The god and polarity are hidden like enhancement bonuses and are revealed
 together when the item is identified, for example
 `rapier +2 (blessed by Zeus)` or `longsword +1 (cursed by Duskfather)`.
-In the inventory panel, known blessed items are shown in very light yellow
-without the wrapping `(blessed by ...)` suffix; examining an identified item
+In the inventory panel, known blessed items are shown in bright yellow
+without the wrapping `(blessed by ...)` suffix, while the `Carried:` and
+`Equipped:` section headers are cyan; examining an identified item
 still names the god and effect. Trying to remove a cursed equipped item reveals
 that it cannot be removed.
 
@@ -1407,7 +1409,9 @@ remaining cooldown is tracked in the save file and shown in the debug overlay
 (`D`) along with your patron and prayer effect. Every character also tracks
 their standing with their patron god, beginning at 0. Calling on your god too
 early reduces standing by 5 (and can drive it negative); standing is persisted
-in saves and shown in the debug overlay.
+in saves and shown in the debug overlay. Eating humanoid meat, raw or cooked,
+angers the ten human-mythology gods, lowering your standing with them by 10
+and piety by 5; the Dawnmother and Duskfather do not object.
 
 ### Boon drafts
 

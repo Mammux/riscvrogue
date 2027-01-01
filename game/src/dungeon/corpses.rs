@@ -187,6 +187,19 @@ impl DungeonState {
             yield_count,
             corpse.meat.name()
         ));
+        // Butchered meat is always taken, even when auto-pickup is off or
+        // filters out food; other ground items still follow the option.
+        let mut index = 0usize;
+        while index < self.items.len() {
+            let item = &self.items[index];
+            if item.x == self.px && item.y == self.py && item.kind == corpse.meat {
+                if !self.pick_item_at(index) {
+                    break;
+                }
+            } else {
+                index += 1;
+            }
+        }
         let _ = self.auto_pickup_at_player();
         self.record_debug(alloc::format!(
             "Player butchered the {} for {} portions of {}.",

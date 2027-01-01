@@ -1628,7 +1628,7 @@ impl DungeonState {
                 alloc::format!("Drop {} of which carried item? [a-z or $]", count)
             }
             ItemPrompt::Cook if count > 0 => {
-                alloc::format!("Cook {} of which raw meat? [a-z, Esc cancels]", count)
+                alloc::format!("Cook {} of raw meat? [a-z, Esc]", count)
             }
             ItemPrompt::Equip => alloc::string::String::from("Equip which item? [a-z]"),
             ItemPrompt::Unequip => alloc::string::String::from("Unequip which? [a-z]"),
@@ -1672,7 +1672,7 @@ impl DungeonState {
             ItemPrompt::GetJarItem(_) => alloc::string::String::from("Take which item? [a-z]"),
             ItemPrompt::Butcher => alloc::string::String::from("Butcher which corpse? [a-z]"),
             ItemPrompt::Cook => {
-                alloc::string::String::from("Cook which raw meat? [a-z, Esc cancels]")
+                alloc::string::String::from("Cook which raw meat? [a-z, Esc]")
             }
         }
     }
@@ -3499,6 +3499,9 @@ impl GameState for DungeonState {
                     if let Some(slot) = slot {
                         let _ = self.choose_boon_slot(slot);
                     }
+                }
+                if self.boon_choice.is_none() {
+                    self.render_current(ctx);
                 }
             }
             return TickResult::Continue;

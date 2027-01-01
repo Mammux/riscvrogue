@@ -503,7 +503,7 @@ impl DungeonState {
         let text = if strike.multiplier == 0 {
             alloc::format!("Your {spell} strikes {target} but it is immune to {label} damage!")
         } else if strike.dead {
-            alloc::format!("Your {spell} slays {target} with {damage} {label} damage.")
+            alloc::format!("Your {spell} slays {target}.")
         } else if strike.multiplier == 2 {
             alloc::format!(
                 "Your {spell} hits {target} for {damage} {label} damage. It is vulnerable to {label} damage!"
@@ -525,11 +525,14 @@ impl DungeonState {
         log: impl FnOnce(&Self, &Strike) -> alloc::string::String,
     ) {
         let strike = self.strike(index, None, raw);
-        let verb = if strike.dead { "slays" } else { "strikes" };
-        self.set_message(&alloc::format!(
-            "Your {spell} {verb} {} for {} damage.",
-            strike.target, strike.damage
-        ));
+        self.set_message(&if strike.dead {
+            alloc::format!("Your {spell} slays {}.", strike.target)
+        } else {
+            alloc::format!(
+                "Your {spell} strikes {} for {} damage.",
+                strike.target, strike.damage
+            )
+        });
         self.record_debug(log(self, &strike));
         self.finish_strike(&strike);
     }
@@ -728,16 +731,18 @@ impl DungeonState {
             alloc::format!(
                 "Your drain life strikes {target} but it is immune to necrotic damage!"
             )
+        } else if strike.dead {
+            alloc::format!(
+                "Your drain life slays {target}, restoring {restored} hit points."
+            )
         } else {
-            let verb = if strike.dead { "slays" } else { "hits" };
-            let preposition = if strike.dead { "with" } else { "for" };
-            let vulnerable = if *multiplier == 2 && !strike.dead {
+            let vulnerable = if *multiplier == 2 {
                 " It is vulnerable to necrotic damage!"
             } else {
                 ""
             };
             alloc::format!(
-                "Your drain life {verb} {target} {preposition} {damage} necrotic damage, restoring {restored} hit points.{vulnerable}"
+                "Your drain life hits {target} for {damage} necrotic damage, restoring {restored} hit points.{vulnerable}"
             )
         };
         self.set_message(&text);
@@ -1048,7 +1053,7 @@ impl DungeonState {
         let mut text = if *multiplier == 0 {
             alloc::format!("Your smite strikes {target} but it is immune to holy damage!")
         } else if strike.dead {
-            alloc::format!("Your smite slays {target} with {damage} holy damage.")
+            alloc::format!("Your smite slays {target}.")
         } else if *multiplier == 2 {
             alloc::format!(
                 "Your smite strikes {target} for {damage} holy damage. It is vulnerable to holy damage!"
@@ -1063,10 +1068,17 @@ impl DungeonState {
         let splash = splash_target
             .map(|other| self.strike(other, Some(DamageType::Holy), (cursed / 2).max(1)));
         if let Some(splash) = &splash {
-            text.push_str(&alloc::format!(
-                " The smite splashes onto the {} for {} holy damage.",
-                splash.name, splash.damage
-            ));
+            if splash.dead {
+                text.push_str(&alloc::format!(
+                    " The smite splashes onto the {} and slays it.",
+                    splash.name
+                ));
+            } else {
+                text.push_str(&alloc::format!(
+                    " The smite splashes onto the {} for {} holy damage.",
+                    splash.name, splash.damage
+                ));
+            }
         }
         self.set_message(&text);
         self.record_debug(alloc::format!(
@@ -1615,7 +1627,7 @@ impl DungeonState {
                 "Your shield bash strikes {target} but it is immune to bludgeoning damage!"
             )
         } else if strike.dead {
-            alloc::format!("Your shield bash slays {target} for {damage} damage.")
+            alloc::format!("Your shield bash slays {target}.")
         } else {
             alloc::format!("Your shield bash hits {target} for {damage} damage and stuns it.")
         });
@@ -1663,9 +1675,10 @@ impl DungeonState {
         let Strike { target, damage, .. } = &strike;
         self.set_message(&if strike.multiplier == 0 {
             alloc::format!("Your shadow strike hits {target} but it is immune to {label} damage!")
+        } else if strike.dead {
+            alloc::format!("Your shadow strike slays {target}.")
         } else {
-            let verb = if strike.dead { "slays" } else { "hits" };
-            alloc::format!("Your shadow strike {verb} {target} for {damage} damage.")
+            alloc::format!("Your shadow strike hits {target} for {damage} damage.")
         });
         self.record_debug(alloc::format!(
             "Assassin Shadow Strike dealt {} {} damage (x{}) to {} (hp {}).",

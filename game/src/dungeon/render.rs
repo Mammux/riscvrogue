@@ -430,6 +430,7 @@ impl DungeonState {
         let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
         let muting_read = matches!(self.item_prompt, Some(ItemPrompt::ReadScroll));
         let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
+        let muting_cook = matches!(self.item_prompt, Some(ItemPrompt::Cook));
 
         if matches!(self.item_prompt, Some(ItemPrompt::Brew)) {
             line(ctx, row, 96, "BREW");
@@ -630,7 +631,7 @@ impl DungeonState {
                 self.max_carry_weight()
             );
             row += 1;
-            line(ctx, row, 93, "Carried:");
+            line(ctx, row, 96, "Carried:");
             row += 1;
             let money_muted = muting_eat
                 || muting_quaff
@@ -638,6 +639,7 @@ impl DungeonState {
                 || muting_apply
                 || muting_read
                 || muting_identify
+                || muting_cook
                 || (muting_drop && self.money == 0);
             let money_text = alloc::format!("$ - {} gold", self.money);
             item_line(ctx, row, &money_text, money_muted, None);
@@ -667,6 +669,7 @@ impl DungeonState {
                             || muting_equip
                             || muting_read
                             || muting_identify
+                            || muting_cook
                             || (muting_quaff && whetstone)
                             || (muting_apply && !whetstone),
                         None,
@@ -691,6 +694,7 @@ impl DungeonState {
                             || muting_quaff
                             || muting_equip
                             || muting_apply
+                            || muting_cook
                             || (muting_identify && self.is_scroll_identified(stack.kind)),
                         None,
                     );
@@ -706,7 +710,12 @@ impl DungeonState {
                         ctx,
                         row,
                         &text,
-                        muting_quaff || muting_equip || muting_apply || muting_read || muting_identify,
+                        muting_quaff
+                            || muting_equip
+                            || muting_apply
+                            || muting_read
+                            || muting_identify
+                            || (muting_cook && !stack.kind.is_raw_meat()),
                         None,
                     );
                     row += 1;
@@ -717,7 +726,12 @@ impl DungeonState {
                         ctx,
                         row,
                         &text,
-                        muting_eat || muting_equip || muting_apply || muting_read || muting_identify,
+                        muting_eat
+                            || muting_equip
+                            || muting_apply
+                            || muting_read
+                            || muting_identify
+                            || muting_cook,
                         None,
                     );
                     row += 1;
@@ -737,6 +751,7 @@ impl DungeonState {
                             || muting_quaff
                             || muting_apply
                             || muting_read
+                            || muting_cook
                             || (muting_equip && !gear.kind.is_gear())
                             || (muting_identify && !gear.needs_identification()),
                         color,
@@ -744,7 +759,7 @@ impl DungeonState {
                     row += 1;
                 }
             }
-            line(ctx, row, 93, "Equipped:");
+            line(ctx, row, 96, "Equipped:");
             row += 1;
             let mut equipped: Vec<(usize, Gear)> = self
                 .occupied_slots()
@@ -783,6 +798,7 @@ impl DungeonState {
                         || muting_drop
                         || muting_apply
                         || muting_read
+                        || muting_cook
                         || (muting_identify && !gear.needs_identification()),
                     color,
                 );

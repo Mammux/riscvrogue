@@ -10,6 +10,8 @@ pub(super) const PRAYER_WEAPON_BLESSING_CHANCE: u32 = 2;
 pub(super) const WEAPON_BLESSING_CHANCE: u32 = 1;
 pub(super) const GOD_STANDING_START: i32 = 0;
 pub(super) const PRAY_EARLY_STANDING_PENALTY: i32 = 5;
+pub(super) const CANNIBALISM_STANDING_PENALTY: i32 = 10;
+pub(super) const CANNIBALISM_PIETY_PENALTY: i32 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum GodRelation {
@@ -172,6 +174,12 @@ impl God {
         }
     }
 
+    /// The human-mythology gods consider eating humanoid flesh cannibalism.
+    /// The Dawnmother and Duskfather, being older primal powers, are unmoved.
+    pub(crate) fn abhors_cannibalism(self) -> bool {
+        !matches!(self, Self::Dawnmother | Self::Duskfather)
+    }
+
     pub(crate) fn weapon_blessing_help(self) -> &'static str {
         match self {
             Self::Dawnmother => "+2 damage against undead",
@@ -199,6 +207,31 @@ pub(super) enum PrayerProblem {
 }
 
 impl DungeonState {
+    /// Apply the patron's reaction to eating humanoid meat, returning a
+    /// sentence to append to the eating message when the god is angered.
+    pub(super) fn punish_cannibalism(&mut self, kind: ItemKind) -> Option<alloc::string::String> {
+        if !matches!(kind, ItemKind::MeatHumanoid | ItemKind::CookedHumanoid)
+            || !self.god.abhors_cannibalism()
+        {
+            return None;
+        }
+        let before = self.god_standing;
+        self.god_standing = (self.god_standing - CANNIBALISM_STANDING_PENALTY).clamp(-100, 100);
+        self.piety = (self.piety - CANNIBALISM_PIETY_PENALTY).max(0);
+        self.record_debug(alloc::format!(
+            "Ate humanoid meat; {} is angry, standing {} -> {}, piety {}.",
+            self.god.label(),
+            before,
+            self.god_standing,
+            self.piety
+        ));
+        Some(alloc::format!(
+            " {} is angry with you for eating human flesh; your standing falls to {}.",
+            self.god.label(),
+            self.god_standing
+        ))
+    }
+
     pub(super) fn biggest_prayer_problem(&self) -> Option<PrayerProblem> {
         let mut best: Option<(i32, PrayerProblem)> = None;
         let mut consider = |score: i32, problem: PrayerProblem| {
