@@ -176,6 +176,97 @@ pub(crate) struct ResolvedDamage {
     pub(crate) total: i32,
 }
 
+struct AttackOutcome {
+    verb: &'static str,
+    weapon: Option<alloc::string::String>,
+    offhand: bool,
+    missed: bool,
+    killed: bool,
+    extras: alloc::string::String,
+}
+
+impl AttackOutcome {
+    fn clause(&self, target: &str) -> alloc::string::String {
+        let mut text = alloc::format!("{} {}", self.verb, target);
+        if let Some(weapon) = &self.weapon {
+            text.push_str(" with your ");
+            if self.offhand {
+                text.push_str("offhand ");
+            }
+            text.push_str(weapon);
+        }
+        text
+    }
+}
+
+fn outcome_weapon_list(outcomes: &[AttackOutcome]) -> alloc::string::String {
+    let mut weapons = alloc::string::String::new();
+    for outcome in outcomes {
+        let Some(weapon) = &outcome.weapon else {
+            continue;
+        };
+        if !weapons.is_empty() {
+            weapons.push_str(" and ");
+        }
+        if outcome.offhand {
+            weapons.push_str("offhand ");
+        }
+        weapons.push_str(weapon);
+    }
+    weapons
+}
+
+fn format_attack_outcomes(outcomes: &[AttackOutcome], monster_ref: &str) -> alloc::string::String {
+    let Some(first) = outcomes.first() else {
+        return alloc::string::String::new();
+    };
+    if outcomes.len() == 1 {
+        let mut text = alloc::format!("You {}.", first.clause(monster_ref));
+        text.push_str(&first.extras);
+        return text;
+    }
+    let all_missed = outcomes.iter().all(|outcome| outcome.missed);
+    let all_same_hit = outcomes.iter().all(|outcome| {
+        !outcome.missed
+            && !outcome.killed
+            && outcome.verb == first.verb
+            && outcome.extras.is_empty()
+    });
+    if all_missed || all_same_hit {
+        let verb = if all_missed { "miss" } else { first.verb };
+        let weapons = outcome_weapon_list(outcomes);
+        if weapons.is_empty() {
+            return alloc::format!("You {} {} twice.", verb, monster_ref);
+        }
+        return alloc::format!(
+            "You {} {} twice with your {}.",
+            verb,
+            monster_ref,
+            weapons
+        );
+    }
+    let any_extras = outcomes.iter().any(|outcome| !outcome.extras.is_empty());
+    if !any_extras && outcomes.len() == 2 {
+        return alloc::format!(
+            "You {} and {}.",
+            first.clause(monster_ref),
+            outcomes[1].clause("it")
+        );
+    }
+    let mut text = alloc::string::String::new();
+    for (index, outcome) in outcomes.iter().enumerate() {
+        if index > 0 {
+            text.push(' ');
+        }
+        let target = if index == 0 { monster_ref } else { "it" };
+        text.push_str("You ");
+        text.push_str(&outcome.clause(target));
+        text.push('.');
+        text.push_str(&outcome.extras);
+    }
+    text
+}
+
 impl DungeonState {
     pub(super) fn wake_monster(&mut self, index: usize) {
         if index >= self.monsters.len() {
@@ -379,43 +470,7 @@ impl DungeonState {
         }
     }
 
-    fn attack_description(
-        &self,
-        weapon: Option<Gear>,
-        offhand: bool,
-        killed: bool,
-        monster: &str,
-        monster_proper: bool,
-    ) -> alloc::string::String {
-        let monster_ref = Self::monster_reference(monster, monster_proper);
-        match weapon {
-            Some(gear) if killed => {
-                let mut text = alloc::format!("You slay {} with your ", monster_ref);
-                if offhand {
-                    text.push_str("offhand ");
-                }
-                text.push_str(&gear.message_name());
-                text.push('.');
-                text
-            }
-            Some(gear) => {
-                let mut text = alloc::string::String::from("Your ");
-                if offhand {
-                    text.push_str("offhand ");
-                }
-                text.push_str(&gear.message_name());
-                text.push(' ');
-                text.push_str(gear.kind.attack_verb());
-                text.push(' ');
-                text.push_str(&monster_ref);
-                text.push('.');
-                text
-            }
-            None if killed => alloc::format!("You strike down {}.", monster_ref),
-            None => alloc::format!("You punch {}.", monster_ref),
-        }
-    }
-
+    #[cfg(test)]
     pub(super) fn attack_misses_description(
         &self,
         weapon: Option<Gear>,
@@ -646,10 +701,11 @@ impl DungeonState {
         let (mx, my) = (self.monsters[monster_index].x, self.monsters[monster_index].y);
         let monster_name = self.monsters[monster_index].name();
         let monster_proper = self.monsters[monster_index].has_proper_name();
+        let monster_ref = Self::monster_reference(monster_name, monster_proper);
         let monster_ac = kind.def().ac;
         let plan = self.attack_plan();
-        let mut attack_message = alloc::string::String::new();
-        let mut message_emitted = false;
+        let mut outcomes: Vec<AttackOutcome> = Vec::new();
+        let mut kill_weapon: Option<Option<Gear>> = None;
 
         for (weapon, offhand, penalized) in plan {
             if self.monsters[monster_index].hp <= 0 {
@@ -681,12 +737,14 @@ impl DungeonState {
                 total_roll >= monster_ac
             };
             if !hit {
-                let text =
-                    self.attack_misses_description(weapon, offhand, monster_name, monster_proper);
-                if !attack_message.is_empty() {
-                    attack_message.push(' ');
-                }
-                attack_message.push_str(&text);
+                outcomes.push(AttackOutcome {
+                    verb: "miss",
+                    weapon: weapon.map(|gear| gear.message_name()),
+                    offhand,
+                    missed: true,
+                    killed: false,
+                    extras: alloc::string::String::new(),
+                });
                 let hp = self.monsters[monster_index].hp.max(0);
                 self.record_debug(alloc::format!(
                     "Player attacked a {} with {}, rolled {} to hit plus {} magic + {} bless = {}, missed AC {} ({} had AC {}). {} still has {} hit points.",
@@ -801,33 +859,48 @@ impl DungeonState {
                 self.monsters[monster_index].sleep_turns =
                     self.monsters[monster_index].sleep_turns.max(1);
             }
-            let mut text =
-                self.attack_description(weapon, offhand, dead, monster_name, monster_proper);
+            let verb = if dead {
+                if weapon.is_some() {
+                    "slay"
+                } else {
+                    "strike down"
+                }
+            } else {
+                match weapon {
+                    Some(gear) => gear.kind.attack_verb_second_person(),
+                    None => "punch",
+                }
+            };
+            let mut extras = alloc::string::String::new();
             if sneak > 0 {
-                text.push_str(" Sneak attack!");
+                extras.push_str(" Sneak attack!");
             }
             if critical {
-                text.push_str(" Critical hit!");
+                extras.push_str(" Critical hit!");
             }
             if thunderstruck {
-                text.push_str(" Shango's thunder stuns it!");
+                extras.push_str(" Shango's thunder stuns it!");
             }
             if type_multiplier == 0 {
-                text.push_str(&alloc::format!(
+                extras.push_str(&alloc::format!(
                     " It is immune to {} damage!",
                     damage_type.label()
                 ));
             } else if type_multiplier == 2 {
-                text.push_str(&alloc::format!(
+                extras.push_str(&alloc::format!(
                     " It {} vulnerable to {} damage!",
                     if dead { "was" } else { "is" },
                     damage_type.label()
                 ));
             }
-            if !attack_message.is_empty() {
-                attack_message.push(' ');
-            }
-            attack_message.push_str(&text);
+            outcomes.push(AttackOutcome {
+                verb,
+                weapon: weapon.map(|gear| gear.message_name()),
+                offhand,
+                missed: false,
+                killed: dead,
+                extras,
+            });
             let penalty = if parts.penalized {
                 ", then 25% dual-wield penalty"
             } else {
@@ -877,15 +950,17 @@ impl DungeonState {
             ));
 
             if dead {
-                self.set_message(&attack_message);
-                message_emitted = true;
-                self.apply_weapon_kill_blessing(weapon);
-                self.handle_monster_death(mx, my, kind, monster_name);
+                kill_weapon = Some(weapon);
                 break;
             }
         }
-        if !message_emitted && !attack_message.is_empty() {
-            self.set_message(&attack_message);
+        if !outcomes.is_empty() {
+            let message = format_attack_outcomes(&outcomes, &monster_ref);
+            self.set_message(&message);
+        }
+        if let Some(weapon) = kill_weapon {
+            self.apply_weapon_kill_blessing(weapon);
+            self.handle_monster_death(mx, my, kind, monster_name);
         }
         let radius = self.noise_radius(4);
         self.alert_around((mx, my), radius);
@@ -1093,9 +1168,9 @@ impl DungeonState {
             alloc::format!("You slay {} with your {}.", monster_ref, weapon.message_name())
         } else {
             alloc::format!(
-                "Your {} hits {} for {} damage.",
-                weapon.message_name(),
+                "You hit {} with your {} for {} damage.",
                 monster_ref,
+                weapon.message_name(),
                 damage
             )
         };

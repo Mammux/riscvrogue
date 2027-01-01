@@ -1064,6 +1064,23 @@ impl ItemKind {
         self.def().verb
     }
 
+    /// Second-person form for player action messages ("you slash ...").
+    pub(crate) fn attack_verb_second_person(self) -> &'static str {
+        match self.attack_verb() {
+            "slashes" => "slash",
+            "stabs" => "stab",
+            "hacks" => "hack",
+            "pierces" => "pierce",
+            "reaps" => "reap",
+            "crushes" => "crush",
+            "smashes" => "smash",
+            "cleaves" => "cleave",
+            "bashes" => "bash",
+            "shoots" => "shoot",
+            _ => "hit",
+        }
+    }
+
     pub(crate) fn gear_ac(self) -> i32 {
         self.def().armor_class
     }

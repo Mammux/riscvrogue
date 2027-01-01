@@ -3376,8 +3376,10 @@ fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
         .collect();
     assert_eq!(text.len(), 1, "both hits should merge into one message: {text:?}");
-    assert!(text[0].contains("Your iron longsword slashes"), "{text:?}");
-    assert!(text[0].contains("Your offhand steel longsword slashes"), "{text:?}");
+    assert_eq!(
+        text[0],
+        "You slash the rat twice with your iron longsword and offhand steel longsword."
+    );
 
     state.monsters[0].hp = 100;
     state.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Rapier));
@@ -3401,8 +3403,10 @@ fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
         .collect();
     assert_eq!(text.len(), 1, "both hits should merge into one message: {text:?}");
-    assert!(text[0].contains("Your rapier pierces"), "{text:?}");
-    assert!(text[0].contains("Your offhand rusty dagger stabs"), "{text:?}");
+    assert_eq!(
+        text[0],
+        "You pierce the rat with your rapier and stab it with your offhand rusty dagger."
+    );
 }
 
 #[test]
@@ -3418,9 +3422,14 @@ fn action_messages_omit_known_plus_modifiers() {
     state.rng = rng_with_hit_rolls(&[12, 12]);
     state.attack_monster(0);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("Your iron longsword slashes"), "{msg}");
-    assert!(msg.contains("Your offhand steel longsword slashes"), "{msg}");
+    assert_eq!(
+        msg,
+        "You slash the rat twice with your iron longsword and offhand steel longsword."
+    );
     assert!(!msg.contains("+1") && !msg.contains("+0"), "{msg}");
+    assert_eq!(ItemKind::IronLongsword.attack_verb_second_person(), "slash");
+    assert_eq!(ItemKind::Rapier.attack_verb_second_person(), "pierce");
+    assert_eq!(ItemKind::RustyDagger.attack_verb_second_person(), "stab");
 
     let mut pickup = open_room(CharacterClass::Warrior);
     pickup.items.clear();
@@ -8028,7 +8037,7 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
     assert!(state.player_fire(1, 0));
     assert_eq!(state.monsters[0].hp, 100 - ideal_damage);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
-    assert!(msg.contains("Your bow hits"), "{msg}");
+    assert!(msg.contains("You hit the rat with your bow for"), "{msg}");
     assert!(!msg.contains("poorly ranged"), "{msg}");
 
     // At distance 2 a normal bow is poorly ranged: half damage.
