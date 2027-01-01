@@ -458,6 +458,8 @@ pub struct DungeonState {
     pub(crate) message_line_offset: usize,
     /// Page back through messages from before the current action; 0 is live.
     pub(crate) message_history_page: usize,
+    /// Quantity prefix typed into a quantity-aware item prompt; 0 means one.
+    pub(crate) item_prompt_count: u32,
     pub(crate) command_buf: Vec<u8>,
     pub(crate) confirm_quit: bool,
     pub(crate) save_quit_prompt: bool,
@@ -633,6 +635,7 @@ impl DungeonState {
             message_shown: 0,
             message_line_offset: 0,
             message_history_page: 0,
+            item_prompt_count: 0,
             command_buf: Vec::new(),
             confirm_quit: false,
             save_quit_prompt: false,
@@ -1609,10 +1612,99 @@ impl DungeonState {
         }
     }
 
+    fn prompt_accepts_count(prompt: ItemPrompt) -> bool {
+        matches!(prompt, ItemPrompt::Drop | ItemPrompt::Cook)
+    }
+
+    pub(crate) fn item_prompt_text(prompt: ItemPrompt, count: u32) -> alloc::string::String {
+        match prompt {
+            ItemPrompt::Drop if count > 0 => {
+                alloc::format!("Drop {} of which carried item? [a-z or $]", count)
+            }
+            ItemPrompt::Cook if count > 0 => {
+                alloc::format!("Cook {} of which raw meat? [a-z, Esc cancels]", count)
+            }
+            ItemPrompt::Equip => alloc::string::String::from("Equip which item? [a-z]"),
+            ItemPrompt::Unequip => alloc::string::String::from("Unequip which? [a-z]"),
+            ItemPrompt::Drop => {
+                alloc::string::String::from("Drop which carried item? [a-z or $]")
+            }
+            ItemPrompt::Apply => alloc::string::String::from("Apply which item? [a-z]"),
+            ItemPrompt::Quaff => alloc::string::String::from("Quaff which potion? [a-z]"),
+            ItemPrompt::ReadScroll => alloc::string::String::from("Read which scroll? [a-z]"),
+            ItemPrompt::IdentifyTarget => {
+                alloc::string::String::from("Identify which item? [a-z]")
+            }
+            ItemPrompt::CastSpell => {
+                alloc::string::String::from("Cast which spell? [letter, ? help]")
+            }
+            ItemPrompt::SpellTarget(_) => alloc::string::String::from("Which direction?"),
+            ItemPrompt::Eat => alloc::string::String::from("Eat which food? [a-z]"),
+            ItemPrompt::Examine => alloc::string::String::from("Examine which item? [a-z]"),
+            ItemPrompt::Pickup => alloc::string::String::from("Pick up which item? [a-z]"),
+            ItemPrompt::Monster => {
+                alloc::string::String::from("Which monster? [a-r] < >")
+            }
+            ItemPrompt::SurveyCairn => {
+                alloc::string::String::from("Survey cairn: [k]it or [b]earings?")
+            }
+            ItemPrompt::TollHouse => {
+                alloc::string::String::from("Toll house: [p]ay or [r]efuse?")
+            }
+            ItemPrompt::Cellar => {
+                alloc::string::String::from("Cellar: [d]rink or [t]ake bottle?")
+            }
+            ItemPrompt::ShopMenu => {
+                alloc::string::String::from("Buy which item? [a-z] s sell")
+            }
+            ItemPrompt::ShopSell => alloc::string::String::from("Sell which item? [a-z]"),
+            ItemPrompt::Train => alloc::string::String::from("Train which skill? [m/r/a/s]"),
+            ItemPrompt::Brew => alloc::string::String::from("Brew which recipe? [a-z]"),
+            ItemPrompt::PutJar => alloc::string::String::from("Put into which jar? [a-z]"),
+            ItemPrompt::PutJarItem(_) => alloc::string::String::from("Put which item? [a-z]"),
+            ItemPrompt::GetJar => alloc::string::String::from("Get from which jar? [a-z]"),
+            ItemPrompt::GetJarItem(_) => alloc::string::String::from("Take which item? [a-z]"),
+            ItemPrompt::Butcher => alloc::string::String::from("Butcher which corpse? [a-z]"),
+            ItemPrompt::Cook => {
+                alloc::string::String::from("Cook which raw meat? [a-z, Esc cancels]")
+            }
+        }
+    }
+
     fn handle_item_prompt(&mut self, key: GameKey) {
+        if let Some(prompt) = self.item_prompt {
+            if Self::prompt_accepts_count(prompt) {
+                if let Some(ch) = Self::command_char(key) {
+                    if ch.is_ascii_digit() {
+                        if !(self.item_prompt_count == 0 && ch == b'0') {
+                            self.item_prompt_count = self
+                                .item_prompt_count
+                                .saturating_mul(10)
+                                .saturating_add((ch - b'0') as u32)
+                                .min(999);
+                            let text = Self::item_prompt_text(prompt, self.item_prompt_count);
+                            self.replace_message(&text);
+                        }
+                        return;
+                    }
+                    if matches!(ch, 0x08 | 0x7f) && self.item_prompt_count > 0 {
+                        self.item_prompt_count /= 10;
+                        let text = Self::item_prompt_text(prompt, self.item_prompt_count);
+                        self.replace_message(&text);
+                        return;
+                    }
+                }
+            }
+        }
         let Some(prompt) = self.item_prompt.take() else {
             return;
         };
+        let count = if self.item_prompt_count == 0 {
+            1
+        } else {
+            self.item_prompt_count
+        };
+        self.item_prompt_count = 0;
         self.pickup_list = false;
         self.monster_list = false;
         self.begin_action();
@@ -1716,11 +1808,12 @@ impl DungeonState {
                     self.set_message("Cancelled.");
                     return;
                 }
-                if self.cook_raw_meat(letter) {
+                if self.cook_raw_meat_count(letter, count) {
                     self.end_turn();
                 } else {
                     self.item_prompt = Some(ItemPrompt::Cook);
-                    self.replace_message("Cook which raw meat? [a-z, Esc cancels]");
+                    let text = Self::item_prompt_text(ItemPrompt::Cook, 0);
+                    self.replace_message(&text);
                 }
             }
             ItemPrompt::Train => {
@@ -1895,11 +1988,11 @@ impl DungeonState {
                 let dropped = if self.jar_index_for_letter(letter).is_some() {
                     self.drop_jar(letter)
                 } else if self.potion_stack_for_letter(letter).is_some() {
-                    self.drop_one_potion(letter)
+                    self.drop_n_potion(letter, count)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
-                    self.drop_one_scroll(letter)
+                    self.drop_n_scroll(letter, count)
                 } else if self.food_stack_for_letter(letter).is_some() {
-                    self.drop_one_food(letter)
+                    self.drop_n_food(letter, count)
                 } else if let Some(index) = self.carried_index_for_letter(letter) {
                     self.drop_inventory_index(index)
                 } else {
@@ -2666,6 +2759,7 @@ impl DungeonState {
     }
 
     fn close_overlays_for_extended_command(&mut self) {
+        self.item_prompt_count = 0;
         self.options.inventory_open = false;
         self.options.menu_open = false;
         self.options.help_open = false;
@@ -3408,11 +3502,19 @@ impl GameState for DungeonState {
                 self.record_death_and_store(ctx.console_mut());
             }
             self.render_dead(ctx);
-            return if ctx.poll_key().is_some() {
-                TickResult::Quit
-            } else {
-                TickResult::Continue
-            };
+            if matches!(
+                ctx.poll_key(),
+                Some(GameKey::Char(b'q')) | Some(GameKey::Char(b'Q'))
+            ) {
+                let mut next_seed = ((self.rng.next_u32() as u64) << 32)
+                    | self.rng.next_u32() as u64;
+                if next_seed == 0 {
+                    next_seed = 1;
+                }
+                self.restart_with_seed(next_seed);
+                self.render_class_select(ctx);
+            }
+            return TickResult::Continue;
         }
 
         let key = ctx.poll_key();
@@ -3478,6 +3580,7 @@ impl GameState for DungeonState {
                         || self.note_edit.is_some()
                         || self.travel_choices.is_some();
                     let cancelling_fire = self.fire_mode;
+                    self.item_prompt_count = 0;
                     self.options.menu_open = false;
                     self.options.inventory_open = false;
                     self.options.help_open = false;
@@ -3736,9 +3839,11 @@ impl GameState for DungeonState {
                         }
                     }
                     GameKey::Char(b'd') => {
+                        self.item_prompt_count = 0;
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Drop);
-                        self.replace_message("Drop which carried item? [a-z or $]");
+                        let text = Self::item_prompt_text(ItemPrompt::Drop, 0);
+                        self.replace_message(&text);
                     }
                     GameKey::Char(b'.') => {
                         self.set_message("You wait.");

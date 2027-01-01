@@ -233,13 +233,15 @@ impl DungeonState {
             self.replace_message("You have no raw meat to cook.");
             return false;
         }
+        self.item_prompt_count = 0;
         self.options.inventory_open = true;
         self.item_prompt = Some(ItemPrompt::Cook);
-        self.replace_message("Cook which raw meat? [a-z, Esc cancels]");
+        let text = Self::item_prompt_text(ItemPrompt::Cook, 0);
+        self.replace_message(&text);
         false
     }
 
-    pub(super) fn cook_raw_meat(&mut self, letter: u8) -> bool {
+    pub(super) fn cook_raw_meat_count(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self.food_stack_for_letter(letter) else {
             self.replace_message("No food with that letter.");
             return false;
@@ -253,17 +255,33 @@ impl DungeonState {
             self.replace_message("You need a tinderbox or a nearby campfire to cook.");
             return false;
         }
-        self.food_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.food_stacks[index].count as u32) as u16;
+        self.food_stacks[index].count -= amount;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
         }
-        if !self.add_carried_stack(cooked, 0, 1) {
-            let _ = self.add_carried_stack(kind, 0, 1);
+        if !self.add_carried_stack(cooked, 0, amount) {
+            let _ = self.add_carried_stack(kind, 0, amount);
             self.replace_message("Your pack is too full to hold the cooked meat.");
             return false;
         }
-        self.set_message(&alloc::format!("You cook the {}.", kind.name()));
-        self.record_debug(alloc::format!("Player cooked {} into {}.", kind.name(), cooked.name()));
+        if amount == 1 {
+            self.set_message(&alloc::format!("You cook the {}.", kind.name()));
+        } else {
+            self.set_message(&alloc::format!(
+                "You cook {} portions of {}.",
+                amount,
+                kind.name()
+            ));
+        }
+        self.record_debug(alloc::format!(
+            "Player cooked {} {} into {}.",
+            amount,
+            kind.name(),
+            cooked.name()
+        ));
         true
     }
 }

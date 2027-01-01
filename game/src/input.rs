@@ -1,3 +1,4 @@
+#[derive(Clone, Copy)]
 pub enum GameKey {
     Move { dx: i32, dy: i32 },
     Run { dx: i32, dy: i32 },

@@ -241,10 +241,12 @@ features implemented by the game:
   prompts. Whenever an Identify target is requested, the inventory overlay
   opens and lists all carried and equipped items with their letters.
 - `d`, then an item letter: drop carried gear, one potion, one scroll, or one
-  food item from its stack. While choosing, the inventory overlay grays out
-  equipped items. Choose `$` to drop money: enter the number of coins to drop
-  and press Enter (backspace edits the amount, Esc cancels). Potions, scrolls,
-  and food stack by type, each with its own sticky inventory letter.
+  food item from its stack. A number before the letter drops that many from a
+  stack (for example `d` `9` `a`), clamped to what is carried. While choosing,
+  the inventory overlay grays out equipped items. Choose `$` to drop money:
+  enter the number of coins to drop and press Enter (backspace edits the
+  amount, Esc cancels). Potions, scrolls, and food stack by type, each with its
+  own sticky inventory letter.
 - `s`: search the nearby area (radius 2) for hidden items, hidden doors, and
   hidden traps, and attempt to disarm revealed traps.
   Searching consumes one turn.
@@ -307,10 +309,12 @@ features implemented by the game:
   on depth 1 before any deeper depth is reached refuses without being
   consumed.
 - `#cook`: cook one raw meat stack into cooked meat (higher satiety, no disease
-  risk), selecting the raw meat from your food stacks. You need a carried
-  starter tinderbox (all classes begin with one) or a nearby campfire. Cooking
-  takes one turn and does nothing without heat or raw meat. Eating raw meat
-  gives less satiety and can cause disease.
+  risk), selecting the raw meat from your food stacks. A number before the
+  letter cooks that many portions (for example `#cook` then `9` then `a`),
+  clamped to the stack. You need a carried starter tinderbox (all classes
+  begin with one) or a nearby campfire. Cooking takes one turn and does nothing
+  without heat or raw meat. Eating raw meat gives less satiety and can cause
+  disease.
 - `v` or `#talents`: open the full-screen talent tree. Every level-up after
   level 1 grants 1 talent point. Each class has three base branches of passive
   and active talents plus two level-10 path talents; entry letters `a`-`h`
@@ -602,8 +606,10 @@ clings to you once equipped, preventing removal until its curse is lifted.
 The god and polarity are hidden like enhancement bonuses and are revealed
 together when the item is identified, for example
 `rapier +2 (blessed by Zeus)` or `longsword +1 (cursed by Duskfather)`.
-Examining an identified item also names the god responsible. Trying to remove
-a cursed equipped item reveals that it cannot be removed.
+In the inventory panel, known blessed items are shown in very light yellow
+without the wrapping `(blessed by ...)` suffix; examining an identified item
+still names the god and effect. Trying to remove a cursed equipped item reveals
+that it cannot be removed.
 
 Every 10 turns, equipped gear blessed by your own patron god raises your
 standing with that god by 1. Gear blessed by a friend or family member of your
@@ -980,7 +986,8 @@ intact*25`).
 Each death also appends a compact run record (class, path, level, depth, turns,
 gold, cause, seed) to a persistent 20-entry **Hall of Legends** run history
 stored with the options. Open the options overlay (`O`) and press `R` to view
-it newest-first. Leaving the death screen takes any key.
+it newest-first. The death screen waits for `q`; pressing `q` returns to the
+class selection screen for a fresh run, keeping permanent options and records.
 
 The death also writes a persistent **bones record** (depth, class, level, gold,
 score, and killer summary) and updates a persistent top-10 **scoreboard** in

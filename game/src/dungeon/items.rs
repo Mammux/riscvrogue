@@ -1496,6 +1496,34 @@ impl Gear {
         base
     }
 
+    /// Name shown in the inventory list: blessed items use color instead of
+    /// a wrapping "(blessed by ...)" suffix, while curses keep their warning.
+    pub(crate) fn inventory_name(&self) -> alloc::string::String {
+        if let Some(def) = unique_def(self.unique) {
+            return alloc::string::String::from(def.name);
+        }
+        if let Some(def) = self.myth_def() {
+            return alloc::string::String::from(def.name);
+        }
+        let base = if self.kind.is_identifiable_gear() && self.bonus_known {
+            alloc::format!("{} +{}", self.kind.name(), self.bonus)
+        } else {
+            alloc::string::String::from(self.kind.name())
+        };
+        if self.bonus_known {
+            if let Blessing::Cursed(_) = self.blessing {
+                if let Some(phrase) = self.blessing.phrase() {
+                    return alloc::format!("{} ({})", base, phrase);
+                }
+            }
+        }
+        base
+    }
+
+    pub(crate) fn has_known_blessing(&self) -> bool {
+        self.bonus_known && matches!(self.blessing, Blessing::Blessed(_))
+    }
+
     pub(crate) fn active_blessing(&self) -> Blessing {
         if self.bonus_known {
             self.blessing

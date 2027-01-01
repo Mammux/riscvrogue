@@ -1344,6 +1344,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         seed_input: None,
         perk_screen: false,
         message_history_page: 0,
+        item_prompt_count: 0,
         equip_opened_inventory: false,
         pray_cooldown,
         level,

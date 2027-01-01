@@ -337,7 +337,7 @@ impl DungeonState {
         }
     }
 
-    pub(super) fn drop_one_potion(&mut self, letter: u8) -> bool {
+    pub(super) fn drop_n_potion(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self
             .potion_stacks
             .iter()
@@ -347,22 +347,49 @@ impl DungeonState {
         };
         let kind = self.potion_stacks[index].kind;
         let myth_id = self.potion_stacks[index].myth_id;
-        self.potion_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.potion_stacks[index].count as u32) as u16;
+        self.potion_stacks[index].count -= amount;
         if self.potion_stacks[index].count == 0 {
             self.potion_stacks.remove(index);
         }
-        self.items.push(Item { blessing: Blessing::Uncursed, x: self.px, y: self.py, kind, amount: 0, bonus: 0, bonus_known: false, unique: 0, myth_id });
+        for _ in 0..amount {
+            self.items.push(Item {
+                blessing: Blessing::Uncursed,
+                x: self.px,
+                y: self.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id,
+            });
+        }
         let msg = if let Some(def) = myth_def(myth_id) {
-            alloc::format!("You drop {}.", def.name)
-        } else {
+            if amount == 1 {
+                alloc::format!("You drop {}.", def.name)
+            } else {
+                alloc::format!("You drop {} {}.", amount, def.name)
+            }
+        } else if amount == 1 {
             alloc::format!("You drop a {}.", kind.name())
+        } else {
+            alloc::format!("You drop {} {}.", amount, kind.plural_name())
         };
         self.set_message(&msg);
-        self.record_debug(alloc::format!("Player dropped {}.", if myth_def(myth_id).is_some() { msg.trim_start_matches("You drop ").trim_end_matches('.') } else { kind.name() }));
+        let dropped_name = myth_def(myth_id)
+            .map(|def| alloc::string::String::from(def.name))
+            .unwrap_or_else(|| alloc::string::String::from(kind.name()));
+        self.record_debug(alloc::format!(
+            "Player dropped {} {}.",
+            amount, dropped_name
+        ));
         true
     }
 
-    pub(super) fn drop_one_scroll(&mut self, letter: u8) -> bool {
+    pub(super) fn drop_n_scroll(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self
             .scroll_stacks
             .iter()
@@ -371,27 +398,49 @@ impl DungeonState {
             return false;
         };
         let kind = self.scroll_stacks[index].kind;
-        self.scroll_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.scroll_stacks[index].count as u32) as u16;
+        self.scroll_stacks[index].count -= amount;
         if self.scroll_stacks[index].count == 0 {
             self.scroll_stacks.remove(index);
         }
-        self.items.push(Item {
-            blessing: Blessing::Uncursed,
-            x: self.px,
-            y: self.py,
-            kind,
-            amount: 0,
-            bonus: 0, bonus_known: false,
-            unique: 0,
-            myth_id: 0,
-        });
-        let label = self.scroll_display_name(kind, self.is_scroll_identified(kind));
-        self.set_message(&alloc::format!("You drop a {}.", label));
-        self.record_debug(alloc::format!("Player dropped {}.", label));
+        for _ in 0..amount {
+            self.items.push(Item {
+                blessing: Blessing::Uncursed,
+                x: self.px,
+                y: self.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id: 0,
+            });
+        }
+        let identified = self.is_scroll_identified(kind);
+        let label = self.scroll_display_name(kind, identified);
+        if amount == 1 {
+            self.set_message(&alloc::format!("You drop a {}.", label));
+        } else {
+            let stack = ScrollStack {
+                kind,
+                count: amount,
+                letter,
+            };
+            self.set_message(&alloc::format!(
+                "You drop {}.",
+                self.scroll_stack_name(stack)
+            ));
+        }
+        self.record_debug(alloc::format!(
+            "Player dropped {} {}.",
+            amount, label
+        ));
         true
     }
 
-    pub(super) fn drop_one_food(&mut self, letter: u8) -> bool {
+    pub(super) fn drop_n_food(&mut self, letter: u8, count: u32) -> bool {
         let Some(index) = self
             .food_stacks
             .iter()
@@ -401,27 +450,51 @@ impl DungeonState {
         };
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
-        self.food_stacks[index].count -= 1;
+        let amount = count
+            .max(1)
+            .min(self.food_stacks[index].count as u32) as u16;
+        self.food_stacks[index].count -= amount;
         if self.food_stacks[index].count == 0 {
             self.food_stacks.remove(index);
         }
-        self.items.push(Item {
-            blessing: Blessing::Uncursed,
-            x: self.px,
-            y: self.py,
-            kind,
-            amount: 0,
-            bonus: 0, bonus_known: false,
-            unique: 0,
-            myth_id,
-        });
+        for _ in 0..amount {
+            self.items.push(Item {
+                blessing: Blessing::Uncursed,
+                x: self.px,
+                y: self.py,
+                kind,
+                amount: 0,
+                bonus: 0,
+                bonus_known: false,
+                unique: 0,
+                myth_id,
+            });
+        }
         if let Some(def) = myth_def(myth_id) {
-            self.set_message(&alloc::format!("You drop {}.", def.name));
-            self.record_debug(alloc::format!("Player dropped {}.", def.name));
-        } else {
+            if amount == 1 {
+                self.set_message(&alloc::format!("You drop {}.", def.name));
+            } else {
+                self.set_message(&alloc::format!("You drop {} {}.", amount, def.name));
+            }
+            self.record_debug(alloc::format!(
+                "Player dropped {} {}.",
+                amount, def.name
+            ));
+        } else if amount == 1 {
             let label = alloc::format!("{} {}", kind.article(), kind.name());
             self.set_message(&alloc::format!("You drop {}.", label));
             self.record_debug(alloc::format!("Player dropped {}.", label));
+        } else {
+            self.set_message(&alloc::format!(
+                "You drop {} {}.",
+                amount,
+                kind.plural_name()
+            ));
+            self.record_debug(alloc::format!(
+                "Player dropped {} {}.",
+                amount,
+                kind.plural_name()
+            ));
         }
         true
     }
