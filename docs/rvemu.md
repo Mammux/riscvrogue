@@ -63,7 +63,8 @@ Terminal arrow keys arrive as ANSI escape sequences (`ESC [ A`..`D`, and
 from QEMU's graphical keyboard. `game/src/input.rs` decodes those sequences and
 `BTerm::poll_key` waits briefly for the rest of a sequence so a lone Escape
 still cancels prompts. The browser's xterm.js `onData` passes these sequences
-through directly.
+through directly; its custom key handler translates Shift+Numpad into the same
+autorun bytes the QEMU graphical driver sends.
 
 ### rvemu fixes in `scripts/rvemu.patch`
 

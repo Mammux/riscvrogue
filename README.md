@@ -184,7 +184,7 @@ features implemented by the game:
 
 - `h` `j` `k` `l`, `y` `u` `b` `n`, arrows, or numpad: move (including
   diagonals). Walk into a monster to attack it.
-- Shift+arrow: run in that direction. In a room the character runs straight
+- Shift+arrow or Shift+numpad: run in that direction. In a room the character runs straight
   until a wall, door, or tunnel opening. In tunnels it follows corridors
   around corners and stops at a junction with multiple cardinal exits,
   when arriving at a door from the tunnel side, when arriving on stairs down,
