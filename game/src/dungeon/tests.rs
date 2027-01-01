@@ -6236,6 +6236,75 @@ fn extended_command_removes_inventory_options_and_help_overlays() {
 }
 
 #[test]
+fn help_overlay_fits_the_side_panel_without_wrapping_or_overflow() {
+    fn strip_sgr(line: &str) -> alloc::string::String {
+        let mut plain = alloc::string::String::new();
+        let mut chars = line.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' {
+                for next in chars.by_ref() {
+                    if next == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                plain.push(ch);
+            }
+        }
+        plain
+    }
+
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.help_open = true;
+    state.threads = vec![
+        plot_thread(
+            plotlines::LAST_SURVEY_ID,
+            plotlines::STAGE_COMPLETE,
+            0,
+            0,
+            [1, 2, 3, 0],
+        ),
+        plot_thread(
+            plotlines::UNPAID_TOLL_ID,
+            plotlines::STAGE_MIDDLE,
+            0,
+            0,
+            [1, 2, 3, 0],
+        ),
+    ];
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    let rows: Vec<alloc::string::String> = text.lines().map(strip_sgr).collect();
+    for (index, row) in rows.iter().enumerate() {
+        let left: alloc::string::String = row.chars().take(42).collect();
+        assert!(
+            left.trim().is_empty(),
+            "help overlay wrapped into column 0 on row {index}: {row:?}"
+        );
+        if index >= 36 {
+            assert!(
+                row.trim().is_empty(),
+                "help overlay drew below its assigned area on row {index}: {row:?}"
+            );
+        }
+    }
+    let joined = rows.join("\n");
+    for expected in [
+        "HELP",
+        "Move: hjkl/yubn/arrows/1-9",
+        "Recruit #recruit",
+        "Companions #companions",
+        "History #history  Stash #stash (D1)",
+        "THREADS",
+        "The Last Survey",
+        "Complete. New stairs are charted.",
+        "The Unpaid Toll",
+        "Unpaid. Find Nib's counting house.",
+    ] {
+        assert!(joined.contains(expected), "help missing {expected:?}:\n{joined}");
+    }
+}
+
+#[test]
 fn long_paged_messages_are_not_redisplayed_after_silent_moves() {
     let mut state = DungeonState::new_with_seed(190);
     state.select_class(CharacterClass::Warrior);
