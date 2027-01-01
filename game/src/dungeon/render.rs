@@ -991,71 +991,122 @@ impl DungeonState {
 
     pub(super) fn render_class_select<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
         ctx.cls();
-        ctx.put_char(b'\n');
+        let title = "CHOOSE A CHARACTER CLASS";
+        ctx.goto(1, (80 - title.len()) / 2);
         ctx.set_sgr(96);
-        ctx.print(" Choose a character class\n\n");
+        ctx.print(title);
         ctx.reset_style();
-        ctx.set_sgr(93);
-        ctx.print("  W - Warrior\n");
-        ctx.reset_style();
-        ctx.print("      Strength gives extra melee damage.\n\n");
-        ctx.set_sgr(92);
-        ctx.print("  R - Rogue\n");
-        ctx.reset_style();
-        ctx.print("      Finesse weapons and Sneak Attack; starts with a dagger.\n\n");
-        ctx.set_sgr(95);
-        ctx.print("  P - Paladin\n");
-        ctx.reset_style();
-        ctx.print("      Wisdom adds damage, AC, mana, Heal, and Smite.\n\n");
-        ctx.set_sgr(94);
-        ctx.print("  C - Cleric\n");
-        ctx.reset_style();
-        ctx.print("      Wisdom fuels Heal, cures, and Smite.\n\n");
-        ctx.set_sgr(96);
-        ctx.print("  Z - Wizard\n");
-        ctx.reset_style();
-        ctx.print("      Intelligence fuels mana for spells.\n\n");
-        ctx.set_sgr(92);
-        ctx.print("  A - Ranger\n");
-        ctx.reset_style();
-        ctx.print("      Dexterity sharpens ranged weapons; starts with a short bow.\n\n");
-        ctx.set_sgr(95);
-        ctx.print("  M - Bard\n");
-        ctx.reset_style();
-        ctx.print("      Charisma fuels mana for songs and spells.\n\n");
-        ctx.set_sgr(93);
-        ctx.print("  D - Druid\n");
-        ctx.reset_style();
-        ctx.print("      Wisdom fuels nature magic and shapeshifting.\n\n");
+
+        let class_entry = |ctx: &mut BTerm<'_, C>,
+                           row: usize,
+                           col: usize,
+                           color: u8,
+                           key: char,
+                           name: &str,
+                           desc: &str| {
+            ctx.goto(row, col);
+            ctx.set_sgr(color);
+            write!(ctx, "  {} - {}", key, name);
+            ctx.reset_style();
+            ctx.goto(row + 1, col + 2);
+            ctx.print(desc);
+        };
+        let left = 2usize;
+        let right = 42usize;
+        class_entry(
+            ctx, 3, left, 93, 'W', "Warrior", "Strength gives extra melee damage.",
+        );
+        class_entry(
+            ctx, 6, left, 92, 'R', "Rogue", "Finesse, Sneak Attack; dagger.",
+        );
+        class_entry(
+            ctx, 9, left, 95, 'P', "Paladin", "WIS adds damage, AC, Heal, Smite.",
+        );
+        class_entry(
+            ctx, 12, left, 94, 'C', "Cleric", "WIS fuels Heal, cures, and Smite.",
+        );
+        class_entry(
+            ctx, 3, right, 96, 'Z', "Wizard", "INT fuels mana for spells.",
+        );
+        class_entry(
+            ctx, 6, right, 92, 'A', "Ranger", "DEX sharpens ranged weapons; bow.",
+        );
+        class_entry(
+            ctx, 9, right, 95, 'M', "Bard", "CHA fuels songs and spells.",
+        );
+        class_entry(
+            ctx, 12, right, 93, 'D', "Druid", "WIS fuels nature magic; wild shape.",
+        );
+
+        ctx.goto(15, 2);
         ctx.set_sgr(90);
-        ctx.print(" Press W, R, P, C, Z, A, M, or D to begin.\n");
+        ctx.print("Press W, R, P, C, Z, A, M, or D to begin.");
         ctx.reset_style();
+
+        ctx.goto(17, 1);
+        ctx.set_sgr(96);
+        ctx.print("LEGACY & CHALLENGES");
+        ctx.reset_style();
+
+        ctx.goto(18, 1);
         ctx.set_sgr(93);
+        write!(ctx, "Renown: {}", self.options.renown);
+        ctx.set_sgr(97);
+        ctx.print("  Earned once per death: depth*10 + level*5 + gold/100.");
+        ctx.reset_style();
+
+        let active_perks = (0..PERK_COUNT)
+            .filter(|&index| self.options.active_perks & (1 << index) != 0)
+            .count();
+        ctx.goto(19, 1);
+        ctx.set_sgr(93);
+        ctx.print("Perks (K):");
+        ctx.set_sgr(97);
         write!(
             ctx,
-            " Renown: {}   K - Perks   E - Enter seed\n",
-            self.options.renown
+            " spend renown on permanent upgrades; {} of 2 active.",
+            active_perks
         );
         ctx.reset_style();
+
+        ctx.goto(20, 1);
+        ctx.set_sgr(93);
+        ctx.print("Seed (E):");
+        ctx.set_sgr(97);
+        ctx.print(" enter decimal or 0x hex; Enter starts, Esc cancels.");
+        ctx.reset_style();
+
+        ctx.goto(21, 1);
+        ctx.set_sgr(93);
+        ctx.print("Challenges (1-4):");
+        ctx.set_sgr(97);
+        ctx.print(" fixed seeds; best depth, level, and turns below.");
+        ctx.reset_style();
+
+        ctx.goto(23, 1);
         if let Some(buf) = &self.seed_input {
             ctx.set_sgr(96);
             write!(
                 ctx,
-                " Seed: {}_  (decimal or 0x hex, Enter to start, Esc cancels)\n",
+                "Seed: {}_",
                 core::str::from_utf8(buf).unwrap_or("")
             );
-            ctx.reset_style();
         } else if self.challenge_seed != 0 {
             ctx.set_sgr(96);
-            write!(ctx, " Seed: 0x{:016x}\n", self.challenge_seed);
-            ctx.reset_style();
+            write!(ctx, "Seed: 0x{:016x}", self.challenge_seed);
+        } else {
+            ctx.set_sgr(90);
+            ctx.print("Seed: random");
         }
-        ctx.set_sgr(90);
+        ctx.reset_style();
+
         for (index, &(name, seed)) in FEATURED_CHALLENGES.iter().enumerate() {
             let record = self.options.challenge_records[index];
+            ctx.goto(24 + index, 1);
+            ctx.set_sgr(90);
             write!(
                 ctx,
-                " {} {} (0x{:08x}) best D{} L{} T{}\n",
+                "{} {} (0x{:08x}) best D{} L{} T{}",
                 index + 1,
                 name,
                 seed as u32,
@@ -1063,8 +1114,8 @@ impl DungeonState {
                 record.best_level,
                 record.best_turns
             );
+            ctx.reset_style();
         }
-        ctx.reset_style();
     }
 
     pub(super) fn render_path_select<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {

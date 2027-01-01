@@ -12016,6 +12016,70 @@ fn legacy_renown_grants_once_and_perks_apply_and_second_wind_triggers_once() {
 }
 
 #[test]
+fn class_select_screen_uses_two_columns_and_explains_legacy_systems() {
+    fn strip_sgr(line: &str) -> alloc::string::String {
+        let mut plain = alloc::string::String::new();
+        let mut chars = line.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' {
+                for next in chars.by_ref() {
+                    if next == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                plain.push(ch);
+            }
+        }
+        plain
+    }
+
+    let mut state = DungeonState::new_with_seed(1);
+    state.options.renown = 42;
+    state.options.active_perks = 1 << PERK_HEIRLOOM;
+    let text = screen(|ctx| state.render_class_select(ctx));
+    let rows: Vec<alloc::string::String> = text.lines().map(strip_sgr).collect();
+    for (index, row) in rows.iter().enumerate() {
+        assert!(
+            row.trim_end().chars().count() <= 79,
+            "class select row {index} too long: {row:?}"
+        );
+    }
+    assert!(rows[1].contains("CHOOSE A CHARACTER CLASS"), "{text}");
+    assert!(
+        rows[3].contains("W - Warrior") && rows[3].contains("Z - Wizard"),
+        "{text}"
+    );
+    assert!(
+        rows[6].contains("R - Rogue") && rows[6].contains("A - Ranger"),
+        "{text}"
+    );
+    assert!(
+        rows[9].contains("P - Paladin") && rows[9].contains("M - Bard"),
+        "{text}"
+    );
+    assert!(
+        rows[12].contains("C - Cleric") && rows[12].contains("D - Druid"),
+        "{text}"
+    );
+    assert!(rows[15].contains("Press W, R, P, C, Z, A, M, or D to begin."), "{text}");
+    assert!(rows[17].contains("LEGACY & CHALLENGES"), "{text}");
+    assert!(rows[18].contains("Renown: 42"), "{text}");
+    assert!(rows[18].contains("depth*10 + level*5 + gold/100"), "{text}");
+    assert!(rows[19].contains("Perks (K):"), "{text}");
+    assert!(rows[19].contains("1 of 2 active"), "{text}");
+    assert!(rows[20].contains("Seed (E):"), "{text}");
+    assert!(rows[21].contains("Challenges (1-4):"), "{text}");
+    assert!(rows[23].contains("Seed: random"), "{text}");
+    assert!(rows[24].contains("1 Weekly Challenge #1"), "{text}");
+    assert!(rows[27].contains("4 Weekly Challenge #4"), "{text}");
+    assert!(
+        rows.iter().skip(28).all(|row| row.trim().is_empty()),
+        "class select screen overflowed past row 27:\n{text}"
+    );
+}
+
+#[test]
 fn featured_challenge_records_only_improve_and_class_select_keys_work() {
     let mut state = DungeonState::new_with_seed(1);
     state.select_class(CharacterClass::Warrior);
