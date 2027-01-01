@@ -199,7 +199,7 @@ features implemented by the game:
   square, a right-side chooser lists them with letters; press the letter of
   the item to take (Esc cancels).
 - `:`: describe what is on the current square without taking a turn (items,
-  gold, and stairs down when present).
+  gold, corpses, and stairs down when present).
 - `/`: enter look mode, placing a yellow `X` cursor on the map. Move the
   cursor with movement keys, arrows, or numpad to read a description of the
   terrain, monster, or items under it; unexplored squares show as darkness.

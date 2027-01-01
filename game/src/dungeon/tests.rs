@@ -11119,6 +11119,13 @@ fn corpses_rot_disappear_and_round_trip_in_saves() {
     assert!(!state.corpse_rotten(&state.corpses[0]));
     let description = state.describe_look_at(6, 10);
     assert!(description.contains("fresh wolf corpse"), "{description}");
+    // Standing on the corpse reports it with `:` as well.
+    state.px = 6;
+    state.py = 10;
+    state.describe_current_space();
+    let current = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(current.contains("fresh wolf corpse"), "{current}");
+    assert!(!current.contains("floor here is empty"), "{current}");
     state.world_turn = CORPSE_FRESH_TURNS;
     state.tick_corpses();
     assert_eq!(state.corpses.len(), 1);

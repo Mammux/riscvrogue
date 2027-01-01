@@ -232,13 +232,16 @@ impl DungeonState {
             .iter()
             .filter(|i| i.x == self.px && i.y == self.py)
             .collect();
+        let corpse_text = self.corpse_look_text(self.px, self.py);
         if items.is_empty() {
             if let Some(site) = self.plot_site_at(self.px, self.py) {
-                self.set_message(site.kind.look_text());
+                let mut text = alloc::string::String::from(site.kind.look_text());
+                text.push_str(&corpse_text);
+                self.set_message(&text);
                 return;
             }
             let tile = self.tile(self.px, self.py);
-            let text = match tile {
+            let mut text = alloc::string::String::from(match tile {
                 TILE_STAIRS => "You are standing on a staircase leading down.",
                 TILE_STAIRS_UP => "You are standing on a staircase leading up.",
                 TILE_SHOPKEEPER => "A shopkeeper waits here, ready to trade.",
@@ -248,9 +251,11 @@ impl DungeonState {
                 TILE_CORRIDOR => "You are standing in a corridor.",
                 TILE_BONES => "You are standing among old bones.",
                 TILE_WEB => "You are standing in sticky spider webs.",
+                _ if !corpse_text.is_empty() => "You are standing on the floor.",
                 _ => "The floor here is empty.",
-            };
-            self.set_message(text);
+            });
+            text.push_str(&corpse_text);
+            self.set_message(&text);
             return;
         }
         let mut msg = alloc::string::String::from("On the ground here: ");
@@ -273,6 +278,7 @@ impl DungeonState {
             }
         }
         msg.push('.');
+        msg.push_str(&corpse_text);
         if self.tile(self.px, self.py) == TILE_STAIRS {
             msg.push_str(" A staircase leads down here.");
         } else if self.tile(self.px, self.py) == TILE_STAIRS_UP {
