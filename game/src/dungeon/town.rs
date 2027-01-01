@@ -133,7 +133,10 @@ impl DungeonState {
             myth_id: gear.myth_id,
             blessing: gear.blessing,
         });
-        self.set_message(&alloc::format!("Deposited {} into the home vault.", gear.name()));
+        self.set_message(&alloc::format!(
+            "Deposited {} into the home vault.",
+            gear.message_name()
+        ));
         true
     }
 

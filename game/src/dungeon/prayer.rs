@@ -370,9 +370,10 @@ impl DungeonState {
         let old_name = self.equipment[slot].unwrap().name();
         self.equipment[slot].as_mut().unwrap().blessing = Blessing::Blessed(god);
         self.equipment[slot].as_mut().unwrap().bonus_known = true;
+        let short_name = self.equipment[slot].unwrap().message_name();
         self.set_message(&alloc::format!(
             "Your devotion is rewarded: {} is blessed by {}!",
-            old_name,
+            short_name,
             god.label()
         ));
         self.record_debug(alloc::format!(

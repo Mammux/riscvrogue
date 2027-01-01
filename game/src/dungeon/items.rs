@@ -1064,6 +1064,23 @@ impl ItemKind {
         self.def().verb
     }
 
+    /// Second-person form for player action messages ("you slash ...").
+    pub(crate) fn attack_verb_second_person(self) -> &'static str {
+        match self.attack_verb() {
+            "slashes" => "slash",
+            "stabs" => "stab",
+            "hacks" => "hack",
+            "pierces" => "pierce",
+            "reaps" => "reap",
+            "crushes" => "crush",
+            "smashes" => "smash",
+            "cleaves" => "cleave",
+            "bashes" => "bash",
+            "shoots" => "shoot",
+            _ => "hit",
+        }
+    }
+
     pub(crate) fn gear_ac(self) -> i32 {
         self.def().armor_class
     }
@@ -1623,6 +1640,26 @@ impl Gear {
             self.name()
         } else {
             alloc::format!("{} {}", self.kind.article(), self.name())
+        }
+    }
+
+    /// Short player-facing name used in action messages: keeps unique and
+    /// legendary names, but omits known +N modifiers and blessing suffixes.
+    pub(crate) fn message_name(&self) -> alloc::string::String {
+        if let Some(def) = unique_def(self.unique) {
+            return alloc::string::String::from(def.name);
+        }
+        if let Some(def) = self.myth_def() {
+            return alloc::string::String::from(def.name);
+        }
+        alloc::string::String::from(self.kind.name())
+    }
+
+    pub(crate) fn message_name_with_article(&self) -> alloc::string::String {
+        if self.unique > 0 || self.myth_id > 0 {
+            self.message_name()
+        } else {
+            alloc::format!("{} {}", self.kind.article(), self.message_name())
         }
     }
 
