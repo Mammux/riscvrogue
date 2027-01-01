@@ -71,6 +71,7 @@ const MESSAGE_WIDTH: usize = 78;
 
 struct DisplayLine {
     text: alloc::string::String,
+    current_turn: bool,
 }
 const MONSTER_PAGE_SIZE: usize = 18;
 const MESSAGE_HISTORY: usize = 64;
@@ -1446,40 +1447,68 @@ impl DungeonState {
         }
     }
 
-    fn flowed_message_lines(&self) -> Vec<alloc::string::String> {
-        let mut lines: Vec<alloc::string::String> = Vec::new();
+    /// Index of the first message produced during the current player action.
+    fn current_action_message_start(&self) -> usize {
+        let count = self.message_serial.saturating_sub(self.action_serial);
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        self.messages.len().saturating_sub(count)
+    }
+
+    fn flowed_message_lines(&self) -> Vec<DisplayLine> {
+        let mut lines: Vec<DisplayLine> = Vec::new();
         let mut current = alloc::string::String::new();
+        let mut current_turn = false;
         let start = self.message_shown.min(self.messages.len());
-        for bytes in &self.messages[start..] {
+        let current_start = self.current_action_message_start();
+        for (offset, bytes) in self.messages[start..].iter().enumerate() {
+            let is_current = start + offset >= current_start;
             let text = core::str::from_utf8(bytes).unwrap_or("");
             for word in text.split_whitespace() {
                 if word.len() > MESSAGE_WIDTH {
                     if !current.is_empty() {
-                        lines.push(core::mem::take(&mut current));
+                        lines.push(DisplayLine {
+                            text: core::mem::take(&mut current),
+                            current_turn,
+                        });
                     }
                     let mut chunk = alloc::string::String::new();
                     for ch in word.chars() {
                         if chunk.len() + ch.len_utf8() > MESSAGE_WIDTH {
-                            lines.push(core::mem::take(&mut chunk));
+                            lines.push(DisplayLine {
+                                text: core::mem::take(&mut chunk),
+                                current_turn: is_current,
+                            });
                         }
                         chunk.push(ch);
                     }
                     if !chunk.is_empty() {
-                        lines.push(chunk);
+                        lines.push(DisplayLine {
+                            text: chunk,
+                            current_turn: is_current,
+                        });
                     }
                     continue;
                 }
                 if !current.is_empty() && current.len() + 1 + word.len() > MESSAGE_WIDTH {
-                    lines.push(core::mem::take(&mut current));
+                    lines.push(DisplayLine {
+                        text: core::mem::take(&mut current),
+                        current_turn,
+                    });
                 }
                 if !current.is_empty() {
                     current.push(' ');
+                    current_turn = current_turn && is_current;
+                } else {
+                    current_turn = is_current;
                 }
                 current.push_str(word);
             }
         }
         if !current.is_empty() {
-            lines.push(current);
+            lines.push(DisplayLine {
+                text: current,
+                current_turn,
+            });
         }
         lines
     }
@@ -1487,11 +1516,7 @@ impl DungeonState {
     fn wrapped_message_page(&self) -> (Vec<DisplayLine>, bool) {
         let all_lines = self.flowed_message_lines();
         let offset = self.message_line_offset.min(all_lines.len());
-        let lines: Vec<DisplayLine> = all_lines
-            .into_iter()
-            .skip(offset)
-            .map(|text| DisplayLine { text })
-            .collect();
+        let lines: Vec<DisplayLine> = all_lines.into_iter().skip(offset).collect();
         let more = lines.len() > MESSAGE_LINES;
         (lines, more)
     }

@@ -29,10 +29,11 @@ pub(super) fn flame_color(x: usize, y: usize, phase: u64) -> u8 {
     }
 }
 
-fn message_color(age: usize) -> u8 {
-    match age {
-        0 => 97,
-        1 => 37,
+fn message_color(age: usize, current_turn: bool) -> u8 {
+    match (age, current_turn) {
+        (0, true) => 97,
+        (0, false) => 37,
+        (1, true) => 37,
         _ => 90,
     }
 }
@@ -288,7 +289,7 @@ impl DungeonState {
         for row in 0..MESSAGE_LINES {
             if let Some(line) = lines.get(row) {
                 let age = visible_lines.saturating_sub(1).saturating_sub(row);
-                ctx.set_sgr(message_color(age));
+                ctx.set_sgr(message_color(age, line.current_turn));
                 ctx.print(&line.text);
                 ctx.reset_style();
             }

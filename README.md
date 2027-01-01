@@ -422,7 +422,9 @@ revealed normally. Explored terrain and items stay on the map, but monsters are
 only drawn while they are in view. Remembered terrain, items, and features
 outside sight are shaded in darker colors (a memory-shading effect inspired by
 Brogue and Dungeon Crawl). Message lines fade from bright white for the newest
-line through gray for older ones. With color enabled, visible campfires flicker
+line through gray for older ones; a line is bright white only when it was
+produced on the current turn, so a message from a previous turn softens to
+light gray. With color enabled, visible campfires flicker
 gently between ember red and yellow, and the HP readout pulses between bright
 and dark red at low health.
 
