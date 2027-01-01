@@ -354,6 +354,18 @@ fn spawn_themed_room<R: RngCore>(
             }
             spawned_boss
         }
+        RoomTheme::MonsterHouse => {
+            let count = (12 + depth as usize).min(24);
+            for _ in 0..count {
+                let kind = choose_monster_kind(depth, rng);
+                let mut monster = Monster::new(kind, 0, 0, depth);
+                monster.sleep_turns = 8 + (rng.next_u32() % 13) as u8;
+                if !place_monster_in_room(tiles, room, rng, monsters, avoid, monster) {
+                    break;
+                }
+            }
+            false
+        }
         RoomTheme::Ordinary => false,
     }
 }
@@ -708,6 +720,9 @@ fn random_loot_item<R: RngCore>(depth: u32, rng: &mut R) -> Item {
             Blessing::Uncursed,
             false,
         )
+    } else if roll < 96 {
+        let jar_kind = rng.next_u32() % 3;
+        (ItemKind::Jar, jar_kind as u16, 0, Blessing::Uncursed, false)
     } else {
         let kind = scroll_kind_for_roll(rng.next_u32() % 100).unwrap_or(ItemKind::Potion);
         (kind, 0, 0, Blessing::Uncursed, false)
@@ -823,6 +838,17 @@ pub(super) fn spawn_chests<R: RngCore>(
     let mut chests = Vec::new();
     if rooms.len() <= 1 {
         return chests;
+    }
+    if let Some(room) = rooms.iter().find(|room| room.theme == RoomTheme::MonsterHouse) {
+        if let Some((x, y)) = find_free_floor_spot(tiles, room, occupied, rng) {
+            let mut contents = Vec::with_capacity(3);
+            for _ in 0..3 {
+                contents.push(random_loot_item(depth, rng));
+            }
+            tiles[y * W + x] = TILE_CHEST;
+            chests.push(Chest { x, y, contents });
+            return chests;
+        }
     }
     let room_count = rooms.len() - 1;
     let start = (rng.next_u32() as usize) % room_count;
@@ -1062,9 +1088,9 @@ fn roll_myth_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut [u64]) ->
     }
 }
 
-pub(super) fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 5] {
+pub(super) fn randomize_scroll_labels<R: RngCore>(rng: &mut R) -> [u8; 6] {
     let count = SCROLL_LABELS.len();
-    let mut labels = [0u8; 5];
+    let mut labels = [0u8; 6];
     let mut selected = 0usize;
     while selected < labels.len() {
         let candidate = (rng.next_u32() as usize % count) as u8;
@@ -1142,6 +1168,50 @@ pub(super) fn spawn_items<R: RngCore>(
     for (index, room) in rooms.iter().enumerate() {
         if index == 0 {
             continue;
+        }
+        if room.theme == RoomTheme::MonsterHouse {
+            let gear = random_magic_gear(depth + 2, rng);
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                gear.kind,
+                gear.bonus,
+                0,
+                0,
+                0,
+                gear.blessing,
+            );
+        }
+        if depth >= 3 && rng.next_u32() % 100 < 10 {
+            let jar_kind = rng.next_u32() % 3;
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                ItemKind::Jar,
+                0,
+                0,
+                jar_kind as u16,
+                0,
+                Blessing::Uncursed,
+            );
+        }
+        if depth >= 3 && rng.next_u32() % 100 < 8 {
+            place_item(
+                tiles,
+                &mut items,
+                room,
+                rng,
+                ItemKind::ScrollRecall,
+                0,
+                0,
+                0,
+                0,
+                Blessing::Uncursed,
+            );
         }
         if rng.next_u32() % 100 < 35 {
             let kind = random_potion_kind(depth, rng);

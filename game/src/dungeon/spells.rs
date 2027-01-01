@@ -227,13 +227,28 @@ impl DungeonState {
     }
 
     pub(super) fn cast_prompt_text(&self) -> alloc::string::String {
-        let entries: Vec<_> = self
+        let mut entries: Vec<_> = self
             .spells()
             .filter(|spell| self.level >= spell.level)
             .map(|spell| {
                 alloc::format!("{} {} {}", spell.key as char, spell.name, self.mana_cost(spell))
             })
             .collect();
+        for (index, &id) in self.prepared_actives.iter().enumerate() {
+            let Some(def) = crate::dungeon::talent_def(id) else {
+                continue;
+            };
+            if self.talent_rank(id) == 0 {
+                continue;
+            }
+            let key = Self::prepared_talent_key(index);
+            let cooldown = self.talent_cooldowns[id as usize];
+            entries.push(if cooldown > 0 {
+                alloc::format!("{} {} (ready in {})", key as char, def.name, cooldown)
+            } else {
+                alloc::format!("{} {} {}", key as char, def.name, Self::talent_cost_label(def))
+            });
+        }
         alloc::format!(
             "Cast which spell? [{}, ? help, Esc cancels]",
             entries.join(", ")
@@ -272,13 +287,21 @@ impl DungeonState {
     /// Handle the key chosen at the spell prompt: cast at once, or ask for a
     /// direction. Returns whether a turn has passed.
     pub(super) fn choose_spell(&mut self, key: u8) -> bool {
-        let Some(spell) = self.castable_spell(key) else {
+        if let Some(def) = self.active_talent_for_key(key) {
+            return self.choose_talent_active(def);
+        }
+        let spell_key = if key.is_ascii_uppercase() {
+            key.to_ascii_lowercase()
+        } else {
+            key
+        };
+        let Some(spell) = self.castable_spell(spell_key) else {
             return false;
         };
         match spell.effect {
             Now(effect) => effect(self, spell),
             Aim(preposition, _) => {
-                self.item_prompt = Some(ItemPrompt::SpellTarget(key));
+                self.item_prompt = Some(ItemPrompt::SpellTarget(spell_key));
                 self.replace_message(&alloc::format!(
                     "{}{} which direction? [move key, Esc cancels]",
                     spell.name, preposition
@@ -291,7 +314,15 @@ impl DungeonState {
     /// Cast a spell, in a direction if it needs one. Returns whether a turn
     /// has passed.
     pub(super) fn cast(&mut self, key: u8, dx: i32, dy: i32) -> bool {
-        let Some(spell) = self.castable_spell(key) else {
+        if let Some(def) = self.active_talent_for_key(key) {
+            return self.cast_talent_active(def, dx, dy);
+        }
+        let spell_key = if key.is_ascii_uppercase() {
+            key.to_ascii_lowercase()
+        } else {
+            key
+        };
+        let Some(spell) = self.castable_spell(spell_key) else {
             return false;
         };
         match spell.effect {
@@ -305,6 +336,15 @@ impl DungeonState {
         if let Cooldown(turns) = spell.cost {
             self.path_cooldown = turns;
         }
+        if self.class_path == Some(ClassPath::Necromancer) {
+            let drain = match spell.name {
+                "Animate Dead" => 5,
+                "Drain Life" => 4,
+                _ => 2,
+            };
+            self.change_sanity(-drain, "necromancy");
+        }
+        self.record_recap(alloc::format!("Cast {}.", spell.name));
     }
 
     pub(super) fn command_direction(ch: u8) -> Option<(i32, i32)> {
@@ -330,7 +370,7 @@ impl DungeonState {
 
     /// The nearest enemy in a direction, if it can be seen. Companions do not
     /// block the way.
-    fn find_target(&self, dx: i32, dy: i32) -> Option<usize> {
+    pub(super) fn find_target(&self, dx: i32, dy: i32) -> Option<usize> {
         let index = self
             .squares_in_direction(dx, dy, W.max(H) as i32)
             .filter_map(|(x, y)| self.find_monster_at(x, y))
@@ -350,7 +390,7 @@ impl DungeonState {
         target
     }
 
-    fn adjacent_enemy(&mut self, dx: i32, dy: i32) -> Option<usize> {
+    pub(super) fn adjacent_enemy(&mut self, dx: i32, dy: i32) -> Option<usize> {
         let (x, y) = (self.px as i32 + dx, self.py as i32 + dy);
         let target = (x >= 0 && y >= 0)
             .then(|| self.find_monster_at(x as usize, y as usize))
@@ -531,9 +571,7 @@ impl DungeonState {
 
     /// Heal the player and return the hit points gained.
     fn restore_hit_points(&mut self, amount: i32) -> i32 {
-        let before = self.hit_points;
-        self.hit_points = (self.hit_points + amount).min(self.max_hp());
-        self.hit_points - before
+        self.heal_player(amount)
     }
 
     /// Pay for a spell that only changes the player, and report it.
@@ -895,6 +933,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         let mut heal = 8 + self.wisdom.max(0) / 2;
         if bishop || self.has_path(Warden) {
             heal += 4;
@@ -921,6 +960,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         self.diseased = false;
         self.set_message("Your disease is cured.");
         self.record_debug(alloc::format!(
@@ -936,6 +976,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         self.poisoned_turns = 0;
         self.set_message("The poison leaves your body.");
         self.record_debug(alloc::format!(
@@ -1131,6 +1172,7 @@ impl DungeonState {
             return false;
         }
         self.pay(spell);
+        self.change_sanity(2, "restorative magic");
         let restored = self.restore_hit_points(20 + self.wisdom.max(0) / 2);
         self.poisoned_turns = 0;
         self.diseased = false;

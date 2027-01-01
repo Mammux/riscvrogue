@@ -11,10 +11,16 @@ use crate::mythic_items::{MythItemDef, MYTH_ITEMS};
 use crate::plotlines;
 use crate::rng::GameRng;
 
+mod awareness;
+mod boons;
 mod classes;
 mod combat;
+mod corpses;
+mod history;
 mod inventory;
 mod items;
+mod jars;
+mod legacy;
 mod levels;
 mod lore;
 mod monster_turn;
@@ -22,23 +28,32 @@ mod monsters;
 mod options;
 mod prayer;
 mod render;
+mod sanity;
 mod spawn;
 mod spells;
+mod talents;
 mod text;
+mod town;
 mod threads;
+mod travel;
 mod vision;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::boons::*;
 pub(crate) use self::classes::*;
 pub(crate) use self::combat::*;
+pub(crate) use self::corpses::*;
+pub(crate) use self::history::*;
 pub(crate) use self::items::*;
+pub(crate) use self::jars::*;
 use self::levels::*;
 pub(crate) use self::monsters::*;
 pub(crate) use self::options::*;
 pub use self::prayer::God;
 use self::prayer::*;
 use self::spawn::*;
+pub(crate) use self::talents::*;
 use self::text::*;
 use self::vision::*;
 
@@ -93,6 +108,13 @@ pub(crate) enum ItemPrompt {
     ShopMenu,
     ShopSell,
     Train,
+    Brew,
+    PutJar,
+    PutJarItem(u8),
+    GetJar,
+    GetJarItem(u8),
+    Butcher,
+    Cook,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -211,6 +233,20 @@ pub(crate) struct ScoreEntry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BoonDraft {
+    pub(crate) offered: Vec<u8>,
+}
+
+pub(crate) const NOTE_MAX: usize = 40;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Note {
+    pub(crate) x: u8,
+    pub(crate) y: u8,
+    pub(crate) text: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LevelSnapshot {
     pub(crate) seed: u64,
     pub(crate) turn: u64,
@@ -223,6 +259,81 @@ pub(crate) struct LevelSnapshot {
     pub(crate) chests: Vec<Chest>,
     pub(crate) shops: Vec<Shop>,
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
+    pub(crate) notes: Vec<Note>,
+    pub(crate) corpses: Vec<Corpse>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TravelChoice {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) label: Vec<u8>,
+}
+
+pub(crate) const DEATH_CAUSE_UNKNOWN: u8 = 0;
+pub(crate) const DEATH_CAUSE_TRAP: u8 = 1;
+pub(crate) const DEATH_CAUSE_MONSTER_MELEE: u8 = 2;
+pub(crate) const DEATH_CAUSE_MONSTER_SPELL: u8 = 3;
+pub(crate) const DEATH_CAUSE_STARVATION: u8 = 4;
+pub(crate) const DEATH_CAUSE_POISON: u8 = 5;
+pub(crate) const DEATH_CAUSE_DISEASE: u8 = 6;
+pub(crate) const DEATH_CAUSE_MAGIC: u8 = 7;
+pub(crate) const DEATH_CAUSE_OTHER: u8 = 8;
+
+pub(crate) fn death_cause_code(text: &str) -> u8 {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("starve") {
+        DEATH_CAUSE_STARVATION
+    } else if lower.contains("poison") {
+        DEATH_CAUSE_POISON
+    } else if lower.contains("disease") || lower.contains("plague") {
+        DEATH_CAUSE_DISEASE
+    } else if lower.contains("trap")
+        || lower.contains("spike")
+        || lower.contains("pit")
+        || lower.contains("needle")
+        || lower.contains("vent")
+    {
+        DEATH_CAUSE_TRAP
+    } else if lower.contains("bolt")
+        || lower.contains("breath")
+        || lower.contains("riddle")
+        || lower.contains("wail")
+        || lower.contains("spell")
+        || lower.contains("magic")
+    {
+        DEATH_CAUSE_MONSTER_SPELL
+    } else if lower.contains("attack")
+        || lower.contains("hits you")
+        || lower.contains("bites")
+        || lower.contains("claws")
+        || lower.contains("slashes")
+        || lower.contains("strikes")
+        || lower.contains("shoots")
+        || lower.contains("drains")
+        || lower.contains("burns")
+        || lower.contains("gores")
+    {
+        DEATH_CAUSE_MONSTER_MELEE
+    } else if lower.is_empty() {
+        DEATH_CAUSE_UNKNOWN
+    } else {
+        DEATH_CAUSE_OTHER
+    }
+}
+
+pub(crate) fn death_cause_label(code: u8) -> &'static str {
+    match code {
+        DEATH_CAUSE_TRAP => "trap",
+        DEATH_CAUSE_MONSTER_MELEE => "monster melee",
+        DEATH_CAUSE_MONSTER_SPELL => "monster spell",
+        DEATH_CAUSE_STARVATION => "starvation",
+        DEATH_CAUSE_POISON => "poison",
+        DEATH_CAUSE_DISEASE => "disease",
+        DEATH_CAUSE_MAGIC => "magic",
+        DEATH_CAUSE_OTHER => "other",
+        _ => "the dungeon",
+    }
 }
 
 const BLESSING_STANDING_INTERVAL: u64 = 10;
@@ -267,6 +378,7 @@ pub struct DungeonState {
     pub(crate) keymap_dirty: bool,
     pub(crate) seed: u64,
     pub(crate) depth: u32,
+    pub(crate) deepest_depth: u32,
     pub(crate) levels: Vec<Option<LevelSnapshot>>,
     pub(crate) speed: u8,
     pub(crate) unique_mask: u32,
@@ -278,9 +390,16 @@ pub struct DungeonState {
     pub(crate) god_standing: i32,
     pub(crate) alignment: Alignment,
     pub(crate) piety: i32,
+    pub(crate) boon_ranks: [u8; BOON_COUNT],
+    pub(crate) boon_save_depth: u32,
+    pub(crate) boon_choice: Option<BoonDraft>,
     pub(crate) conducts_broken: u8,
     pub(crate) skills: [u8; 4],
     pub(crate) skill_points: u16,
+    pub(crate) talent_points: u16,
+    pub(crate) talent_ranks: [u8; TALENT_COUNT],
+    pub(crate) prepared_actives: Vec<u8>,
+    pub(crate) talent_cooldowns: [u8; TALENT_COUNT],
     pub(crate) pray_cooldown: u16,
     pub(crate) level: u32,
     pub(crate) choosing_class: bool,
@@ -291,6 +410,10 @@ pub struct DungeonState {
     pub(crate) hidden_items: Vec<Item>,
     pub(crate) chests: Vec<Chest>,
     pub(crate) shops: Vec<Shop>,
+    pub(crate) corpses: Vec<Corpse>,
+    pub(crate) world_turn: u64,
+    pub(crate) tinderbox: bool,
+    pub(crate) butcher_choices: Option<Vec<usize>>,
     pub(crate) shop_at: Option<usize>,
     pub(crate) threads: Vec<plotlines::ThreadSlot>,
     pub(crate) plot_sites: Vec<plotlines::PlotSite>,
@@ -298,8 +421,9 @@ pub struct DungeonState {
     pub(crate) potion_stacks: Vec<PotionStack>,
     pub(crate) scroll_stacks: Vec<ScrollStack>,
     pub(crate) scrolls_identified: u8,
-    pub(crate) scroll_labels: [u8; 5],
+    pub(crate) scroll_labels: [u8; 6],
     pub(crate) food_stacks: Vec<FoodStack>,
+    pub(crate) jars: Vec<Jar>,
     pub(crate) satiety: i32,
     pub(crate) poisoned_turns: u8,
     pub(crate) diseased: bool,
@@ -342,6 +466,30 @@ pub struct DungeonState {
     pub(crate) scoreboard: Vec<ScoreEntry>,
     pub(crate) pending_bones: Option<BonesRecord>,
     pub(crate) bones_checked: bool,
+    pub(crate) recap_log: Vec<Vec<u8>>,
+    pub(crate) notes: Vec<Note>,
+    pub(crate) note_edit: Option<(usize, usize, Vec<u8>)>,
+    pub(crate) travel_choices: Option<Vec<TravelChoice>>,
+    pub(crate) house_door_slam_shown: bool,
+    pub(crate) talent_screen: bool,
+    pub(crate) talent_cursor: usize,
+    pub(crate) reputation: [i16; WORLD_FACTION_COUNT],
+    pub(crate) deeds: Vec<Deed>,
+    pub(crate) world_history_open: bool,
+    pub(crate) world_history_page: usize,
+    pub(crate) stash: Vec<Item>,
+    pub(crate) recall_depth: u32,
+    pub(crate) stash_open: bool,
+    pub(crate) stash_page: usize,
+    pub(crate) sanity: i32,
+    pub(crate) madness_turns: u8,
+    pub(crate) horror_seen: Vec<u64>,
+    pub(crate) perk_ranks: [u8; PERK_COUNT],
+    pub(crate) active_perks: u8,
+    pub(crate) second_wind_used: bool,
+    pub(crate) challenge_seed: u64,
+    pub(crate) seed_input: Option<Vec<u8>>,
+    pub(crate) perk_screen: bool,
 }
 
 impl DungeonState {
@@ -402,6 +550,7 @@ impl DungeonState {
             keymap_dirty: true,
             seed,
             depth: 1,
+            deepest_depth: 1,
             levels: Vec::new(),
             speed: 10,
             class: CharacterClass::Warrior,
@@ -410,9 +559,16 @@ impl DungeonState {
             god_standing: GOD_STANDING_START,
             alignment: Alignment::Neutral,
             piety: 25,
+            boon_ranks: [0; BOON_COUNT],
+            boon_save_depth: 0,
+            boon_choice: None,
             conducts_broken: 0,
             skills: [0; 4],
             skill_points: 0,
+            talent_points: 0,
+            talent_ranks: [0; TALENT_COUNT],
+            prepared_actives: Vec::new(),
+            talent_cooldowns: [0; TALENT_COUNT],
             pray_cooldown: 0,
             level: 1,
             choosing_class: true,
@@ -423,6 +579,10 @@ impl DungeonState {
             hidden_items,
             chests,
             shops,
+            corpses: Vec::new(),
+            world_turn: 0,
+            tinderbox: true,
+            butcher_choices: None,
             shop_at: None,
             threads,
             plot_sites: Vec::new(),
@@ -435,6 +595,7 @@ impl DungeonState {
             scrolls_identified: 0,
             scroll_labels,
             food_stacks: Vec::new(),
+            jars: Vec::new(),
             satiety: MAX_SATIETY,
             poisoned_turns: 0,
             diseased: false,
@@ -477,6 +638,30 @@ impl DungeonState {
             scoreboard: Vec::new(),
             pending_bones: None,
             bones_checked: false,
+            recap_log: Vec::new(),
+            notes: Vec::new(),
+            note_edit: None,
+            travel_choices: None,
+            house_door_slam_shown: false,
+            talent_screen: false,
+            talent_cursor: 0,
+            reputation: [0; WORLD_FACTION_COUNT],
+            deeds: Vec::new(),
+            world_history_open: false,
+            world_history_page: 0,
+            stash: Vec::new(),
+            recall_depth: 0,
+            stash_open: false,
+            stash_page: 0,
+            sanity: 100,
+            madness_turns: 0,
+            horror_seen: vec![0u64; (MYTH_ITEMS.len() + 63) / 64],
+            perk_ranks: [0; PERK_COUNT],
+            active_perks: 0,
+            second_wind_used: false,
+            challenge_seed: 0,
+            seed_input: None,
+            perk_screen: false,
         };
         state.place_plot_sites(&rooms);
         state
@@ -889,7 +1074,8 @@ impl DungeonState {
         self.options.help_open = false;
         self.options.menu_open = false;
         self.item_prompt = Some(ItemPrompt::ShopMenu);
-        self.replace_message("Buy an item [a-z], s to sell, Esc to leave.");
+        let greeting = self.shop_greeting();
+        self.replace_message(greeting);
     }
 
     fn acquire_item_for_purchase(&mut self, item: Item) -> bool {
@@ -951,6 +1137,9 @@ impl DungeonState {
                 return true;
             }
             return false;
+        }
+        if item.kind.is_jar() {
+            return self.add_jar_from_item(&item).is_ok();
         }
         let Some(mut gear) = item.gear() else {
             return false;
@@ -1187,6 +1376,19 @@ impl DungeonState {
             return;
         }
         let recap = self.finalize_death();
+        let cause = death_cause_code(&recap.killer);
+        let _renown = self.grant_run_renown();
+        self.options.run_history.push(RunRecord {
+            class: self.class,
+            path: self.class_path,
+            level: recap.level,
+            depth: recap.depth,
+            turns: recap.turn,
+            gold: recap.gold,
+            cause,
+            seed: self.seed,
+        });
+        let _ = console.save_options(&crate::save::encode_options(&self.options));
         let bones = BonesRecord {
             depth: recap.depth,
             class: self.class,
@@ -1233,6 +1435,14 @@ impl DungeonState {
         if self.debug_log.len() > 32 {
             let drop = self.debug_log.len() - 32;
             self.debug_log.drain(0..drop);
+        }
+    }
+
+    pub(crate) fn record_recap(&mut self, text: alloc::string::String) {
+        self.recap_log.push(text.into_bytes());
+        if self.recap_log.len() > 12 {
+            let drop = self.recap_log.len() - 12;
+            self.recap_log.drain(0..drop);
         }
     }
 
@@ -1329,6 +1539,100 @@ impl DungeonState {
         };
         let letter = ch.to_ascii_lowercase();
         match prompt {
+            ItemPrompt::Brew => {
+                if ch == 0x1b {
+                    self.set_message("Cancelled.");
+                    return;
+                }
+                let choices = self.brewable_recipes();
+                if !(b'a'..=b'z').contains(&letter) {
+                    self.item_prompt = Some(ItemPrompt::Brew);
+                    self.replace_message("Brew which recipe? [a-z, Esc cancels]");
+                    return;
+                }
+                let slot = (letter - b'a') as usize;
+                if let Some(&recipe_index) = choices.get(slot) {
+                    if self.brew_recipe(recipe_index) {
+                        self.end_turn();
+                    } else {
+                        self.item_prompt = Some(ItemPrompt::Brew);
+                    }
+                } else {
+                    self.item_prompt = Some(ItemPrompt::Brew);
+                    self.set_message("No such recipe.");
+                }
+            }
+            ItemPrompt::PutJar => {
+                if let Some(jar_index) = self.jar_index_for_letter(letter) {
+                    let jar_letter = self.jars[jar_index].letter;
+                    self.item_prompt = Some(ItemPrompt::PutJarItem(jar_letter));
+                    self.replace_message("Put which item? [a-z]");
+                } else {
+                    self.set_message("No jar with that letter.");
+                    self.item_prompt = Some(ItemPrompt::PutJar);
+                }
+            }
+            ItemPrompt::PutJarItem(jar_letter) => {
+                if self.put_item_in_jar(jar_letter, letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::PutJarItem(jar_letter));
+                }
+            }
+            ItemPrompt::GetJar => {
+                if let Some(jar_index) = self.jar_index_for_letter(letter) {
+                    let jar_letter = self.jars[jar_index].letter;
+                    if self.jars[jar_index].contents.is_empty() {
+                        self.set_message("The jar is empty.");
+                        self.item_prompt = Some(ItemPrompt::GetJar);
+                    } else {
+                        self.item_prompt = Some(ItemPrompt::GetJarItem(jar_letter));
+                        self.replace_message("Take which item? [a-z]");
+                    }
+                } else {
+                    self.set_message("No jar with that letter.");
+                    self.item_prompt = Some(ItemPrompt::GetJar);
+                }
+            }
+            ItemPrompt::GetJarItem(jar_letter) => {
+                if self.get_item_from_jar(jar_letter, letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::GetJarItem(jar_letter));
+                }
+            }
+            ItemPrompt::Butcher => {
+                if ch == 0x1b {
+                    self.butcher_choices = None;
+                    self.set_message("Cancelled.");
+                    return;
+                }
+                let choices = self.butcher_choices.take().unwrap_or_default();
+                if !(b'a'..=b'z').contains(&letter) {
+                    self.set_message("No such corpse.");
+                    return;
+                }
+                let slot = (letter - b'a') as usize;
+                if let Some(&corpse_index) = choices.get(slot) {
+                    if self.butcher_corpse(corpse_index) {
+                        self.end_turn();
+                    }
+                } else {
+                    self.set_message("No such corpse.");
+                }
+            }
+            ItemPrompt::Cook => {
+                if ch == 0x1b {
+                    self.set_message("Cancelled.");
+                    return;
+                }
+                if self.cook_raw_meat(letter) {
+                    self.end_turn();
+                } else {
+                    self.item_prompt = Some(ItemPrompt::Cook);
+                    self.replace_message("Cook which raw meat? [a-z, Esc cancels]");
+                }
+            }
             ItemPrompt::Train => {
                 let skill = match letter {
                     b'm' => Some(Skill::Melee),
@@ -1364,7 +1668,7 @@ impl DungeonState {
                     self.item_prompt = Some(ItemPrompt::ShopMenu);
                     return;
                 };
-                let price = Self::item_value(&item);
+                let price = self.shop_price(&item);
                 let label = self.pickup_item_label(&item);
                 if self.money < price {
                     self.set_message("You cannot afford that.");
@@ -1494,7 +1798,9 @@ impl DungeonState {
                     }
                     return;
                 }
-                let dropped = if self.potion_stack_for_letter(letter).is_some() {
+                let dropped = if self.jar_index_for_letter(letter).is_some() {
+                    self.drop_jar(letter)
+                } else if self.potion_stack_for_letter(letter).is_some() {
                     self.drop_one_potion(letter)
                 } else if self.scroll_stack_for_letter(letter).is_some() {
                     self.drop_one_scroll(letter)
@@ -1534,13 +1840,13 @@ impl DungeonState {
                 }
             }
             ItemPrompt::CastSpell => {
-                if letter == b'?' {
+                if ch == b'?' {
                     self.spell_help_open = true;
                     self.item_prompt = Some(ItemPrompt::CastSpell);
                     self.replace_message("Spell descriptions: press ? or Esc to close.");
                     return;
                 }
-                if self.choose_spell(letter) {
+                if self.choose_spell(ch) {
                     self.end_turn();
                 }
             }
@@ -1641,6 +1947,8 @@ impl DungeonState {
             chests: core::mem::take(&mut self.chests),
             shops: core::mem::take(&mut self.shops),
             plot_sites: core::mem::take(&mut self.plot_sites),
+            notes: core::mem::take(&mut self.notes),
+            corpses: core::mem::take(&mut self.corpses),
         };
         self.levels[index] = Some(snapshot);
     }
@@ -1664,6 +1972,9 @@ impl DungeonState {
         self.chests = snapshot.chests;
         self.shops = snapshot.shops;
         self.plot_sites = snapshot.plot_sites;
+        self.notes = snapshot.notes;
+        self.corpses = snapshot.corpses;
+        self.tick_corpses();
         self.shop_at = None;
         self.px = pos % W;
         self.py = pos / W;
@@ -1673,6 +1984,21 @@ impl DungeonState {
         let companions = self.take_companions();
         self.store_current_level();
         self.depth += 1;
+        self.house_door_slam_shown = false;
+        if self.depth > self.deepest_depth {
+            let previous = self.deepest_depth;
+            let gained = Self::depth_xp(self.depth).saturating_sub(Self::depth_xp(previous));
+            self.deepest_depth = self.depth;
+            self.record_depth_standing(self.depth);
+            if gained > 0 {
+                self.gain_xp(gained);
+                self.record_recap(alloc::format!(
+                    "Reached depth {} (+{} XP).",
+                    self.depth,
+                    gained
+                ));
+            }
+        }
         let target_index = self.depth.saturating_sub(1) as usize;
         if let Some(snapshot) = self
             .levels
@@ -1683,6 +2009,7 @@ impl DungeonState {
             self.place_companions(companions);
             self.set_message("You descend deeper into the dungeon.");
             let depth = self.depth;
+            self.record_recap(alloc::format!("Descended to depth {}.", depth));
             self.record_debug(alloc::format!("Player descended to depth {}.", depth));
             return;
         }
@@ -1701,6 +2028,7 @@ impl DungeonState {
             &mut named_mask,
         );
         self.named_mask = named_mask;
+        self.apply_reputation_spawn_weighting();
         let mut unique_mask = self.unique_mask;
         let mut mythic_mask = self.mythic_mask.clone();
         self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
@@ -1727,6 +2055,7 @@ impl DungeonState {
         occupied.extend(self.chests.iter().map(|chest| (chest.x, chest.y)));
         spawn_traps(&mut tiles, &rooms, self.depth, &mut extras_rng, &occupied);
         self.shops = spawn_shops(&mut tiles, &rooms, self.depth, &mut extras_rng, &occupied);
+        self.corpses.clear();
         self.tiles = tiles;
         self.explored = vec![false; W * H];
         self.lit = lit;
@@ -1739,6 +2068,7 @@ impl DungeonState {
         self.place_companions(companions);
         self.try_spawn_bones();
         let depth = self.depth;
+        self.record_recap(alloc::format!("Descended to depth {}.", depth));
         self.record_debug(alloc::format!("Player descended to depth {}.", depth));
     }
 
@@ -1750,6 +2080,7 @@ impl DungeonState {
         let companions = self.take_companions();
         self.store_current_level();
         self.depth -= 1;
+        self.house_door_slam_shown = false;
         let target_index = self.depth.saturating_sub(1) as usize;
         if let Some(snapshot) = self
             .levels
@@ -1760,6 +2091,7 @@ impl DungeonState {
             self.place_companions(companions);
             self.set_message("You climb back up the stairs.");
             let depth = self.depth;
+            self.record_recap(alloc::format!("Ascended to depth {}.", depth));
             self.record_debug(alloc::format!("Player ascended to depth {}.", depth));
         } else {
             self.depth += 1;
@@ -2004,7 +2336,7 @@ impl DungeonState {
 
     fn handle_command_key(&mut self, key: GameKey) {
         self.begin_action();
-        const COMMANDS: [&[u8]; 15] = [
+        const COMMANDS: [&[u8]; 24] = [
             b"#quit",
             b"#down",
             b"#descend",
@@ -2020,6 +2352,15 @@ impl DungeonState {
             b"#companions",
             b"#skills",
             b"#train",
+            b"#boons",
+            b"#explore",
+            b"#note",
+            b"#brew",
+            b"#talents",
+            b"#butcher",
+            b"#cook",
+            b"#history",
+            b"#stash",
         ];
 
         let Some(ch) = Self::command_char(key) else {
@@ -2042,6 +2383,10 @@ impl DungeonState {
                     matches += 1;
                     matched = Some(candidate);
                 }
+            }
+            if command.as_slice() == b"#ex" {
+                matched = Some(b"#examine");
+                matches = 1;
             }
             if matches == 0 {
                 self.replace_message("Unknown command.");
@@ -2090,6 +2435,49 @@ impl DungeonState {
                     b"#train" => {
                         self.item_prompt = Some(ItemPrompt::Train);
                         self.replace_message("Train which skill? m melee, r ranged, a armor, s arcana");
+                    }
+                    b"#boons" => {
+                        self.begin_action();
+                        for line in self.boon_lines() {
+                            self.set_message(&line);
+                        }
+                    }
+                    b"#explore" => {
+                        self.begin_action();
+                        self.start_auto_explore();
+                    }
+                    b"#note" => {
+                        self.begin_action();
+                        self.start_note_at(self.px, self.py);
+                    }
+                    b"#brew" => {
+                        let choices = self.brewable_recipes();
+                        if choices.is_empty() {
+                            self.replace_message("No brewable recipes.");
+                        } else {
+                            self.options.inventory_open = true;
+                            self.item_prompt = Some(ItemPrompt::Brew);
+                            self.replace_message("Brew which recipe? [a-z, Esc cancels]");
+                        }
+                    }
+                    b"#talents" => {
+                        self.open_talent_screen();
+                    }
+                    b"#butcher" => {
+                        self.begin_action();
+                        if self.start_butcher() {
+                            self.end_turn();
+                        }
+                    }
+                    b"#cook" => {
+                        self.begin_action();
+                        let _ = self.start_cook();
+                    }
+                    b"#history" => {
+                        self.open_world_history();
+                    }
+                    b"#stash" => {
+                        self.open_stash();
                     }
                     b"#examine" => {
                         self.options.inventory_open = true;
@@ -2186,11 +2574,18 @@ impl DungeonState {
         self.options.inventory_open = false;
         self.options.menu_open = false;
         self.options.help_open = false;
+        self.options.history_open = false;
         self.item_prompt = None;
         self.pickup_list = false;
         self.monster_list = false;
         self.spell_help_open = false;
         self.money_drop_input = None;
+        self.note_edit = None;
+        self.travel_choices = None;
+        self.talent_screen = false;
+        self.butcher_choices = None;
+        self.world_history_open = false;
+        self.stash_open = false;
     }
 
     fn close_spell_help(&mut self) {
@@ -2278,6 +2673,8 @@ impl DungeonState {
             self.tiles[index] = TILE_DOOR_OPEN;
             self.set_message("You open the door.");
             self.record_debug(alloc::string::String::from("Player opened a door."));
+            let radius = self.noise_radius(4);
+            self.make_noise((self.px, self.py), radius);
             self.end_turn();
             return;
         }
@@ -2287,6 +2684,8 @@ impl DungeonState {
             let _trapped = self.trigger_trap_at(nx, ny);
             let _ = self.auto_pickup_at_player();
             self.trigger_plot_site();
+            let radius = self.noise_radius(2);
+            self.make_noise((self.px, self.py), radius);
             self.end_turn();
         }
     }
@@ -2431,9 +2830,16 @@ impl DungeonState {
 
     fn end_turn(&mut self) {
         self.turn += 1;
+        self.world_turn = self.world_turn.wrapping_add(1);
         if self.pray_cooldown > 0 {
             self.pray_cooldown -= 1;
         }
+        self.tick_jars();
+        self.tick_talent_cooldowns();
+        self.tick_corpses();
+        self.tick_madness_episode();
+        self.maybe_hallucinate();
+        self.check_house_awareness();
         let threshold = self.effective_speed() as u16;
         for index in 0..self.monsters.len() {
             if !self.monsters[index].is_alive() {
@@ -2682,6 +3088,10 @@ impl DungeonState {
                         self.replace_message("Auto-pickup: All, off, or symbols; Enter to set");
                         changed = false;
                     }
+                    b'r' | b'R' => {
+                        self.options.history_open = true;
+                        changed = false;
+                    }
                     _ => changed = false,
                 }
                 if changed {
@@ -2758,8 +3168,42 @@ impl GameState for DungeonState {
         }
 
         if self.choosing_class {
+            if self.perk_screen {
+                self.render_perk_screen(ctx);
+                if let Some(key) = ctx.poll_key() {
+                    let before = crate::save::encode_options(&self.options);
+                    self.handle_perk_key(key);
+                    let after = crate::save::encode_options(&self.options);
+                    if before != after {
+                        let _ = ctx.console_mut().save_options(&after);
+                    }
+                }
+                return TickResult::Continue;
+            }
             self.render_class_select(ctx);
             if let Some(key) = ctx.poll_key() {
+                if self.seed_input.is_some() {
+                    self.handle_seed_entry_key(key);
+                    return TickResult::Continue;
+                }
+                match key {
+                    GameKey::Char(b'k') | GameKey::Char(b'K') | GameKey::Move { dx: 0, dy: -1 } => {
+                        self.perk_screen = true;
+                        return TickResult::Continue;
+                    }
+                    GameKey::Char(b'e') | GameKey::Char(b'E') => {
+                        self.seed_input = Some(Vec::new());
+                        return TickResult::Continue;
+                    }
+                    GameKey::Char(b'1'..=b'4') => {
+                        if let GameKey::Char(ch) = key {
+                            let index = (ch - b'1') as usize;
+                            let _ = self.start_featured_challenge(index);
+                        }
+                        return TickResult::Continue;
+                    }
+                    _ => {}
+                }
                 let class = match key {
                     GameKey::Char(b'w') | GameKey::Char(b'W') => Some(CharacterClass::Warrior),
                     GameKey::Char(b'r') | GameKey::Char(b'R') => Some(CharacterClass::Rogue),
@@ -2798,14 +3242,35 @@ impl GameState for DungeonState {
             return TickResult::Continue;
         }
 
+        if self.boon_choice.is_some() {
+            self.render_boon_draft(ctx);
+            if let Some(key) = ctx.poll_key() {
+                if matches!(key, GameKey::Char(0x1b)) {
+                    self.skip_boon_draft();
+                } else if let Some(ch) = Self::command_char(key) {
+                    let slot = match ch.to_ascii_lowercase() {
+                        b'a' => Some(0),
+                        b'b' => Some(1),
+                        b'c' => Some(2),
+                        _ => None,
+                    };
+                    if let Some(slot) = slot {
+                        let _ = self.choose_boon_slot(slot);
+                    }
+                }
+            }
+            return TickResult::Continue;
+        }
+
         if self.is_dead() {
             if self.death_recap.is_none() {
                 self.record_death_and_store(ctx.console_mut());
             }
             self.render_dead(ctx);
-            return match ctx.poll_key() {
-                Some(GameKey::Char(b' ')) => TickResult::Quit,
-                _ => TickResult::Continue,
+            return if ctx.poll_key().is_some() {
+                TickResult::Quit
+            } else {
+                TickResult::Continue
             };
         }
 
@@ -2831,6 +3296,13 @@ impl GameState for DungeonState {
             return TickResult::Continue;
         }
 
+        if self.madness_turns > 0 && key.is_some() {
+            self.handle_madness_turn();
+            self.apply_options(ctx);
+            self.render_current(ctx);
+            return TickResult::Continue;
+        }
+
         // Consume and apply input before drawing. The console flushes its
         // framebuffer when the engine goes idle, so drawing before handling
         // the key would leave the result invisible until the next wake-up.
@@ -2839,24 +3311,33 @@ impl GameState for DungeonState {
                 if self.spell_help_open {
                     self.close_spell_help();
                 } else {
-                    let cancelling_prompt =
-                        self.item_prompt.is_some() || self.money_drop_input.is_some();
+                    let cancelling_prompt = self.item_prompt.is_some()
+                        || self.money_drop_input.is_some()
+                        || self.note_edit.is_some()
+                        || self.travel_choices.is_some();
                     let cancelling_fire = self.fire_mode;
                     self.options.menu_open = false;
                     self.options.inventory_open = false;
                     self.options.help_open = false;
                     self.options.debug_open = false;
+                    self.options.history_open = false;
                     self.item_prompt = None;
                     self.pickup_list = false;
                     self.monster_list = false;
                     self.spell_help_open = false;
                     self.pickup_edit = None;
                     self.money_drop_input = None;
+                    self.note_edit = None;
+                    self.travel_choices = None;
+                    self.butcher_choices = None;
                     self.command_buf.clear();
                     self.confirm_quit = false;
                     self.look_cursor = None;
                     self.fire_mode = false;
                     self.shop_at = None;
+                    self.talent_screen = false;
+                    self.world_history_open = false;
+                    self.stash_open = false;
                     if cancelling_prompt {
                         self.replace_message("Cancelled.");
                     } else if cancelling_fire {
@@ -2873,6 +3354,16 @@ impl GameState for DungeonState {
                 ) {
                     self.close_spell_help();
                 }
+            } else if self.talent_screen {
+                self.handle_talent_key(key);
+            } else if self.world_history_open {
+                self.handle_world_history_key(key);
+            } else if self.stash_open {
+                self.handle_stash_key(key);
+            } else if self.note_edit.is_some() {
+                self.handle_note_edit(key);
+            } else if self.travel_choices.is_some() {
+                self.handle_travel_chooser(key);
             } else if self.look_cursor.is_some() {
                 self.handle_look_cursor(key);
             } else if self.fire_mode {
@@ -2928,6 +3419,18 @@ impl GameState for DungeonState {
             } else if matches!(key, GameKey::Quit) {
                 self.confirm_quit = true;
                 self.replace_message("Really quit? [yn]");
+            } else if self.options.history_open {
+                if matches!(
+                    key,
+                    GameKey::Char(b'r')
+                        | GameKey::Char(b'R')
+                        | GameKey::Char(0x1b)
+                        | GameKey::Char(b'\n')
+                        | GameKey::Char(b'\r')
+                        | GameKey::Char(b' ')
+                ) {
+                    self.options.history_open = false;
+                }
             } else if self.options.menu_open {
                 if matches!(self.on_options_key(key, ctx), TickResult::Quit) {
                     return TickResult::Quit;
@@ -2988,6 +3491,20 @@ impl GameState for DungeonState {
                     GameKey::Char(b'/') => {
                         self.start_look_mode();
                     }
+                    GameKey::Char(b'o') => {
+                        self.start_auto_explore();
+                    }
+                    GameKey::Char(b't') => {
+                        self.open_travel_chooser();
+                    }
+                    GameKey::Char(b'v') => {
+                        self.open_talent_screen();
+                    }
+                    GameKey::Char(b'B') => {
+                        if self.start_butcher() {
+                            self.end_turn();
+                        }
+                    }
                     GameKey::Char(b'e') => {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Eat);
@@ -3020,6 +3537,24 @@ impl GameState for DungeonState {
                         self.options.inventory_open = true;
                         self.item_prompt = Some(ItemPrompt::Quaff);
                         self.replace_message("Quaff which potion? [a-z]");
+                    }
+                    GameKey::Char(b'p') => {
+                        if self.jars.is_empty() {
+                            self.set_message("You have no jars.");
+                        } else {
+                            self.options.inventory_open = true;
+                            self.item_prompt = Some(ItemPrompt::PutJar);
+                            self.replace_message("Put an item into which jar? [a-z]");
+                        }
+                    }
+                    GameKey::Char(b'g') => {
+                        if self.jars.is_empty() {
+                            self.set_message("You have no jars.");
+                        } else {
+                            self.options.inventory_open = true;
+                            self.item_prompt = Some(ItemPrompt::GetJar);
+                            self.replace_message("Get an item from which jar? [a-z]");
+                        }
                     }
                     GameKey::Char(b'r') => {
                         self.options.inventory_open = true;

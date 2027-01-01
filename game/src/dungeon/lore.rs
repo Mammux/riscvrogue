@@ -11,12 +11,15 @@ pub(crate) enum EncounteredMonster {
 
 impl DungeonState {
     pub(super) fn note_visible_monsters(&mut self, visibility: &[bool]) {
+        let mut new_legends = Vec::new();
+        let mut undead_horror = false;
         for monster in &self.monsters {
             if !monster.is_alive() {
                 continue;
             }
             let index = monster.y * W + monster.x;
             if visibility.get(index).copied().unwrap_or(false) {
+                let new_kind = self.encountered_kinds & (1u64 << (monster.kind as u32)) == 0;
                 self.encountered_kinds |= 1u64 << (monster.kind as u32);
                 if named_def(monster.name_id).is_some() {
                     self.encountered_names |= 1u16 << (monster.name_id as u32 - 1);
@@ -25,8 +28,20 @@ impl DungeonState {
                     && !self.encountered_legends.contains(&monster.legend_id)
                 {
                     self.encountered_legends.push(monster.legend_id);
+                    if !monster.friendly {
+                        new_legends.push(monster.legend_id);
+                    }
+                }
+                if new_kind && !monster.friendly && monster.kind.is_undead() {
+                    undead_horror = true;
                 }
             }
+        }
+        for _ in new_legends {
+            self.change_sanity(-2, "legendary horror");
+        }
+        if undead_horror {
+            self.change_sanity(-1, "undead horror");
         }
     }
 
@@ -204,6 +219,10 @@ impl DungeonState {
                 prose.push_str(&sentence);
             }
         }
+        if let EncounteredMonster::Legend(id) = entry {
+            prose.push(' ');
+            prose.push_str(&self.legend_history_line(id));
+        }
         vec![prose]
     }
 
@@ -287,6 +306,16 @@ impl DungeonState {
             GameKey::Char(ch) => {
                 if let Some((dx, dy)) = DungeonState::command_direction(ch) {
                     self.move_look_cursor(dx, dy);
+                } else if ch == b't' {
+                    if let Some((x, y)) = self.look_cursor.take() {
+                        self.begin_action();
+                        self.travel_to(x, y);
+                        self.finish_action();
+                    }
+                } else if ch == b'N' {
+                    if let Some((x, y)) = self.look_cursor.take() {
+                        self.start_note_at(x, y);
+                    }
                 } else if matches!(ch, 0x1b | b'/' | b'\n' | b'\r' | b' ') {
                     self.look_cursor = None;
                 }
@@ -315,8 +344,25 @@ impl DungeonState {
             .special_ability()
             .map(|spell| alloc::format!(" It can cast {}.", spell.name()))
             .unwrap_or_default();
+        let intent = if monster.intent != 0 {
+            MonsterSpell::from_id(monster.intent - 1)
+                .map(|spell| {
+                    if monster.windup > 0 {
+                        alloc::format!(
+                            " It is gathering power for {} (casts in {} turn(s)).",
+                            spell.name(),
+                            monster.windup
+                        )
+                    } else {
+                        alloc::format!(" It is gathering power for {}.", spell.name())
+                    }
+                })
+                .unwrap_or_default()
+        } else {
+            alloc::string::String::new()
+        };
         alloc::format!(
-            "{}: {} (HP {}/{}, attack {}, AC {}, {} faction).{}",
+            "{}: {} (HP {}/{}, attack {}, AC {}, {} faction).{}{}",
             name,
             description,
             monster.hp.max(0),
@@ -324,7 +370,8 @@ impl DungeonState {
             monster.attack,
             kind.def().ac,
             monster.faction().label(),
-            spell
+            spell,
+            intent
         )
     }
 
@@ -389,7 +436,11 @@ impl DungeonState {
         let index = y * W + x;
         let prefix = alloc::format!("({}, {}) ", x + 1, y + 1);
         if !self.explored[index] {
-            return alloc::format!("{}Unexplored darkness.", prefix);
+            return alloc::format!(
+                "{}Unexplored darkness.{}",
+                prefix,
+                self.notes_look_text(x, y)
+            );
         }
         let visibility = self.compute_visibility();
         let visible = visibility[index];
@@ -405,6 +456,8 @@ impl DungeonState {
                 text.push_str(terrain);
             }
             text.push_str(&self.items_look_text(x, y));
+            text.push_str(&self.corpse_look_text(x, y));
+            text.push_str(&self.notes_look_text(x, y));
             return text;
         }
         if visible {
@@ -415,25 +468,35 @@ impl DungeonState {
             {
                 let mut text = alloc::format!("{}{}", prefix, Self::monster_look_text(monster));
                 text.push_str(&self.items_look_text(x, y));
+                text.push_str(&self.corpse_look_text(x, y));
+                text.push_str(&self.notes_look_text(x, y));
                 return text;
             }
             if let Some(site) = self.plot_site_at(x, y) {
                 let mut text = alloc::format!("{}{}", prefix, site.kind.look_text());
                 text.push_str(&self.items_look_text(x, y));
+                text.push_str(&self.corpse_look_text(x, y));
+                text.push_str(&self.notes_look_text(x, y));
                 return text;
             }
         } else if let Some(site) = self.plot_site_at(x, y) {
             return alloc::format!(
-                "{}{} (remembered, out of sight)",
+                "{}{} (remembered, out of sight){}{}",
                 prefix,
-                site.kind.look_text()
+                site.kind.look_text(),
+                self.corpse_look_text(x, y),
+                self.notes_look_text(x, y)
             );
         }
         let mut text = alloc::format!("{}{}", prefix, Self::terrain_look_text(self.tile(x, y)));
         if visible {
             text.push_str(&self.items_look_text(x, y));
+            text.push_str(&self.corpse_look_text(x, y));
+            text.push_str(&self.notes_look_text(x, y));
         } else {
             text.push_str(" (remembered, out of sight)");
+            text.push_str(&self.corpse_look_text(x, y));
+            text.push_str(&self.notes_look_text(x, y));
         }
         text
     }

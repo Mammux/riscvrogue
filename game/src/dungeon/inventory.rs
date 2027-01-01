@@ -6,6 +6,8 @@ impl DungeonState {
     pub(super) fn pickup_item_label(&self, item: &Item) -> alloc::string::String {
         if item.kind == ItemKind::Gold {
             alloc::format!("{} gold", item.amount.max(1))
+        } else if item.kind.is_jar() {
+            Self::jar_item_label(item)
         } else if item.kind.is_scroll() {
             self.scroll_display_name(item.kind, self.is_scroll_identified(item.kind))
         } else if let Some(gear) = item.gear() {
@@ -125,6 +127,8 @@ impl DungeonState {
             self.add_potion(&item)
         } else if item.kind.is_scroll() {
             self.add_scroll(&item)
+        } else if item.kind.is_jar() {
+            self.add_jar_from_item(&item)
         } else {
             self.free_letter().map(|letter| {
                 let mut gear = item.gear().expect("non-consumable item is gear");
@@ -136,6 +140,10 @@ impl DungeonState {
             self.items.push(item);
             self.set_message(reason);
             return false;
+        }
+        if item.myth_id > 0 {
+            self.record_mythic_deed(item.myth_id);
+            self.trigger_mythic_horror(item.myth_id);
         }
         // The action log leaves out some articles that the message has.
         let label = self.pickup_item_label(&item);
@@ -158,7 +166,7 @@ impl DungeonState {
     }
 
     /// The letter for a new pack entry, or why there is no room for one.
-    fn free_letter(&self) -> Result<u8, &'static str> {
+    pub(super) fn free_letter(&self) -> Result<u8, &'static str> {
         if self.carried_len() >= MAX_CARRY {
             return Err("Your pack is full.");
         }
@@ -208,6 +216,7 @@ impl DungeonState {
             + self.potion_stacks.len()
             + self.scroll_stacks.len()
             + self.food_stacks.len()
+            + self.jars.len()
     }
 
     pub(super) fn drop_inventory_index(&mut self, index: usize) -> bool {
@@ -428,6 +437,7 @@ impl DungeonState {
         self.potion_stacks.iter().any(|stack| stack.letter == letter)
             || self.scroll_stacks.iter().any(|stack| stack.letter == letter)
             || self.food_stacks.iter().any(|stack| stack.letter == letter)
+            || self.jars.iter().any(|jar| jar.letter == letter)
             || self.inventory.iter().any(|gear| gear.letter == letter)
             || self
                 .equipment
@@ -576,8 +586,10 @@ impl DungeonState {
     fn consumable_effect_text(kind: ItemKind) -> &'static str {
         match kind {
             ItemKind::Potion => "restores 8 + WIS/2 hit points",
+            ItemKind::GreaterHealingPotion => "restores 16 + WIS hit points",
             ItemKind::CurePoisonPotion => "cures poison",
             ItemKind::CureDiseasePotion => "cures disease",
+            ItemKind::AntidoteDraught => "cures poison and disease",
             _ => "has no effect",
         }
     }
@@ -610,6 +622,9 @@ impl DungeonState {
                 }
                 ItemKind::ScrollIdentify => {
                     "reading it reveals the identity of one other unidentified item chosen by inventory letter; currently only unidentified scrolls can be targeted"
+                }
+                ItemKind::ScrollRecall => {
+                    "reading it returns you from the dungeon to the depth-1 home vault, or from the vault back to your deepest recall point"
                 }
                 _ => "it has no known effect",
             };
@@ -653,6 +668,13 @@ impl DungeonState {
                     effect
                 ));
             }
+            if stack.kind.is_raw_meat() {
+                return Some(alloc::format!(
+                    "{}: eating it raw restores {} satiety and may cause disease; cooking makes it safe and more filling.",
+                    stack.name(),
+                    stack.kind.food_nutrition()
+                ));
+            }
             return Some(alloc::format!(
                 "{}: eating one restores {} satiety.",
                 stack.name(),
@@ -672,6 +694,11 @@ impl DungeonState {
             .copied()?;
 
         let kind = gear.kind;
+        let lore_note = if gear.myth_id > 0 {
+            alloc::format!(" {}", self.mythic_lore_line(gear.myth_id))
+        } else {
+            alloc::string::String::new()
+        };
         let mut text = alloc::string::String::new();
         let mut parts = alloc::string::String::new();
 
@@ -823,14 +850,16 @@ impl DungeonState {
                 text.push_str(" It burns brightly and lights the surrounding squares.");
             }
             text.push_str(&blessing_note);
+            text.push_str(&lore_note);
             return Some(alloc::string::String::from(text.trim_end()));
         }
 
         let total_ac = kind.gear_ac() + gear.ac_bonus();
-        let myth_intro = gear
+        let mut myth_intro = gear
             .myth_def()
             .map(|def| alloc::format!("{} ", def.description))
             .unwrap_or_default();
+        myth_intro.push_str(&lore_note);
         if kind.is_jewelry() {
             let unknown_suffix = if gear.needs_identification() {
                 " Its enhancement bonus and blessing have not been identified."
@@ -1012,8 +1041,14 @@ impl DungeonState {
         };
         let kind = self.food_stacks[index].kind;
         let myth_id = self.food_stacks[index].myth_id;
-        if matches!(kind, ItemKind::FoodMeat | ItemKind::FoodJerky) {
+        if matches!(kind, ItemKind::FoodMeat | ItemKind::FoodJerky)
+            || kind.is_raw_meat()
+            || kind.is_cooked_meat()
+        {
             self.break_conduct(CONDUCT_VEGETARIAN);
+        }
+        if matches!(kind, ItemKind::MeatAberration | ItemKind::CookedAberration) {
+            self.change_sanity(-2, "aberration meat");
         }
         self.food_stacks[index].count -= 1;
         if self.food_stacks[index].count == 0 {
@@ -1038,7 +1073,7 @@ impl DungeonState {
                 }
                 ItemKind::Potion => {
                     let heal = 8 + (self.wisdom.max(0) / 2);
-                    self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                    self.heal_player(heal);
                     self.set_message("You feel better.");
                 }
                 _ => {}
@@ -1052,7 +1087,17 @@ impl DungeonState {
             ));
         } else {
             self.satiety = (self.satiety + kind.food_nutrition()).min(MAX_SATIETY);
-            self.set_message(&alloc::format!("You eat the {}.", kind.name()));
+            let mut msg = alloc::format!("You eat the {}.", kind.name());
+            if kind.is_raw_meat()
+                && !self.diseased
+                && self.resistance_mask() & RESIST_DISEASE == 0
+                && self.rng.next_u32() % 100 < 30
+            {
+                self.diseased = true;
+                self.hit_points = self.hit_points.min(self.max_hp());
+                msg.push_str(" Your stomach turns; you feel diseased.");
+            }
+            self.set_message(&msg);
             self.record_debug(alloc::format!(
                 "Player ate {} (satiety {} -> {}/{}).",
                 kind.name(),
@@ -1070,6 +1115,9 @@ impl DungeonState {
             return false;
         };
         let kind = self.scroll_stacks[index].kind;
+        if kind == ItemKind::ScrollRecall {
+            return self.read_recall_scroll(index);
+        }
         self.break_conduct(CONDUCT_ILLITERATE);
         let was_identified = self.is_scroll_identified(kind);
         let old_name = self.scroll_display_name(kind, was_identified);
@@ -1079,6 +1127,7 @@ impl DungeonState {
             self.scroll_stacks.remove(index);
         }
         if !was_identified {
+            self.change_sanity(-1, "forbidden scroll");
             self.mark_scroll_identified(kind);
             self.set_message(&alloc::format!(
                 "You read the {}. It is a {}!",
@@ -1425,6 +1474,9 @@ impl DungeonState {
     }
 
     pub(super) fn quaff_potion(&mut self, letter: u8) -> bool {
+        if let Some(result) = self.try_quaff_jar(letter) {
+            return result;
+        }
         let Some(index) = self.potion_stack_for_letter(letter) else {
             if self.food_stack_for_letter(letter).is_some() {
                 self.set_message("That is food; eat it with e.");
@@ -1465,14 +1517,38 @@ impl DungeonState {
                     "Player drank a potion of cure disease.",
                 ));
             }
+            ItemKind::AntidoteDraught => {
+                let poisoned = self.poisoned_turns > 0;
+                let diseased = self.diseased;
+                self.poisoned_turns = 0;
+                self.diseased = false;
+                if poisoned || diseased {
+                    self.set_message("The antidote cleanses poison and disease.");
+                } else {
+                    self.set_message("The antidote tastes bitter but harmless.");
+                }
+                self.record_debug(alloc::string::String::from(
+                    "Player drank an antidote draught.",
+                ));
+            }
+            ItemKind::GreaterHealingPotion => {
+                let heal = 16 + self.wisdom.max(0);
+                let restored = self.heal_player(heal);
+                self.set_message("You feel much better.");
+                self.record_debug(alloc::format!(
+                    "Player drank a greater healing potion, restoring {} hit points ({}/{}).",
+                    restored,
+                    self.hit_points,
+                    self.max_hp()
+                ));
+            }
             _ => {
-                let before = self.hit_points;
                 let heal = 8 + (self.wisdom.max(0) / 2);
-                self.hit_points = (self.hit_points + heal).min(self.max_hp());
+                let restored = self.heal_player(heal);
                 self.set_message("You feel better.");
                 self.record_debug(alloc::format!(
                     "Player drank a healing potion, restoring {} hit points ({}/{}).",
-                    self.hit_points - before,
+                    restored,
                     self.hit_points,
                     self.max_hp()
                 ));
@@ -1553,6 +1629,7 @@ impl DungeonState {
         for stack in &self.food_stacks {
             weight += stack.kind.weight() * stack.count as i32;
         }
+        weight += self.jars.len() as i32 * 2;
         let gold_weight = (self.money / 100) + u32::from(self.money % 100 != 0);
         weight + gold_weight as i32
     }

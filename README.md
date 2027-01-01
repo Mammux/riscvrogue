@@ -250,6 +250,7 @@ features implemented by the game:
   preserved in memory and in saves: dropped items, monsters, explored map
   squares, chests, and traps remain as you left them when you backtrack.
 - `#shop`: trade with an adjacent shopkeeper.
+- `#boons`: list the permanent patron boons you have taken.
 - `#conduct`: list your intact and broken conducts plus alignment and piety.
 - `#recruit`: attempt to befriend an adjacent monster.
 - `#companions`: list your living companions and their hit points.
@@ -261,11 +262,79 @@ features implemented by the game:
 - `L`: load the saved game manually; reloading deletes the save. On startup,
   if a save exists you are asked whether to reload it (`y`) or start a new
   game (`n`).
-- `O`: show the options overlay on the right side (`F` font,
+- `O`: show the options overlay on the right side (`R` opens the Hall of
+  Legends run history; `F` font,
   `G` graphical tiles, `C` color, `K` keymap: `no` default or `en`, `A`
   auto-pickup, `O` close options). Auto-pickup accepts `All`, `off` (empty),
   or item symbols such as `!$`; press Enter to apply. Changed options are
   stored on disk separately from game saves and reloaded on the next boot.
+- `o` or `#explore`: auto-explore toward the nearest explored frontier using
+  the normal movement/turn pipeline. It refuses to start with hostile monsters
+  in sight, avoids known traps when a path exists, and stops on new hostiles,
+  damage, status/hunger changes, newly visible items/chests/shops/sites/stairs,
+  prompts, or arrival at stairs. A trap-only path reports that a known trap
+  blocks the way.
+- `t`: open a chooser of known points of interest on the current level (stairs,
+  shops, chests, plot sites, and notes), then press a letter to travel there.
+  Pathfinding and interrupts match auto-explore, and travel stops on arrival.
+  In look mode (`/` or `:`), `t` travels to the cursor tile, and `N` adds a
+  note to the cursor tile. Travel refuses unexplored or known-trap targets.
+- `B` or `#butcher`: butcher a fresh corpse on your tile or an adjacent tile
+  (a chooser opens if several are nearby). Requires an equipped bladed melee
+  weapon; blunt weapons or bare hands refuse without spending a turn.
+  Butchering takes one turn and yields 2 portions of raw meat on your tile
+  (subject to auto-pickup). Mortal monsters leave a corpse on death that stays
+  fresh for 200 turns, is rotten for the next 20 turns, then disappears; undead
+  leave no corpse. Rotten corpses cannot be butchered.
+- `#stash`: open the two-pane home vault on depth 1 (no turn cost). Lowercase
+  letters deposit a carried stack or gear into unlimited storage; uppercase
+  letters withdraw from the current vault page (`<`/`>` page, Esc/q close).
+  The vault persists in saves independent of the current level. (This is the
+  design's reduced-scope home vault: the full depth-0 town was deferred, so
+  new games still begin on depth 1.)
+- Word of Recall scrolls (a sixth scroll spell with its own randomized
+  alias) teleport from any deeper dungeon depth back to the depth-1 home
+  vault, remembering `recall_depth`; reading one on depth 1 returns to that
+  remembered (or deepest) depth with its level state intact. They consume a
+  scroll, take a turn when read, and award no depth XP. A recall scroll read
+  on depth 1 before any deeper depth is reached refuses without being
+  consumed.
+- `#cook`: cook one raw meat stack into cooked meat (higher satiety, no disease
+  risk), selecting the raw meat from your food stacks. You need a carried
+  starter tinderbox (all classes begin with one) or a nearby campfire. Cooking
+  takes one turn and does nothing without heat or raw meat. Eating raw meat
+  gives less satiety and can cause disease.
+- `v` or `#talents`: open the full-screen talent tree. Every level-up after
+  level 1 grants 1 talent point. Each class has three base branches of passive
+  and active talents plus two level-10 path talents; entry letters `a`-`h`
+  select, `j`/`k` move, `Enter` or `+` spends a point (prerequisites, path and
+  max rank are enforced), and `p` prepares/unprepares a learned active when no
+  hostiles are visible. Active loadout slots are 2, becoming 3 at level 10.
+  Prepared actives appear as uppercase letters in the `c` cast prompt and use
+  mana or their own cooldowns; talent cooldowns tick each player turn and
+  persist in saves. Passives add damage, AC, maximum HP, maximum mana, or
+  cooldown reduction.
+- `#brew`: open the alchemy prompt and pick a recipe with a letter. Brewing
+  consumes exactly the listed input stacks and takes one turn; Esc cancels
+  without a turn. Recipes include 2 healing potions -> greater healing potion,
+  2 potions of cure poison -> antidote draught (cures poison and disease), and
+  2 food rations -> hearty stew (restores full satiety).
+- `p` / `g`: put one carried stack unit into a jar (`p`, choose jar then item)
+  or take one back out (`g`, choose jar then contents letter). Jars count as a
+  single carried item and have their own sticky inventory letters:
+  Healing jars hold up to 3 healing potions and quaff with `q` to consume all
+  charges at once; Holding jars hold up to 3 potion/scroll/food units with no
+  encumbrance; Synthesis jars hold 2 units and combine them after 20 player
+  turns using the brewing recipes, or leave them unchanged with a message if
+  no recipe matches. A non-empty jar cannot be dropped (`d`); empty it first.
+- Monster houses appear on some depth 5-7 normal floors: a room packed with
+  12-24 sleeping monsters, a notable item, and a chest. Waking one house
+  monster wakes nearby sleepers within 6 tiles and prints "The door slams
+  shut!" once.
+- `#note`: open a one-line note editor (max 40 printable ASCII characters) for
+  the player's current tile. Enter saves, Esc cancels, and an empty buffer adds
+  nothing. Multiple notes on one tile are allowed; notes persist per level in
+  saves and appear in look descriptions and the travel chooser.
 - `?`: show the help overlay listing all commands. Command hints are kept
   out of the status area so the map and status line stay compact.
 - `D`: toggle a full-screen debug view with detailed stats (AC components,
@@ -571,7 +640,8 @@ before); Enchant Armor and Enchant Weapon scrolls are uncommon, while Destroy
 Armor and Destroy Weapon scrolls are rarer still. Scrolls of the same spell stack like potions in a single inventory slot
 with a sticky letter.
 
-At the start of each new game, the five scroll spells are assigned distinct
+At the start of each new game, the six scroll spells (including Word of Recall)
+are assigned distinct
 gibberish aliases at random from a fixed pool (for example `scroll labeled AB
 RACA DABRA` and `scroll labeled KAZAM ZOT BAM`). The random alias mapping is
 stored in the save file. Until the player reads a scroll of a spell for the
@@ -807,7 +877,8 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 39.
+on the current floor are stored in the save. The save format version is 51
+(options format version 4 fits in one 500-byte option record).
 
 ## Monsters
 
@@ -876,10 +947,18 @@ gold glyphs and their own names in combat messages:
 
 ## Death recap, bones, and scoreboards
 
-When you die, the death screen shows a recap with the cause of death, final
-class and level, depth, turns, gold, XP, alignment, piety, intact conducts, and
-a final score. Score is computed from depth, level, gold, XP, piety, and intact
-conducts (`depth*100 + level*75 + gold + XP/10 + piety + intact*25`).
+When you die, the death screen shows a recap with the killing source and depth,
+final class/path and level, turns, gold, XP, alignment, piety, intact conducts,
+seed, deepest depth reached, and a final score. A "Final moments" list shows the
+last 8 entries from a rolling 12-entry recap log (damage taken/healed, kills,
+spell casts, prayers, descents). Score is computed from depth, level, gold, XP,
+piety, and intact conducts (`depth*100 + level*75 + gold + XP/10 + piety +
+intact*25`).
+
+Each death also appends a compact run record (class, path, level, depth, turns,
+gold, cause, seed) to a persistent 20-entry **Hall of Legends** run history
+stored with the options. Open the options overlay (`O`) and press `R` to view
+it newest-first. Leaving the death screen takes any key.
 
 The death also writes a persistent **bones record** (depth, class, level, gold,
 score, and killer summary) and updates a persistent top-10 **scoreboard** in
@@ -888,6 +967,56 @@ bones record, you find a pile of old bones, some gold, and a hostile skeleton
 that has risen from the fallen adventurer. The death screen displays the top
 five scores from the scoreboard once a run has ended. Bones and score records
 are checksummed; storage failures do not block gameplay.
+
+## Sanity and shock
+
+Player sanity runs from 0 to 100 and starts at 100 (a Wizard choosing the
+Necromancer path starts at 80). It is shown in the status line when below 100
+as Uneasy (75-99), Shaken (50-74, -1 to-hit and -1 AC), Disturbed (25-49, -2
+to-hit and -10% maximum mana), Broken (1-24, -3 to-hit and -2 AC), or Madness.
+At 0 sanity the player enters a 3-5 turn madness episode: commands are ignored
+and a deterministic random move or wait is performed through the normal turn
+pipeline; when it ends sanity resets to 15. Madness state and RNG persist in
+saves.
+
+Drains include Necromancer spellcasting (-2, or more for Drain Life and
+Animate Dead), reading an unidentified scroll (-1), meeting a legendary
+creature (-2 once), first seeing an undead kind (-1), finding a mythic item
+(-1 to -3 once per item), and eating aberration meat (-2). Dawnmother prayer
+restores 10 + piety/10 sanity, and Cleric healing/curing spells restore 2.
+Sanity does not kill directly.
+
+## World history, factions, and reputation
+
+Each seed generates a deterministic 10-event world chronicle tying legendary
+creatures, mythic items, and four world factions (Order, Shadow, Wild, Deep)
+together. `#history` opens a paged full-screen overlay showing the chronicle,
+your recent deeds (kills, depth milestones, mythic finds), and faction
+standing; it costs no turn. Close it with Esc/q; `<`/`>` change pages.
+
+Killing a faction member lowers that faction's reputation (normal kills -2,
+named/legendary kills -8, clamped -100..100) and crossing 25-point thresholds
+prints a notice. Praying shifts reputation +1 toward a related faction.
+Reputation scales shop prices for aligned goods by up to -15% at +100 / +15%
+at -100, varies shopkeeper greetings, and lightly adjusts hostile spawn counts
+on newly generated levels (a no-op when all standing is neutral). Legendary
+monster lore and mythic item examination include generated chronicle lines.
+
+## Depth XP, stealth, and awareness
+
+XP is awarded primarily for reaching a new deepest dungeon depth for the first
+time (`25 * (depth-1)^2`, cumulative); returning to an already-reached depth
+awards nothing. Normal monster kills grant no XP, while named monsters and
+legendary creatures grant a small fixed 10 XP bounty.
+
+Monsters track awareness (unaware, suspicious, aware), persisted in saves.
+Unaware targets take +2 damage from attacks and let Rogues use sneak attack;
+attacking wakes the target and alerts nearby monsters. Walking, opening doors,
+fighting, and butchering make noise; nearby unaware monsters roll perception
+against your stealth (DEX/2 plus class/path and boon bonuses, minus armor and
+encumbrance penalties) to become suspicious or aware. Suspicious monsters move
+toward the last noise position, and heavy armor makes you louder while Rogues
+are quieter. Spawned hostile monsters start aware.
 
 ## Skills and progression
 
@@ -959,9 +1088,14 @@ preserved when you backtrack or save/load.
 ## Monster special abilities
 
 Several monsters cast ranged special abilities when they have line of sight
-and are 2-6 tiles away, then wait a few turns before using them again:
+and are 2-6 tiles away. Casting is telegraphed: an awake monster first spends a
+turn beginning a **2-turn windup**, warning the player when visible, and only
+casts after two turns in range with line of sight. Leaving range or breaking
+line of sight pauses the countdown; moving adjacent makes it melee instead;
+putting it to sleep cancels the windup. After casting it waits a few turns
+before starting another windup:
 
-- Fire imps and kitsune hurl fire bolts (range 5, 3-turn cooldown).
+- Fire imps and kitsune hurl fire bolts (range 5, 2-turn cooldown).
 - Ifrit and dragon whelps breathe fire (range 6, 3-turn cooldown).
 - Liches hurl necrotic bolts that deal heavy damage (range 6, 3-turn cooldown).
 - Zealots call down holy bolts (range 5, 3-turn cooldown).
@@ -971,7 +1105,8 @@ and are 2-6 tiles away, then wait a few turns before using them again:
   resistance prevents the confusion (range 5, 4-turn cooldown).
 
 Damage from these abilities is reduced by the usual resistances and gear soak.
-Look at a monster with `/` or inspect its bestiary entry to see its ability.
+Look at a monster with `/` or inspect its bestiary entry to see its ability and
+any pending windup countdown.
 
 ## Status effects and resistances
 
@@ -997,10 +1132,33 @@ the player from regenerating until cured. Most monsters use CON 10; trolls and
 frost trolls have CON 18 and heal every 2 turns; skeletons, wraiths, liches,
 and other undead do not regenerate.
 
+## Legacy renown, perks, and seeded challenges
+
+Each recorded death grants legacy renown (`depth*10 + level*5 + gold/100`)
+exactly once and stores it in the persistent options blob alongside the run
+history. In the class-select legacy perk screen (`K`), lowercase `a`-`e`
+buys/upgrades perks and uppercase `A`-`E` toggles them active (at most two
+active at once): Heirloom (up to 3 ranks, +20 starting gold per rank), Field
+Kit (+1 starting healing potion), Well Read (+1 starting identify scroll),
+Second Wind (once per run, survive a lethal blow at 1 HP), and Prodigy (+1
+starting talent point at rank 1). Changes save to the options store
+immediately; purchases are permanent, active selection is free.
+
+Entering a seed (`E`) accepts decimal or `0x` hexadecimal; an invalid entry
+keeps the prompt open with a message, and equal seeds build identical
+dungeons. Featured challenges `1`-`4` use immutable seeds from
+`game/src/dungeon/options.rs` (`FEATURED_CHALLENGES`), show their best
+depth/level/turns on class select and the death screen, and update only when
+a run improves a record (reaching depth 10 marks it completed).
+
 ## Classes and character levels
 
 A new game starts with a class choice: `W` Warrior, `R` Rogue, `P` Paladin,
-`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. Starting ability
+`C` Cleric, `Z` Wizard, `A` Ranger, `M` Bard, or `D` Druid. The class-select
+screen also shows your legacy renown, `K` opens the legacy perk screen, `E`
+opens a one-line seed entry (decimal or `0x` hex, Enter starts that seed),
+and `1`-`4` select the four static featured Weekly Challenge seeds. Starting
+ability
 scores are rolled slightly randomly: the class's primary stat (STR for
 Warriors, DEX for Rogues and Rangers, WIS for Paladins/Clerics/Druids, INT for
 Wizards, CHA for Bards) is 12–15, and the other five stats are 8–11. Every new character starts holding a lantern in the left hand; Rogues also start with a rusty dagger and Rangers with a short bow. Some
@@ -1210,6 +1368,24 @@ remaining cooldown is tracked in the save file and shown in the debug overlay
 their standing with their patron god, beginning at 0. Calling on your god too
 early reduces standing by 5 (and can drive it negative); standing is persisted
 in saves and shown in the debug overlay.
+
+### Boon drafts
+
+Every successful `#pray` answers normally, then opens a full-screen draft of up
+to three permanent boons from your patron god's pool. Each god has six boons:
+common boons up to rank 2, a rare boon, and an epic synergy boon that becomes
+available only after its two prerequisite boons have been taken. Higher piety
+slightly increases the chance of rare and epic entries. Press `a`, `b`, or `c`
+to take one; `Esc` declines. The prayer and its cooldown are spent either way.
+The draft is deterministic for a fixed game RNG and does not consume a second
+turn. If every boon is already maxed, your god simply has no more gifts to
+give.
+
+Boons are per-god and permanent for the run. Their effects include bonus
+maximum HP, healing received, AC, faster natural regeneration, longer prayer
+blessings and shields, shorter prayer cooldowns, ranged damage, stealth,
+blessed to-hit, and epic defensive or ranged synergies. `#boons` lists the
+boons you currently own.
 
 ### Weapon blessings
 

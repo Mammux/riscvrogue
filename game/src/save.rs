@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::dungeon::{
-    Alignment, AutoPickup, Blessing, BonesRecord, CharacterClass, Chest, ClassPath, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Keymap, LevelSnapshot, PotionStack, ScoreEntry, ScrollStack, Shop, ShopKind, NAMED_MONSTERS, Monster, MonsterKind, AUTOPICKUP_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
+    Alignment, AutoPickup, Blessing, BonesRecord, ChallengeRecord, CharacterClass, Chest, ClassPath, Corpse, Deed, DisplayOptions, DungeonState, FontChoice, FoodStack, Gear, God, Item, ItemKind, Jar, JarKind, Keymap, LevelSnapshot, MonsterSpell, Note, PotionStack, RunHistory, RunRecord, ScoreEntry, ScrollStack, Shop, ShopKind, StoredStack, BOONS, BOON_COUNT, CHALLENGE_COUNT, DEED_CAP, NAMED_MONSTERS, PERKS, PERK_COUNT, Monster, MonsterKind, TALENTS, TALENT_COUNT, WORLD_FACTION_COUNT, AUTOPICKUP_MAX, NOTE_MAX, RUN_HISTORY_MAX, SCROLL_LABELS, SLOT_COUNT, MAX_CARRY, H, W,
 };
 use crate::legendary::LEGENDS;
 use crate::mythic_items::MYTH_ITEMS;
@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 39;
+const VERSION: u16 = 51;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -94,9 +94,12 @@ fn push_monster(out: &mut Vec<u8>, monster: &Monster) {
     push_i32(out, monster.attack);
     push_u16(out, monster.energy);
     out.push(monster.ability_cooldown);
+    out.push(monster.intent);
+    out.push(monster.windup);
     out.push(monster.sleep_turns);
     out.push(monster.curse_turns);
     out.push(monster.friendly as u8);
+    out.push(monster.awareness);
     out.push(monster.name_id);
     push_u16(out, monster.legend_id);
 }
@@ -117,6 +120,28 @@ fn push_plot_sites(out: &mut Vec<u8>, sites: &[PlotSite]) {
         out.push(site.x as u8);
         out.push(site.y as u8);
         out.push(site.kind as u8);
+    }
+}
+
+fn push_notes(out: &mut Vec<u8>, notes: &[Note]) {
+    push_u16(out, notes.len().min(512) as u16);
+    for note in notes.iter().take(512) {
+        out.push(note.x);
+        out.push(note.y);
+        let len = note.text.len().min(NOTE_MAX);
+        out.push(len as u8);
+        out.extend_from_slice(&note.text[..len]);
+    }
+}
+
+fn push_corpses(out: &mut Vec<u8>, corpses: &[Corpse]) {
+    push_u16(out, corpses.len().min(512) as u16);
+    for corpse in corpses.iter().take(512) {
+        out.push(corpse.x);
+        out.push(corpse.y);
+        out.push(corpse.kind as u8);
+        out.push(corpse.meat as u8);
+        push_u64(out, corpse.rot_turn);
     }
 }
 
@@ -155,12 +180,17 @@ fn push_level_snapshot(out: &mut Vec<u8>, level: &LevelSnapshot) {
         push_shop(out, shop);
     }
     push_plot_sites(out, &level.plot_sites);
+    push_notes(out, &level.notes);
+    push_corpses(out, &level.corpses);
 }
 
 pub fn encode(state: &DungeonState) -> Vec<u8> {
     let mut payload = Vec::new();
     push_u64(&mut payload, state.seed);
     push_u32(&mut payload, state.depth);
+    push_u32(&mut payload, state.deepest_depth);
+    push_u64(&mut payload, state.world_turn);
+    payload.push(state.tinderbox as u8);
     push_u32(&mut payload, state.unique_mask);
     push_u16(&mut payload, state.mythic_mask.len() as u16);
     for word in &state.mythic_mask {
@@ -184,7 +214,41 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.push(state.conducts_broken);
     payload.extend_from_slice(&state.skills);
     push_u16(&mut payload, state.skill_points);
+    payload.extend_from_slice(&state.boon_ranks);
+    push_u32(&mut payload, state.boon_save_depth);
     push_u32(&mut payload, state.level);
+    push_u16(&mut payload, state.talent_points);
+    payload.extend_from_slice(&state.talent_ranks);
+    payload.push(state.prepared_actives.len().min(255) as u8);
+    for &id in state.prepared_actives.iter().take(255) {
+        payload.push(id);
+    }
+    payload.extend_from_slice(&state.talent_cooldowns);
+    for reputation in state.reputation {
+        push_u16(&mut payload, reputation as u16);
+    }
+    payload.push(state.deeds.len().min(DEED_CAP) as u8);
+    for deed in state.deeds.iter().take(DEED_CAP) {
+        payload.push(deed.kind);
+        push_u16(&mut payload, deed.id);
+        push_u16(&mut payload, deed.depth);
+        push_u32(&mut payload, deed.turn);
+    }
+    push_u16(&mut payload, state.stash.len().min(1024) as u16);
+    for item in state.stash.iter().take(1024) {
+        push_item(&mut payload, item);
+    }
+    push_u32(&mut payload, state.recall_depth);
+    push_i32(&mut payload, state.sanity);
+    payload.push(state.madness_turns);
+    push_u16(&mut payload, state.horror_seen.len() as u16);
+    for word in &state.horror_seen {
+        push_u64(&mut payload, *word);
+    }
+    payload.extend_from_slice(&state.perk_ranks);
+    payload.push(state.active_perks);
+    payload.push(state.second_wind_used as u8);
+    push_u64(&mut payload, state.challenge_seed);
     push_u64(&mut payload, state.turn);
     payload.push(state.px as u8);
     payload.push(state.py as u8);
@@ -221,6 +285,19 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
         payload.push(stack.letter);
         push_u16(&mut payload, stack.myth_id);
     }
+    payload.push(state.jars.len() as u8);
+    for jar in &state.jars {
+        payload.push(jar.kind as u8);
+        payload.push(jar.capacity);
+        payload.push(jar.letter);
+        payload.push(jar.timer);
+        payload.push(jar.contents.len() as u8);
+        for stack in &jar.contents {
+            payload.push(stack.kind as u8);
+            push_u16(&mut payload, stack.count);
+            push_u16(&mut payload, stack.myth_id);
+        }
+    }
     payload.push(state.poisoned_turns);
     payload.push(state.diseased as u8);
     payload.push(state.confused_turns);
@@ -239,6 +316,8 @@ pub fn encode(state: &DungeonState) -> Vec<u8> {
     payload.extend(state.explored.iter().map(|&e| e as u8));
     push_u16(&mut payload, state.lit.len() as u16);
     payload.extend(state.lit.iter().map(|&l| l as u8));
+    push_notes(&mut payload, &state.notes);
+    push_corpses(&mut payload, &state.corpses);
     push_u16(&mut payload, state.monsters.len() as u16);
     for monster in &state.monsters {
         push_monster(&mut payload, monster);
@@ -407,9 +486,21 @@ impl<'a> Reader<'a> {
         let attack = self.i32()?;
         let energy = self.u16()?;
         let ability_cooldown = self.u8()?;
+        let intent = self.u8()?;
+        if intent != 0 && MonsterSpell::from_id(intent - 1).is_none() {
+            return None;
+        }
+        let windup = self.u8()?;
+        if windup > 2 {
+            return None;
+        }
         let sleep_turns = self.u8()?;
         let curse_turns = self.u8()?;
         let friendly = self.u8()? != 0;
+        let awareness = self.u8()?;
+        if awareness > 2 {
+            return None;
+        }
         let name_id = self.u8()?;
         if name_id as usize > NAMED_MONSTERS.len() {
             return None;
@@ -426,11 +517,15 @@ impl<'a> Reader<'a> {
             attack,
             energy,
             ability_cooldown,
+            intent,
+            windup,
             name_id,
             legend_id,
             sleep_turns,
             curse_turns,
             friendly,
+            awareness,
+            last_noise: None,
             kind,
         })
     }
@@ -471,6 +566,54 @@ impl<'a> Reader<'a> {
             sites.push(PlotSite { x, y, kind });
         }
         Some(sites)
+    }
+    fn notes(&mut self) -> Option<Vec<Note>> {
+        let count = self.u16()? as usize;
+        if count > 512 {
+            return None;
+        }
+        let mut notes = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (x, y) = self.position()?;
+            let len = self.u8()? as usize;
+            if len > NOTE_MAX {
+                return None;
+            }
+            let text = self.take(len)?.to_vec();
+            if text.iter().any(|&byte| byte < 0x20 || byte > 0x7e) {
+                return None;
+            }
+            notes.push(Note {
+                x: x as u8,
+                y: y as u8,
+                text,
+            });
+        }
+        Some(notes)
+    }
+    fn corpses(&mut self) -> Option<Vec<Corpse>> {
+        let count = self.u16()? as usize;
+        if count > 512 {
+            return None;
+        }
+        let mut corpses = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (x, y) = self.position()?;
+            let kind = MonsterKind::from_u8(self.u8()?)?;
+            let meat = ItemKind::from_u8(self.u8()?)?;
+            if !meat.is_raw_meat() {
+                return None;
+            }
+            let rot_turn = self.u64()?;
+            corpses.push(Corpse {
+                x: x as u8,
+                y: y as u8,
+                kind,
+                meat,
+                rot_turn,
+            });
+        }
+        Some(corpses)
     }
     fn level_snapshot(&mut self) -> Option<LevelSnapshot> {
         let seed = self.u64()?;
@@ -524,6 +667,8 @@ impl<'a> Reader<'a> {
             .map(|_| self.shop())
             .collect::<Option<Vec<_>>>()?;
         let plot_sites = self.plot_sites()?;
+        let notes = self.notes()?;
+        let corpses = self.corpses()?;
         Some(LevelSnapshot {
             seed,
             turn,
@@ -536,6 +681,8 @@ impl<'a> Reader<'a> {
             chests,
             shops,
             plot_sites,
+            notes,
+            corpses,
         })
     }
     fn bonus(&mut self) -> Option<u8> {
@@ -684,6 +831,12 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
     if depth == 0 {
         return None;
     }
+    let deepest_depth = r.u32()?;
+    if deepest_depth < depth {
+        return None;
+    }
+    let world_turn = r.u64()?;
+    let tinderbox = r.u8()? != 0;
     let unique_mask = r.u32()?;
     let myth_mask_len = r.u16()? as usize;
     if myth_mask_len != (MYTH_ITEMS.len() + 63) / 64 {
@@ -744,9 +897,114 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         *skill = rank;
     }
     let skill_points = r.u16()?;
+    let mut boon_ranks = [0u8; BOON_COUNT];
+    for (index, rank) in boon_ranks.iter_mut().enumerate() {
+        let value = r.u8()?;
+        let max_rank = BOONS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return None;
+        }
+        *rank = value;
+    }
+    let boon_save_depth = r.u32()?;
     let level = r.u32()?;
     if level == 0 {
         return None;
+    }
+    let talent_points = r.u16()?;
+    let mut talent_ranks = [0u8; TALENT_COUNT];
+    for (index, rank) in talent_ranks.iter_mut().enumerate() {
+        let value = r.u8()?;
+        let max_rank = TALENTS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return None;
+        }
+        *rank = value;
+    }
+    let prepared_raw_len = r.u8()? as usize;
+    if prepared_raw_len > TALENT_COUNT {
+        return None;
+    }
+    let mut prepared_raw = Vec::with_capacity(prepared_raw_len);
+    for _ in 0..prepared_raw_len {
+        prepared_raw.push(r.u8()?);
+    }
+    let mut talent_cooldowns = [0u8; TALENT_COUNT];
+    for cooldown in talent_cooldowns.iter_mut() {
+        *cooldown = r.u8()?;
+    }
+    let mut reputation = [0i16; WORLD_FACTION_COUNT];
+    for rep in reputation.iter_mut() {
+        *rep = (r.u16()? as i16).clamp(-100, 100);
+    }
+    let deed_len = r.u8()? as usize;
+    if deed_len > DEED_CAP {
+        return None;
+    }
+    let mut deeds = Vec::with_capacity(deed_len);
+    for _ in 0..deed_len {
+        let kind = r.u8()?;
+        if !(1..=6).contains(&kind) {
+            return None;
+        }
+        deeds.push(Deed {
+            kind,
+            id: r.u16()?,
+            depth: r.u16()?,
+            turn: r.u32()?,
+        });
+    }
+    let stash = r.items()?;
+    let recall_depth = r.u32()?;
+    let sanity = r.i32()?.clamp(0, 100);
+    let madness_turns = r.u8()?;
+    if madness_turns > 10 {
+        return None;
+    }
+    let horror_words = r.u16()? as usize;
+    let expected_horror = (MYTH_ITEMS.len() + 63) / 64;
+    if horror_words != expected_horror {
+        return None;
+    }
+    let mut horror_seen = Vec::with_capacity(horror_words);
+    for _ in 0..horror_words {
+        horror_seen.push(r.u64()?);
+    }
+    let mut perk_ranks = [0u8; PERK_COUNT];
+    for (index, rank) in perk_ranks.iter_mut().enumerate() {
+        let value = r.u8()?;
+        let max_rank = PERKS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return None;
+        }
+        *rank = value;
+    }
+    let active_perks = r.u8()?;
+    if active_perks & !0x1f != 0 {
+        return None;
+    }
+    for (index, rank) in perk_ranks.iter().enumerate() {
+        if active_perks & (1 << index) != 0 && *rank == 0 {
+            return None;
+        }
+    }
+    let second_wind_used = r.u8()? != 0;
+    let challenge_seed = r.u64()?;
+    let slots = ((2 + level / 10).min(8) as usize).min(prepared_raw.len());
+    let mut prepared_actives: Vec<u8> = Vec::new();
+    for id in prepared_raw {
+        let Some(def) = TALENTS.get(id as usize) else {
+            continue;
+        };
+        if def.class != class
+            || !def.is_active()
+            || talent_ranks[id as usize] == 0
+            || prepared_actives.contains(&id)
+            || prepared_actives.len() >= slots
+        {
+            continue;
+        }
+        prepared_actives.push(id);
     }
     let turn = r.u64()?;
     let (px, py) = r.position()?;
@@ -779,10 +1037,10 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         potion_stacks.push(PotionStack { kind, count, letter, myth_id });
     }
     let scrolls_identified = r.u8()?;
-    if scrolls_identified & !0b1_1111 != 0 {
+    if scrolls_identified & !0b11_1111 != 0 {
         return None;
     }
-    let mut scroll_labels = [0u8; 5];
+    let mut scroll_labels = [0u8; 6];
     for index in 0..scroll_labels.len() {
         let label = r.u8()?;
         if label as usize >= SCROLL_LABELS.len() {
@@ -838,6 +1096,64 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         }
         food_stacks.push(FoodStack { kind, count, letter, myth_id });
     }
+    let jar_len = r.u8()? as usize;
+    if jar_len > MAX_CARRY {
+        return None;
+    }
+    let mut jars = Vec::with_capacity(jar_len);
+    for _ in 0..jar_len {
+        let kind = JarKind::from_u8(r.u8()?)?;
+        let capacity = r.u8()?;
+        if capacity != kind.capacity() {
+            return None;
+        }
+        let letter = r.u8()?;
+        if !(b'a'..=b'z').contains(&letter)
+            || jars.iter().any(|jar: &Jar| jar.letter == letter)
+        {
+            return None;
+        }
+        let timer = r.u8()?;
+        if timer > 20 {
+            return None;
+        }
+        let content_len = r.u8()? as usize;
+        if content_len > 8 {
+            return None;
+        }
+        let mut contents = Vec::with_capacity(content_len);
+        let mut used = 0u16;
+        for _ in 0..content_len {
+            let stack_kind = ItemKind::from_u8(r.u8()?)?;
+            if !(stack_kind.is_potion() || stack_kind.is_scroll() || stack_kind.is_food()) {
+                return None;
+            }
+            let count = r.u16()?;
+            if count == 0 {
+                return None;
+            }
+            let myth_id = r.u16()?;
+            if myth_id as usize > MYTH_ITEMS.len() {
+                return None;
+            }
+            used = used.saturating_add(count);
+            if used > capacity as u16 {
+                return None;
+            }
+            contents.push(StoredStack {
+                kind: stack_kind,
+                count,
+                myth_id,
+            });
+        }
+        jars.push(Jar {
+            kind,
+            capacity,
+            contents,
+            timer,
+            letter,
+        });
+    }
     let poisoned_turns = r.u8()?;
     let diseased = r.u8()? != 0;
     let confused_turns = r.u8()?;
@@ -866,6 +1182,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         return None;
     }
     let lit: Vec<bool> = r.take(lit_len)?.iter().map(|&b| b != 0).collect();
+    let notes = r.notes()?;
+    let corpses = r.corpses()?;
 
     let monster_len = r.u16()? as usize;
     if monster_len > W * H {
@@ -980,6 +1298,9 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         keymap_dirty: true,
         seed,
         depth,
+        deepest_depth,
+        world_turn,
+        tinderbox,
         levels,
         unique_mask,
         mythic_mask,
@@ -995,9 +1316,33 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         god_standing,
         alignment,
         piety,
+        boon_ranks,
+        boon_save_depth,
+        boon_choice: None,
         conducts_broken,
         skills,
         skill_points,
+        talent_points,
+        talent_ranks,
+        prepared_actives,
+        talent_cooldowns,
+        reputation,
+        deeds,
+        world_history_open: false,
+        world_history_page: 0,
+        stash,
+        recall_depth,
+        stash_open: false,
+        stash_page: 0,
+        sanity,
+        madness_turns,
+        horror_seen,
+        perk_ranks,
+        active_perks,
+        second_wind_used,
+        challenge_seed,
+        seed_input: None,
+        perk_screen: false,
         pray_cooldown,
         level,
         choosing_class: false,
@@ -1008,6 +1353,8 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         hidden_items,
         chests,
         shops,
+        corpses,
+        butcher_choices: None,
         shop_at: None,
         threads,
         plot_sites,
@@ -1017,6 +1364,7 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         scrolls_identified,
         scroll_labels,
         food_stacks,
+        jars,
         satiety,
         poisoned_turns,
         diseased,
@@ -1055,11 +1403,21 @@ pub fn decode(bytes: &[u8]) -> Option<DungeonState> {
         scoreboard: Vec::new(),
         pending_bones: None,
         bones_checked: true,
+        recap_log: Vec::new(),
+        notes,
+        note_edit: None,
+        travel_choices: None,
+        house_door_slam_shown: false,
+        talent_screen: false,
+        talent_cursor: 0,
     })
 }
 
 const OPTIONS_MAGIC: &[u8; 4] = b"RSVO";
-const OPTIONS_VERSION: u8 = 2;
+const OPTIONS_VERSION: u8 = 4;
+const RUN_RECORD_LEN: usize = 20;
+const CHALLENGE_RECORD_LEN: usize = 15;
+const OPTIONS_TAIL_LEN: usize = 4 + 2 + 1 + CHALLENGE_COUNT * CHALLENGE_RECORD_LEN;
 
 /// Encode the persistent subset of display options (layout/menu state is
 /// deliberately omitted).
@@ -1083,6 +1441,36 @@ pub(crate) fn encode_options(options: &DisplayOptions) -> Vec<u8> {
         pickup_chars.len() as u8,
     ];
     body.extend_from_slice(pickup_chars);
+    let history = options.run_history.records();
+    let history_len = history.len().min(RUN_HISTORY_MAX);
+    body.push(history_len as u8);
+    for record in history.iter().take(history_len) {
+        let class_code = (record.class as u8) & 0x07;
+        let cause_code = record.cause.min(8) & 0x0f;
+        body.push(class_code | (cause_code << 3));
+        body.push(record.path.map(|path| path as u8).unwrap_or(0));
+        body.push(record.level.min(255) as u8);
+        body.push(record.depth.min(255) as u8);
+        push_u32(&mut body, record.turns.min(u32::MAX as u64) as u32);
+        push_u32(&mut body, record.gold);
+        push_u64(&mut body, record.seed);
+    }
+    push_u32(&mut body, options.renown);
+    let mut rank_bits = 0u16;
+    for (index, &rank) in options.perk_ranks.iter().enumerate() {
+        let max_rank = PERKS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        let clamped = rank.min(max_rank);
+        rank_bits |= (clamped as u16 & 0x03) << (index * 2);
+    }
+    push_u16(&mut body, rank_bits);
+    body.push(options.active_perks & 0x1f);
+    for record in options.challenge_records {
+        push_u64(&mut body, record.seed);
+        body.push(record.best_depth.min(255) as u8);
+        body.push(record.best_level.min(255) as u8);
+        push_u32(&mut body, record.best_turns);
+        body.push(record.completed as u8);
+    }
     let mut out = Vec::with_capacity(5 + body.len() + 8);
     out.extend_from_slice(OPTIONS_MAGIC);
     out.push(OPTIONS_VERSION);
@@ -1100,7 +1488,7 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     let body = &bytes[5..bytes.len() - 8];
     let mut sum = [0u8; 8];
     sum.copy_from_slice(&bytes[bytes.len() - 8..]);
-    if body.len() < 6 || checksum(body) != u64::from_le_bytes(sum) {
+    if body.len() < 7 || checksum(body) != u64::from_le_bytes(sum) {
         return false;
     }
     let font = match FontChoice::from_u8(body[0]) {
@@ -1112,13 +1500,134 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
         None => return false,
     };
     let pickup_len = body[5] as usize;
-    if pickup_len > AUTOPICKUP_MAX || body.len() != 6 + pickup_len {
+    let base_len = 6 + pickup_len;
+    if pickup_len > AUTOPICKUP_MAX || body.len() < base_len + 1 {
         return false;
     }
-    let autopickup = match AutoPickup::from_parts(body[4], &body[6..]) {
+    let history_len = body[base_len] as usize;
+    let history_end = base_len + 1 + history_len * RUN_RECORD_LEN;
+    if history_len > RUN_HISTORY_MAX
+        || body.len() != history_end + OPTIONS_TAIL_LEN
+    {
+        return false;
+    }
+    let autopickup = match AutoPickup::from_parts(body[4], &body[6..base_len]) {
         Some(pickup) => pickup,
         None => return false,
     };
+    let mut history = RunHistory::default();
+    for index in 0..history_len {
+        let offset = base_len + 1 + index * RUN_RECORD_LEN;
+        let code = body[offset];
+        let class = match CharacterClass::from_u8(code & 0x07) {
+            Some(class) => class,
+            None => return false,
+        };
+        let cause = code >> 3;
+        if cause > 8 {
+            return false;
+        }
+        let path_code = body[offset + 1];
+        let path = if path_code == 0 {
+            None
+        } else {
+            let path = match ClassPath::from_u8(path_code) {
+                Some(path) if path.class() == class => path,
+                _ => return false,
+            };
+            Some(path)
+        };
+        let level = body[offset + 2] as u32;
+        let depth = body[offset + 3] as u32;
+        if level == 0 || depth == 0 {
+            return false;
+        }
+        let turns = u32::from_le_bytes([
+            body[offset + 4],
+            body[offset + 5],
+            body[offset + 6],
+            body[offset + 7],
+        ]) as u64;
+        let gold = u32::from_le_bytes([
+            body[offset + 8],
+            body[offset + 9],
+            body[offset + 10],
+            body[offset + 11],
+        ]);
+        let mut seed_bytes = [0u8; 8];
+        seed_bytes.copy_from_slice(&body[offset + 12..offset + 20]);
+        let seed = u64::from_le_bytes(seed_bytes);
+        history.records[index] = RunRecord {
+            class,
+            path,
+            level,
+            depth,
+            turns,
+            gold,
+            cause,
+            seed,
+        };
+    }
+    history.count = history_len;
+    let mut pos = history_end;
+    let renown = u32::from_le_bytes([
+        body[pos],
+        body[pos + 1],
+        body[pos + 2],
+        body[pos + 3],
+    ]);
+    pos += 4;
+    let rank_bits = u16::from_le_bytes([body[pos], body[pos + 1]]);
+    pos += 2;
+    if rank_bits >> (PERK_COUNT * 2) != 0 {
+        return false;
+    }
+    let mut perk_ranks = [0u8; PERK_COUNT];
+    for (index, rank) in perk_ranks.iter_mut().enumerate() {
+        let value = ((rank_bits >> (index * 2)) & 0x03) as u8;
+        let max_rank = PERKS.get(index).map(|def| def.max_rank).unwrap_or(0);
+        if value > max_rank {
+            return false;
+        }
+        *rank = value;
+    }
+    let active_perks = body[pos];
+    pos += 1;
+    if active_perks & !0x1f != 0 {
+        return false;
+    }
+    for (index, rank) in perk_ranks.iter().enumerate() {
+        if active_perks & (1 << index) != 0 && *rank == 0 {
+            return false;
+        }
+    }
+    let mut challenge_records = [ChallengeRecord::default(); CHALLENGE_COUNT];
+    for record in challenge_records.iter_mut() {
+        let mut seed_bytes = [0u8; 8];
+        seed_bytes.copy_from_slice(&body[pos..pos + 8]);
+        pos += 8;
+        let best_depth = body[pos] as u32;
+        let best_level = body[pos + 1] as u32;
+        let best_turns = u32::from_le_bytes([
+            body[pos + 2],
+            body[pos + 3],
+            body[pos + 4],
+            body[pos + 5],
+        ]);
+        let completed = match body[pos + 6] {
+            0 => false,
+            1 => true,
+            _ => return false,
+        };
+        pos += 7;
+        *record = ChallengeRecord {
+            seed: u64::from_le_bytes(seed_bytes),
+            best_depth,
+            best_level,
+            best_turns,
+            completed,
+        };
+    }
     options.font = font;
     options.graphical_tiles = body[1] != 0;
     options.color = body[2] != 0;
@@ -1128,13 +1637,19 @@ pub(crate) fn decode_options(bytes: &[u8], options: &mut DisplayOptions) -> bool
     options.inventory_open = false;
     options.help_open = false;
     options.debug_open = false;
+    options.history_open = false;
+    options.run_history = history;
+    options.renown = renown;
+    options.perk_ranks = perk_ranks;
+    options.active_perks = active_perks;
+    options.challenge_records = challenge_records;
     true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dungeon::GearSlot;
+    use crate::dungeon::{FEATURED_CHALLENGES, GearSlot, PERK_HEIRLOOM, PERK_SECOND_WIND};
 
     #[test]
     fn round_trip_preserves_world() {
@@ -1339,6 +1854,94 @@ mod tests {
     }
 
     #[test]
+    fn options_round_trip_preserves_capped_run_history() {
+        let mut options = DisplayOptions::default();
+        for index in 0..25u64 {
+            options.run_history.push(RunRecord {
+                class: if index % 2 == 0 {
+                    CharacterClass::Warrior
+                } else {
+                    CharacterClass::Wizard
+                },
+                path: if index == 24 {
+                    Some(ClassPath::Berserker)
+                } else {
+                    None
+                },
+                level: (index as u32 % 10) + 1,
+                depth: (index as u32 % 12) + 1,
+                turns: index * 100,
+                gold: index as u32 * 7,
+                cause: (index as u8) % 9,
+                seed: 0x1000 + index,
+            });
+        }
+        assert_eq!(options.run_history.count, RUN_HISTORY_MAX);
+        assert_eq!(options.run_history.records()[0].seed, 0x1000 + 24);
+        assert_eq!(options.run_history.records()[19].seed, 0x1000 + 5);
+        assert_eq!(
+            options.run_history.records()[0].path,
+            Some(ClassPath::Berserker)
+        );
+        let bytes = encode_options(&options);
+        assert!(bytes.len() <= 496, "options blob {} bytes", bytes.len());
+        let mut loaded = DisplayOptions::default();
+        assert!(decode_options(&bytes, &mut loaded));
+        assert_eq!(loaded.run_history, options.run_history);
+        assert!(!loaded.history_open);
+        assert!(!decode_options(&bytes[..bytes.len() - 1], &mut loaded));
+    }
+
+    #[test]
+    fn options_round_trip_preserves_legacy_renown_perks_and_challenges() {
+        let mut options = DisplayOptions::default();
+        options.autopickup = AutoPickup::from_text(b"!$%^&*()");
+        for index in 0..25u64 {
+            options.run_history.push(RunRecord {
+                class: CharacterClass::Druid,
+                path: None,
+                level: 9,
+                depth: 8,
+                turns: 500 + index,
+                gold: 77,
+                cause: 2,
+                seed: index + 1,
+            });
+        }
+        options.renown = 1234;
+        options.perk_ranks = [3, 1, 0, 1, 1];
+        options.active_perks = (1 << PERK_HEIRLOOM) | (1 << PERK_SECOND_WIND);
+        options.challenge_records[0] = ChallengeRecord {
+            seed: FEATURED_CHALLENGES[0].1,
+            best_depth: 10,
+            best_level: 12,
+            best_turns: 5432,
+            completed: true,
+        };
+        options.challenge_records[3] = ChallengeRecord {
+            seed: FEATURED_CHALLENGES[3].1,
+            best_depth: 4,
+            best_level: 5,
+            best_turns: 321,
+            completed: false,
+        };
+        let bytes = encode_options(&options);
+        assert!(
+            bytes.len() <= 496,
+            "options blob must fit one kernel sector ({} bytes)",
+            bytes.len()
+        );
+        let mut loaded = DisplayOptions::default();
+        assert!(decode_options(&bytes, &mut loaded));
+        assert_eq!(loaded.renown, 1234);
+        assert_eq!(loaded.perk_ranks, options.perk_ranks);
+        assert_eq!(loaded.active_perks, options.active_perks);
+        assert_eq!(loaded.challenge_records, options.challenge_records);
+        assert_eq!(loaded.run_history, options.run_history);
+        assert_eq!(loaded.autopickup, options.autopickup);
+    }
+
+    #[test]
     fn round_trip_preserves_wizard_mana() {
         let mut state = DungeonState::new_with_seed(0x77aa);
         state.select_class(CharacterClass::Wizard);
@@ -1374,10 +1977,10 @@ mod tests {
             hp: 10,
             max_hp: 10,
             attack: 1,
-            energy: 0, ability_cooldown: 0,
+            energy: 0, ability_cooldown: 1, intent: 3, windup: 2,
             sleep_turns: 7,
             curse_turns: 4,
-            friendly: true,
+            friendly: true, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
@@ -1395,6 +1998,9 @@ mod tests {
         assert_eq!(loaded.god, God::Quetzalcoatl);
         assert_eq!(loaded.god_standing, -15);
         assert_eq!(loaded.pray_cooldown, 123);
+        assert_eq!(loaded.monsters[0].ability_cooldown, 1);
+        assert_eq!(loaded.monsters[0].intent, 3);
+        assert_eq!(loaded.monsters[0].windup, 2);
         assert_eq!(loaded.monsters[0].sleep_turns, 7);
         assert_eq!(loaded.monsters[0].curse_turns, 4);
         assert!(loaded.monsters[0].friendly);
@@ -1584,8 +2190,12 @@ fn round_trip_preserves_new_systems_state() {
     state.alignment = Alignment::Lawful;
     state.piety = 61;
     state.conducts_broken = 0b01010;
+    state.level = 2;
     state.skills = [1, 2, 3, 4];
     state.skill_points = 5;
+    state.boon_ranks[0] = 2;
+    state.boon_ranks[5] = 1;
+    state.boon_save_depth = 3;
     state.confused_turns = 2;
     state.blinded_turns = 3;
     state.stunned_turns = 1;
@@ -1620,6 +2230,9 @@ fn round_trip_preserves_new_systems_state() {
     assert_eq!(loaded.conducts_broken, 0b01010);
     assert_eq!(loaded.skills, [1, 2, 3, 4]);
     assert_eq!(loaded.skill_points, 5);
+    assert_eq!(loaded.boon_ranks[0], 2);
+    assert_eq!(loaded.boon_ranks[5], 1);
+    assert_eq!(loaded.boon_save_depth, 3);
     assert_eq!(loaded.confused_turns, 2);
     assert_eq!(loaded.blinded_turns, 3);
     assert_eq!(loaded.stunned_turns, 1);
@@ -1699,5 +2312,132 @@ fn round_trip_preserves_previous_dungeon_levels() {
     assert_eq!(restored.depth, 2);
     assert_eq!(restored.tiles[7 * W + 7], b'%');
     assert!(restored.up_stairs_pos().is_some());
+}
+
+#[test]
+fn round_trip_preserves_jars_contents_and_new_concoctions() {
+    let mut state = DungeonState::new_with_seed(0xb00b);
+    state.potion_stacks.clear();
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::GreaterHealingPotion,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::AntidoteDraught,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.clear();
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::HeartyStew,
+        count: 1,
+        letter: b'e',
+        myth_id: 0,
+    });
+    state.jars.clear();
+    state.jars.push(Jar {
+        kind: JarKind::Healing,
+        capacity: 3,
+        contents: vec![StoredStack {
+            kind: ItemKind::Potion,
+            count: 2,
+            myth_id: 0,
+        }],
+        timer: 0,
+        letter: b'c',
+    });
+    state.jars.push(Jar {
+        kind: JarKind::Synthesis,
+        capacity: 2,
+        contents: vec![
+            StoredStack {
+                kind: ItemKind::Potion,
+                count: 1,
+                myth_id: 0,
+            },
+            StoredStack {
+                kind: ItemKind::Potion,
+                count: 1,
+                myth_id: 0,
+            },
+        ],
+        timer: 17,
+        letter: b'd',
+    });
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("jars survive save");
+    assert_eq!(loaded.jars, state.jars);
+    assert_eq!(loaded.potion_stacks, state.potion_stacks);
+    assert_eq!(loaded.food_stacks, state.food_stacks);
+    assert_eq!(loaded.jars[1].timer, 17);
+    assert!(!loaded.house_door_slam_shown);
+    assert_eq!(encode(&loaded), bytes);
+}
+
+#[test]
+fn round_trip_preserves_talents_loadout_and_cooldowns() {
+    let mut state = DungeonState::new_with_seed(0x7a1e);
+    state.class = CharacterClass::Warrior;
+    state.level = 10;
+    state.talent_points = 3;
+    state.talent_ranks[0] = 2;
+    state.talent_ranks[1] = 2;
+    state.talent_ranks[3] = 1;
+    state.prepared_actives = vec![1, 3, 250];
+    state.talent_cooldowns[1] = 7;
+    state.talent_cooldowns[3] = 4;
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("talents survive save");
+    assert_eq!(loaded.talent_points, 3);
+    assert_eq!(loaded.talent_ranks, state.talent_ranks);
+    assert_eq!(loaded.talent_cooldowns, state.talent_cooldowns);
+    // Unknown prepared ids are filtered out defensively on load.
+    assert_eq!(loaded.prepared_actives, vec![1, 3]);
+    assert!(!loaded.talent_screen);
+    assert_eq!(encode(&loaded), encode(&loaded));
+}
+
+#[test]
+fn round_trip_preserves_level_notes_on_current_and_previous_levels() {
+    let mut state = DungeonState::new_with_seed(0x9abc);
+    state.notes.push(Note {
+        x: 4,
+        y: 5,
+        text: b"remember the trap".to_vec(),
+    });
+    state.notes.push(Note {
+        x: 4,
+        y: 5,
+        text: b"second note".to_vec(),
+    });
+    state.descend();
+    state.notes.push(Note {
+        x: 9,
+        y: 8,
+        text: b"stairs home".to_vec(),
+    });
+    let bytes = encode(&state);
+    let loaded = decode(&bytes).expect("valid save with notes");
+    assert_eq!(loaded.notes, state.notes);
+    assert_eq!(loaded.levels, state.levels);
+    let first = loaded.levels[0].as_ref().expect("first floor snapshot");
+    assert_eq!(first.notes.len(), 2);
+    assert_eq!(first.notes[0].text, b"remember the trap");
+
+    let mut corrupted = bytes.clone();
+    let mut note_bytes = 0usize;
+    for index in 0..corrupted.len() {
+        if corrupted[index..].starts_with(b"stairs home") {
+            note_bytes = index;
+            break;
+        }
+    }
+    assert!(note_bytes > 0);
+    corrupted[note_bytes] = 0x01;
+    // The header checksum rejects raw corruption before parsing.
+    assert!(decode(&corrupted).is_none());
 }
 }

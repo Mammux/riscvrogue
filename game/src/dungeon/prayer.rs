@@ -277,11 +277,9 @@ impl DungeonState {
     }
 
     fn prayer_heal(&mut self, percent: i32, minimum: i32) -> i32 {
-        let before = self.hit_points;
         let max_hp = self.max_hp();
         let amount = ((max_hp * percent) / 100).max(minimum);
-        self.hit_points = (self.hit_points + amount).min(max_hp);
-        self.hit_points - before
+        self.heal_player(amount)
     }
 
     fn prayer_cure_ailments(&mut self) -> bool {
@@ -389,8 +387,12 @@ impl DungeonState {
         let span = (PRAY_COOLDOWN_JITTER * 2 + 1) as u32;
         let jitter = (self.rng.next_u32() % span) as i32 - PRAY_COOLDOWN_JITTER;
         let wisdom_reduction = self.wisdom.max(0) / 2;
-        (PRAY_COOLDOWN_BASE + jitter - wisdom_reduction)
-            .clamp(200, u16::MAX as i32) as u16
+        let base = (PRAY_COOLDOWN_BASE + jitter - wisdom_reduction)
+            .clamp(200, u16::MAX as i32);
+        let reduction = self
+            .boon_bonus(BoonEffect::PrayerCooldownPercent)
+            .clamp(0, 90) as i32;
+        (base * (100 - reduction) / 100).clamp(100, u16::MAX as i32) as u16
     }
 
     pub(super) fn pray(&mut self) -> bool {
@@ -434,19 +436,21 @@ impl DungeonState {
         if god.favored_alignment() == Some(self.alignment) {
             self.piety = (self.piety + 2).min(100);
         }
+        let bless_before = self.bless_turns;
+        let shield_before = self.shield_turns;
         match god {
             God::Dawnmother => {
-                let before = self.hit_points;
                 let mut heal = (self.max_hp() / 2).max(12);
                 if self.piety >= 50 {
                     heal += self.piety / 10;
                 }
-                self.hit_points = (self.hit_points + heal).min(self.max_hp());
-                let restored = self.hit_points - before;
+                let restored = self.heal_player(heal);
                 let cured = self.poisoned_turns > 0 || self.diseased;
                 self.poisoned_turns = 0;
                 self.diseased = false;
                 self.bless_turns = self.bless_turns.max(5);
+                let sanity_gain = 10 + self.piety.max(0) / 10;
+                self.change_sanity(sanity_gain, "Dawnmother's comfort");
                 let mut msg = if restored > 0 {
                     alloc::format!(
                         "The Dawnmother answers your prayer, restoring {} hit points.",
@@ -695,6 +699,14 @@ impl DungeonState {
                 ));
             }
         }
+        if self.bless_turns > bless_before {
+            let bonus = self.boon_bonus(BoonEffect::PrayerBlessTurns).max(0) as u8;
+            self.bless_turns = self.bless_turns.saturating_add(bonus);
+        }
+        if self.shield_turns > shield_before {
+            let bonus = self.boon_bonus(BoonEffect::PrayerShieldTurns).max(0) as u8;
+            self.shield_turns = self.shield_turns.saturating_add(bonus);
+        }
         if let Some(problem) = self.biggest_prayer_problem() {
             if self.rng.next_u32() % 100 < PRAY_PROBLEM_HELP_CHANCE {
                 if self.apply_prayer_problem_help(problem) {
@@ -712,7 +724,10 @@ impl DungeonState {
             }
         }
         self.pray_cooldown = self.roll_pray_cooldown();
+        self.record_recap(alloc::format!("Prayed to {}.", self.god.label()));
+        self.shift_reputation_from_prayer();
         let _ = self.prayer_bless_wielded_weapon();
+        self.offer_boon_draft();
         true
     }
 }

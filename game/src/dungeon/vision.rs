@@ -76,6 +76,13 @@ impl DungeonState {
         monster.is_alive() && monster.kind.damage_type() == DamageType::Fire
     }
 
+    pub(super) fn monster_is_visible_to_player(&self, x: usize, y: usize) -> bool {
+        if x >= W || y >= H {
+            return false;
+        }
+        self.compute_visibility()[y * W + x]
+    }
+
     pub(super) fn compute_visibility(&self) -> Vec<bool> {
         let mut visible = vec![false; W * H];
         let px = self.px as i32;

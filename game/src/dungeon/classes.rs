@@ -200,42 +200,65 @@ impl DungeonState {
         let con = self.constitution.max(0) - if self.diseased { 2 } else { 0 };
         (4 + con.max(0) * 2
             + (self.level.saturating_sub(1) as i32) * 4
-            + (self.depth as i32 - 1) * 4)
+            + (self.depth as i32 - 1) * 4
+            + self.boon_bonus(BoonEffect::MaxHpPerLevel) * self.level as i32
+            + self.talent_bonus(PassiveKind::Toughness) * 4)
             .max(1)
     }
 
+    pub(super) fn heal_player(&mut self, amount: i32) -> i32 {
+        if amount <= 0 {
+            return 0;
+        }
+        let percent = 100 + self.boon_bonus(BoonEffect::HealingPercent).max(0);
+        let adjusted = (amount * percent / 100).max(1);
+        let before = self.hit_points;
+        self.hit_points = (self.hit_points + adjusted).min(self.max_hp());
+        let healed = self.hit_points - before;
+        if healed > 0 {
+            self.record_recap(alloc::format!(
+                "Recovered {} HP ({}/{}).",
+                healed,
+                self.hit_points,
+                self.max_hp()
+            ));
+        }
+        healed
+    }
+
     pub(crate) fn max_mana(&self) -> i32 {
-        match self.class {
+        let base = match self.class {
             CharacterClass::Wizard => {
-                (self.intelligence.max(0) * 2
+                self.intelligence.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
-                    + self.skill_rank(Skill::Arcana) * 2)
-                    .max(0)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
             CharacterClass::Paladin => {
-                (self.wisdom.max(0)
+                self.wisdom.max(0)
                     + (self.level.saturating_sub(1) as i32) * 2
                     + (self.depth as i32 - 1) * 2
-                    + self.skill_rank(Skill::Arcana) * 2)
-                    .max(0)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
             CharacterClass::Cleric | CharacterClass::Druid => {
-                (self.wisdom.max(0) * 2
+                self.wisdom.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
-                    + self.skill_rank(Skill::Arcana) * 2)
-                    .max(0)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
             CharacterClass::Bard => {
-                (self.charisma.max(0) * 2
+                self.charisma.max(0) * 2
                     + (self.level.saturating_sub(1) as i32) * 4
                     + (self.depth as i32 - 1) * 4
-                    + self.skill_rank(Skill::Arcana) * 2)
-                    .max(0)
+                    + self.skill_rank(Skill::Arcana) * 2
+                    + self.talent_bonus(PassiveKind::Focus) * 2
             }
-            _ => 0,
-        }
+            _ => return 0,
+        };
+        (base.max(0) * self.sanity_mana_percent()) / 100
     }
 
     pub(super) fn mana_regeneration_period(&self) -> u8 {
@@ -261,7 +284,10 @@ impl DungeonState {
             return 0;
         }
         let con = self.constitution.max(1);
-        (50 / con).clamp(1, 20) as u8
+        let base = (50 / con).clamp(1, 20) as i32;
+        let bonus = self.boon_bonus(BoonEffect::RegenPercent).max(0);
+        let adjusted = base * 100 / (100 + bonus);
+        adjusted.clamp(1, 20) as u8
     }
 
     pub(super) fn xp_for_next_level(level: u32) -> i32 {
@@ -287,6 +313,7 @@ impl DungeonState {
                 _ => {}
             }
             self.skill_points = self.skill_points.saturating_add(1);
+            self.talent_points = self.talent_points.saturating_add(1);
             let mut msg = alloc::string::String::from("You attain level ");
             msg.push_str(&alloc::format!("{}!", self.level));
             self.set_message(&msg);
@@ -295,6 +322,11 @@ impl DungeonState {
             self.choosing_path = true;
             self.set_message("Choose your path.");
         }
+    }
+
+    pub(crate) fn depth_xp(depth: u32) -> i32 {
+        let n = depth.saturating_sub(1).min(100) as i64;
+        (25 * n * n).min(i32::MAX as i64) as i32
     }
 
     fn roll_starting_stats(&mut self) {
@@ -327,6 +359,15 @@ impl DungeonState {
         self.choosing_path = false;
         self.path_buff_turns = 0;
         self.path_cooldown = 0;
+        self.talent_points = 0;
+        self.talent_ranks = [0; TALENT_COUNT];
+        self.prepared_actives.clear();
+        self.talent_cooldowns = [0; TALENT_COUNT];
+        self.talent_screen = false;
+        self.talent_cursor = 0;
+        self.sanity = 100;
+        self.madness_turns = 0;
+        self.horror_seen = vec![0u64; (MYTH_ITEMS.len() + 63) / 64];
         self.roll_starting_stats();
         self.mana = self.max_mana();
         if initial_selection {
@@ -343,7 +384,15 @@ impl DungeonState {
                 }
             }
         }
+        if initial_selection {
+            self.apply_starting_perks();
+        }
         self.choosing_class = false;
+        self.record_recap(alloc::format!(
+            "Began as {} following {}.",
+            class.label(),
+            self.god.label()
+        ));
         let msg = alloc::format!(
             "You begin as a {} and follow the {}.",
             class.label(),
@@ -370,6 +419,9 @@ impl DungeonState {
         }
         self.class_path = Some(path);
         self.choosing_path = false;
+        if path == ClassPath::Necromancer {
+            self.sanity = self.sanity.min(80);
+        }
         let msg = alloc::format!("You become a {}!", path.label());
         self.replace_message(&msg);
         self.record_debug(alloc::format!("Player chose the {} path.", path.label()));

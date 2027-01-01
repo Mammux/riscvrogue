@@ -50,6 +50,7 @@ pub(crate) struct MonsterDef {
     pub(crate) hp: i32,
     pub(crate) attack: i32,
     pub(crate) ac: i32,
+    #[allow(dead_code)]
     pub(crate) xp: i32,
     pub(crate) name: &'static str,
     pub(crate) description: &'static str,
@@ -469,6 +470,29 @@ pub(crate) enum MonsterSpell {
 }
 
 impl MonsterSpell {
+    pub(crate) fn id(self) -> u8 {
+        match self {
+            Self::FireBolt => 0,
+            Self::FireBreath => 1,
+            Self::NecroticBolt => 2,
+            Self::HolyBolt => 3,
+            Self::Riddle => 4,
+            Self::Wail => 5,
+        }
+    }
+
+    pub(crate) fn from_id(id: u8) -> Option<Self> {
+        match id {
+            0 => Some(Self::FireBolt),
+            1 => Some(Self::FireBreath),
+            2 => Some(Self::NecroticBolt),
+            3 => Some(Self::HolyBolt),
+            4 => Some(Self::Riddle),
+            5 => Some(Self::Wail),
+            _ => None,
+        }
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::FireBolt => "fire bolt",
@@ -531,6 +555,10 @@ pub(super) fn named_def(id: u8) -> Option<&'static NamedMonsterDef> {
     NAMED_MONSTERS.get(id as usize - 1)
 }
 
+pub(crate) const AWARENESS_UNAWARE: u8 = 0;
+pub(crate) const AWARENESS_SUSPICIOUS: u8 = 1;
+pub(crate) const AWARENESS_AWARE: u8 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Monster {
     pub(crate) x: usize,
@@ -540,11 +568,15 @@ pub struct Monster {
     pub(crate) attack: i32,
     pub(crate) energy: u16,
     pub(crate) ability_cooldown: u8,
+    pub(crate) intent: u8,
+    pub(crate) windup: u8,
     pub(crate) name_id: u8,
     pub(crate) legend_id: u16,
     pub(crate) sleep_turns: u8,
     pub(crate) curse_turns: u8,
     pub(crate) friendly: bool,
+    pub(crate) awareness: u8,
+    pub(crate) last_noise: Option<(u8, u8)>,
     pub(crate) kind: MonsterKind,
 }
 
@@ -559,12 +591,14 @@ impl Monster {
             hp,
             max_hp: hp,
             attack: def.attack + bonus / 2,
-            energy: 0, ability_cooldown: 0,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0,
             name_id: 0,
             legend_id: 0,
             sleep_turns: 0,
             curse_turns: 0,
             friendly: false,
+            awareness: AWARENESS_AWARE,
+            last_noise: None,
             kind,
         }
     }

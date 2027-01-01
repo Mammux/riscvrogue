@@ -124,6 +124,7 @@ impl DungeonState {
     pub(super) fn condition_status(&self) -> Option<alloc::string::String> {
         let overweight = self.is_overweight();
         let hunger = self.hunger_status_text();
+        let troubled_mind = self.sanity < 100 || self.madness_turns > 0;
         if self.poisoned_turns == 0
             && !self.diseased
             && self.confused_turns == 0
@@ -131,6 +132,7 @@ impl DungeonState {
             && self.stunned_turns == 0
             && !overweight
             && hunger.is_none()
+            && !troubled_mind
         {
             return None;
         }
@@ -188,6 +190,25 @@ impl DungeonState {
             }
             text.push(' ');
             text.push_str(hunger);
+            any = true;
+        }
+        if troubled_mind {
+            if any {
+                text.push(',');
+            }
+            if self.madness_turns > 0 {
+                text.push_str(&alloc::format!(
+                    " Madness ({} turn{})",
+                    self.madness_turns,
+                    if self.madness_turns == 1 { "" } else { "s" }
+                ));
+            } else {
+                text.push_str(&alloc::format!(
+                    " Sanity {} ({})",
+                    self.sanity,
+                    self.sanity_tier()
+                ));
+            }
         }
         Some(text)
     }
@@ -254,6 +275,17 @@ impl DungeonState {
                 } else if let Some(site) = self.plot_site_at(x, y) {
                     let color = if visible { 93 } else { 90 };
                     self.draw_tile(ctx, site.kind.glyph(), color);
+                } else if self
+                    .corpses
+                    .iter()
+                    .any(|corpse| corpse.x as usize == x && corpse.y as usize == y)
+                {
+                    let rotten = self
+                        .corpses
+                        .iter()
+                        .filter(|corpse| corpse.x as usize == x && corpse.y as usize == y)
+                        .all(|corpse| self.corpse_rotten(corpse));
+                    self.draw_tile(ctx, b'%', if rotten { 90 } else { 37 });
                 } else {
                     self.draw_map_tile(ctx, x, y, self.tile(x, y), visible);
                 }
@@ -314,12 +346,79 @@ impl DungeonState {
         let muting_apply = matches!(self.item_prompt, Some(ItemPrompt::Apply));
         let muting_identify = matches!(self.item_prompt, Some(ItemPrompt::IdentifyTarget));
 
+        if matches!(self.item_prompt, Some(ItemPrompt::Brew)) {
+            line(ctx, row, 96, "BREW");
+            row += 1;
+            let choices = self.brewable_recipes();
+            for (index, &recipe_index) in choices.iter().enumerate() {
+                if row > 25 {
+                    break;
+                }
+                let text = alloc::format!(
+                    "{} - {}",
+                    (b'a' + index as u8) as char,
+                    self.recipe_label(recipe_index)
+                );
+                let shown: alloc::string::String = text.chars().take(38).collect();
+                line(ctx, row, 97, &shown);
+                row += 1;
+            }
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 90, "Esc cancel");
+            return;
+        }
+        if matches!(self.item_prompt, Some(ItemPrompt::Butcher)) {
+            line(ctx, row, 96, "BUTCHER");
+            row += 1;
+            if let Some(choices) = &self.butcher_choices {
+                for (index, &corpse_index) in choices.iter().enumerate() {
+                    if row > 25 || corpse_index >= self.corpses.len() {
+                        break;
+                    }
+                    let text = alloc::format!(
+                        "{} - {}",
+                        (b'a' + index as u8) as char,
+                        self.corpse_description(&self.corpses[corpse_index])
+                    );
+                    line(ctx, row, 97, &text);
+                    row += 1;
+                }
+            }
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 90, "Esc cancel");
+            return;
+        }
+        if let Some(choices) = &self.travel_choices {
+            line(ctx, row, 96, "TRAVEL");
+            row += 1;
+            for (index, choice) in choices.iter().enumerate() {
+                if row > 25 {
+                    break;
+                }
+                let label = alloc::string::String::from_utf8_lossy(&choice.label);
+                let shown: alloc::string::String = label.chars().take(30).collect();
+                let text = alloc::format!("{} {}", (b'a' + index as u8) as char, shown);
+                line(ctx, row, 97, &text);
+                row += 1;
+            }
+            if row > 5 {
+                row += 1;
+            }
+            line(ctx, row, 90, "Esc cancel");
+            return;
+        }
         if self.options.help_open {
             line(ctx, row, 96, "HELP");
             row += 1;
             for text in [
                 "Move: hjkl/yubn/arrows/1-9",
                 "Run: Shift+arrows",
+                "Explore: o   Travel: t",
+                "Notes: #note  Look t/N",
                 "Get: ,    Look: : or /",
                 "Search: s   Loot: #loot Enter",
                 "Inventory: i",
@@ -340,6 +439,11 @@ impl DungeonState {
                 "Shop: #shop  Conducts: #conduct",
                 "Recruit: #recruit  Companions: #companions",
                 "Skills: #skills  Train: #train",
+                "Talents: v or #talents",
+                "Boons: #boons  Brew: #brew",
+                "Jars: p put   g get",
+                "Butcher: B   Cook: #cook",
+                "History: #history  Stash: #stash (depth 1)",
                 "Quit: #quit Enter",
                 "Close overlays: Esc",
             ] {
@@ -413,7 +517,7 @@ impl DungeonState {
                 row += 1;
                 for (index, item) in shop.stock.iter().enumerate().take(10) {
                     let letter = (b'a' + index as u8) as char;
-                    let price = Self::item_value(item);
+                    let price = self.shop_price(item);
                     let label = self.pickup_item_label(item);
                     let text = alloc::format!("{} - {} ({}g)", letter, label, price);
                     let short: alloc::string::String = text.chars().take(38).collect();
@@ -452,6 +556,7 @@ impl DungeonState {
                 && self.potion_stacks.is_empty()
                 && self.scroll_stacks.is_empty()
                 && self.food_stacks.is_empty()
+                && self.jars.is_empty()
             {
                 line(ctx, row, 90, "  (none)");
                 row += 1;
@@ -509,6 +614,16 @@ impl DungeonState {
                         row,
                         &text,
                         muting_quaff || muting_equip || muting_apply || muting_identify,
+                    );
+                    row += 1;
+                }
+                if let Some(jar) = self.jars.iter().find(|jar| jar.letter == letter) {
+                    let text = self.jar_display_line(jar);
+                    item_line(
+                        ctx,
+                        row,
+                        &text,
+                        muting_eat || muting_equip || muting_apply || muting_identify,
                     );
                     row += 1;
                 }
@@ -584,6 +699,13 @@ impl DungeonState {
                         ItemPrompt::ShopMenu => "Buy which item? [a-z] s sell",
                         ItemPrompt::ShopSell => "Sell which item? [a-z]",
                         ItemPrompt::Train => "Train which skill? [m/r/a/s]",
+                        ItemPrompt::Brew => "Brew which recipe? [a-z]",
+                        ItemPrompt::PutJar => "Put into which jar? [a-z]",
+                        ItemPrompt::PutJarItem(_) => "Put which item? [a-z]",
+                        ItemPrompt::GetJar => "Get from which jar? [a-z]",
+                        ItemPrompt::GetJarItem(_) => "Take which item? [a-z]",
+                        ItemPrompt::Butcher => "Butcher which corpse? [a-z]",
+                        ItemPrompt::Cook => "Cook which raw meat? [a-z]",
                     },
                 );
                 row += 1;
@@ -621,8 +743,106 @@ impl DungeonState {
             };
             line(ctx, row, 97, &pickup);
             row += 1;
+            let history_line = alloc::format!(
+                "R Hall of Legends ({} run{})",
+                self.options.run_history.count,
+                if self.options.run_history.count == 1 { "" } else { "s" }
+            );
+            line(ctx, row, 97, &history_line);
+            row += 1;
             line(ctx, row, 90, "O Close options");
         }
+    }
+
+    pub(super) fn render_history<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        ctx.print(" HALL OF LEGENDS\n\n");
+        ctx.reset_style();
+        let records = self.options.run_history.records();
+        if records.is_empty() {
+            ctx.print(" No runs recorded yet.\n");
+        } else {
+            for (index, record) in records.iter().enumerate() {
+                let path = record
+                    .path
+                    .map(|path| path.label())
+                    .unwrap_or("no path");
+                ctx.set_sgr(93);
+                write!(
+                    ctx,
+                    " {}. {} - {} level {} depth {} turns {} gold {}\n",
+                    index + 1,
+                    record.class.label(),
+                    path,
+                    record.level,
+                    record.depth,
+                    compact_count(record.turns),
+                    compact_count(record.gold as u64)
+                );
+                ctx.reset_style();
+                write!(
+                    ctx,
+                    "    Cause: {}  Seed: 0x{:016x}\n",
+                    death_cause_label(record.cause),
+                    record.seed
+                );
+            }
+        }
+        ctx.put_char(b'\n');
+        ctx.set_sgr(90);
+        ctx.print(" Press R, Enter, Space, or Esc to close.\n");
+        ctx.reset_style();
+    }
+
+    pub(super) fn render_boon_draft<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
+        let Some(draft) = &self.boon_choice else {
+            return;
+        };
+        ctx.cls();
+        ctx.put_char(b'\n');
+        ctx.set_sgr(96);
+        write!(ctx, " Choose a boon from {}\n\n", self.god.label());
+        ctx.reset_style();
+        for (index, &id) in draft.offered.iter().enumerate() {
+            let Some(def) = boon_def(id) else {
+                continue;
+            };
+            let letter = (b'a' + index as u8) as char;
+            ctx.set_sgr(93);
+            write!(
+                ctx,
+                " {} - {} [{}] rank {}/{}\n",
+                letter,
+                def.name,
+                def.rarity.label(),
+                self.boon_rank(id),
+                def.max_rank
+            );
+            ctx.reset_style();
+            for line in wrap_message_text(def.description, 68) {
+                write!(ctx, "     {}\n", line);
+            }
+            if !def.prereqs.is_empty() {
+                let mut prereq_text = alloc::string::String::new();
+                for prereq in def.prereqs {
+                    if let Some(pre) = boon_def(*prereq) {
+                        if !prereq_text.is_empty() {
+                            prereq_text.push_str(", ");
+                        }
+                        prereq_text.push_str(pre.name);
+                    }
+                }
+                ctx.set_sgr(90);
+                write!(ctx, "     Requires: {}\n", prereq_text);
+                ctx.reset_style();
+            }
+            ctx.put_char(b'\n');
+        }
+        ctx.set_sgr(90);
+        ctx.print(" Press a, b, or c to choose. Esc declines.\n");
+        ctx.reset_style();
     }
 
     pub(super) fn render_reload_prompt<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>) {
@@ -729,7 +949,42 @@ impl DungeonState {
         ctx.reset_style();
         ctx.print("      Wisdom fuels nature magic and shapeshifting.\n\n");
         ctx.set_sgr(90);
-        ctx.print(" Press W, R, P, C, Z, A, M, or D to begin.");
+        ctx.print(" Press W, R, P, C, Z, A, M, or D to begin.\n");
+        ctx.reset_style();
+        ctx.set_sgr(93);
+        write!(
+            ctx,
+            " Renown: {}   K - Perks   E - Enter seed\n",
+            self.options.renown
+        );
+        ctx.reset_style();
+        if let Some(buf) = &self.seed_input {
+            ctx.set_sgr(96);
+            write!(
+                ctx,
+                " Seed: {}_  (decimal or 0x hex, Enter to start, Esc cancels)\n",
+                core::str::from_utf8(buf).unwrap_or("")
+            );
+            ctx.reset_style();
+        } else if self.challenge_seed != 0 {
+            ctx.set_sgr(96);
+            write!(ctx, " Seed: 0x{:016x}\n", self.challenge_seed);
+            ctx.reset_style();
+        }
+        ctx.set_sgr(90);
+        for (index, &(name, seed)) in FEATURED_CHALLENGES.iter().enumerate() {
+            let record = self.options.challenge_records[index];
+            write!(
+                ctx,
+                " {} {} (0x{:08x}) best D{} L{} T{}\n",
+                index + 1,
+                name,
+                seed as u32,
+                record.best_depth,
+                record.best_level,
+                record.best_turns
+            );
+        }
         ctx.reset_style();
     }
 
@@ -762,15 +1017,37 @@ impl DungeonState {
         ctx.reset_style();
         if let Some(recap) = &self.death_recap {
             let cause: alloc::string::String = recap.killer.chars().take(70).collect();
-            writeln!(ctx, " Cause: {}", cause);
+            writeln!(ctx, " Killed by {} on depth {}", cause, recap.depth);
             write!(
                 ctx,
-                " {} Piety {}   Conducts intact {}/5   Score {}\n\n",
+                " {} Piety {}   Conducts intact {}/5   Score {}\n",
                 recap.alignment.label(),
                 recap.piety,
                 recap.conducts_intact,
                 compact_count(recap.score as u64)
             );
+            write!(
+                ctx,
+                " Seed 0x{:016x}   Deepest depth {}\n",
+                self.seed, self.deepest_depth
+            );
+            if self.challenge_seed != 0 {
+                if let Some(index) = FEATURED_CHALLENGES
+                    .iter()
+                    .position(|&(_, seed)| seed == self.challenge_seed)
+                {
+                    let record = self.options.challenge_records[index];
+                    write!(
+                        ctx,
+                        " Challenge: {} best D{} L{} T{}\n",
+                        FEATURED_CHALLENGES[index].0,
+                        record.best_depth,
+                        record.best_level,
+                        record.best_turns
+                    );
+                }
+            }
+            ctx.put_char(b'\n');
         } else {
             write!(
                 ctx,
@@ -805,6 +1082,17 @@ impl DungeonState {
             compact_count(self.wisdom.max(0) as u64),
             compact_count(self.charisma.max(0) as u64)
         );
+        if !self.recap_log.is_empty() {
+            ctx.print(" Final moments:\n");
+            let start = self.recap_log.len().saturating_sub(8);
+            for entry in &self.recap_log[start..] {
+                let text = alloc::string::String::from_utf8_lossy(entry);
+                for line in wrap_message_text(&text, 70) {
+                    write!(ctx, "  {}\n", line);
+                }
+            }
+            ctx.put_char(b'\n');
+        }
         let mut any_thread = false;
         for thread in &self.threads {
             if let Some((title, lead)) = thread.lead_text() {
@@ -835,7 +1123,7 @@ impl DungeonState {
             }
             ctx.put_char(b'\n');
         }
-        ctx.print(" Press SPACE to leave the game.\n");
+        ctx.print(" Press any key to continue.\n");
     }
 
     fn draw_map_tile<C: Console + ?Sized>(&self, ctx: &mut BTerm<'_, C>, x: usize, y: usize, tile: u8, visible: bool) {
@@ -1159,6 +1447,22 @@ impl DungeonState {
             self.render_debug(ctx);
             return;
         }
+        if self.talent_screen {
+            self.render_talents(ctx);
+            return;
+        }
+        if self.world_history_open {
+            self.render_world_history(ctx);
+            return;
+        }
+        if self.stash_open {
+            self.render_stash(ctx);
+            return;
+        }
+        if self.options.history_open {
+            self.render_history(ctx);
+            return;
+        }
         if self.spell_help_open {
             self.render_spell_help(ctx);
             return;
@@ -1167,7 +1471,15 @@ impl DungeonState {
         self.update_explored(&visibility);
         self.note_visible_monsters(&visibility);
         self.render(ctx, &visibility);
-        if self.options.inventory_open || self.options.menu_open || self.options.help_open || self.pickup_list || self.monster_list {
+        if self.options.inventory_open
+            || self.options.menu_open
+            || self.options.help_open
+            || self.pickup_list
+            || self.monster_list
+            || self.travel_choices.is_some()
+            || self.note_edit.is_some()
+            || self.butcher_choices.is_some()
+        {
             self.render_side_panel(ctx);
         }
     }

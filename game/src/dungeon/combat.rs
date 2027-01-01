@@ -177,6 +177,71 @@ pub(crate) struct ResolvedDamage {
 }
 
 impl DungeonState {
+    pub(super) fn wake_monster(&mut self, index: usize) {
+        if index >= self.monsters.len() {
+            return;
+        }
+        let before = self.monsters[index].sleep_turns;
+        self.monsters[index].awareness = AWARENESS_AWARE;
+        if before == 0 {
+            return;
+        }
+        self.monsters[index].sleep_turns = 0;
+        self.wake_house_members(index, before);
+    }
+
+    pub(super) fn wake_house_members(&mut self, origin: usize, origin_sleep_before: u8) {
+        if origin_sleep_before < 8 || origin >= self.monsters.len() {
+            return;
+        }
+        let (ox, oy) = (self.monsters[origin].x, self.monsters[origin].y);
+        let mut woke = false;
+        for (index, monster) in self.monsters.iter_mut().enumerate() {
+            if index == origin
+                || !monster.is_alive()
+                || monster.friendly
+                || monster.sleep_turns == 0
+            {
+                continue;
+            }
+            if monster.x.abs_diff(ox) <= 6 && monster.y.abs_diff(oy) <= 6 {
+                monster.sleep_turns = 0;
+                monster.awareness = AWARENESS_AWARE;
+                woke = true;
+            }
+        }
+        if woke && !self.house_door_slam_shown {
+            self.house_door_slam_shown = true;
+            self.set_message("The door slams shut!");
+            self.record_debug(alloc::string::String::from(
+                "A monster house awoke; nearby sleepers woke and the door slammed shut.",
+            ));
+        }
+    }
+
+    pub(super) fn check_house_awareness(&mut self) {
+        let mut wake: Option<usize> = None;
+        let visibility = self.compute_visibility();
+        for (index, monster) in self.monsters.iter().enumerate() {
+            if !monster.is_alive()
+                || monster.friendly
+                || monster.sleep_turns < 8
+            {
+                continue;
+            }
+            let distance = (monster.x as i32 - self.px as i32)
+                .abs()
+                .max((monster.y as i32 - self.py as i32).abs());
+            if distance <= 4 && visibility[monster.y * W + monster.x] {
+                wake = Some(index);
+                break;
+            }
+        }
+        if let Some(index) = wake {
+            self.wake_monster(index);
+        }
+    }
+
     #[allow(dead_code)]
     pub(super) fn wielded_weapon(&self) -> Option<Gear> {
         self.equipment[GearSlot::RightHand.index()]
@@ -379,6 +444,9 @@ impl DungeonState {
             .map(|gear| gear.to_hit_bonus() + gear.blessing_to_hit())
             .unwrap_or(0);
         let mut bless = if self.bless_turns > 0 { 2 } else { 0 };
+        if self.bless_turns > 0 {
+            bless += self.boon_bonus(BoonEffect::BlessedToHit);
+        }
         if self.class_path == Some(ClassPath::Berserker) && self.path_buff_turns > 0 {
             bless += 2;
         }
@@ -466,6 +534,9 @@ impl DungeonState {
             ac += 1;
         }
         ac += self.skill_rank(Skill::Armor);
+        ac += self.boon_bonus(BoonEffect::AcBonus);
+        ac += self.talent_bonus(PassiveKind::Warding);
+        ac += self.sanity_ac_penalty();
         ac.max(1)
     }
 
@@ -521,16 +592,50 @@ impl DungeonState {
     }
 
     pub(super) fn apply_damage(&mut self, amount: i32) {
+        if amount <= 0 {
+            return;
+        }
         let remaining = (self.hit_points - amount).max(0);
+        if remaining == 0 && self.hit_points > 0 && self.apply_boon_lethal_save() {
+            self.record_recap(alloc::string::String::from(
+                "A divine boon prevented lethal damage.",
+            ));
+            return;
+        }
         if remaining == 0 && self.hit_points > 0 && self.consume_empty_seat_boon() {
             self.hit_points = 1;
             self.set_message("Your seat is still empty. Death will wait.");
             self.record_debug(alloc::string::String::from(
                 "The Empty Seat boon kept the player at 1 HP.",
             ));
+            self.record_recap(alloc::string::String::from(
+                "The Empty Seat prevented death.",
+            ));
+            return;
+        }
+        if remaining == 0
+            && self.hit_points > 0
+            && self.perk_active_mask(PERK_SECOND_WIND)
+            && !self.second_wind_used
+        {
+            self.second_wind_used = true;
+            self.hit_points = 1;
+            self.set_message("Your Second Wind carries you back from the brink!");
+            self.record_debug(alloc::string::String::from(
+                "Second Wind legacy perk prevented death at 1 HP.",
+            ));
+            self.record_recap(alloc::string::String::from(
+                "Second Wind prevented death.",
+            ));
             return;
         }
         self.hit_points = remaining;
+        self.record_recap(alloc::format!(
+            "Took {} damage (HP {}/{}).",
+            amount,
+            self.hit_points,
+            self.max_hp()
+        ));
     }
 
     pub(super) fn attack_monster(&mut self, monster_index: usize) {
@@ -549,7 +654,10 @@ impl DungeonState {
                 break;
             }
             let (raw_roll, magic_bonus, bless_bonus) = self.player_attack_roll(weapon);
-            let to_hit_bonus = magic_bonus + bless_bonus + self.skill_rank(Skill::Melee);
+            let to_hit_bonus = magic_bonus
+                + bless_bonus
+                + self.skill_rank(Skill::Melee)
+                + self.sanity_to_hit_penalty();
             let total_roll = raw_roll + to_hit_bonus;
             let weapon_text = match weapon {
                 Some(gear) => {
@@ -601,6 +709,8 @@ impl DungeonState {
             let resolved = self.roll_weapon_damage(weapon, penalized);
             let parts = resolved.parts;
             let target_asleep = self.monsters[monster_index].sleep_turns > 0;
+            let target_unaware =
+                self.monsters[monster_index].awareness == AWARENESS_UNAWARE;
             let target_full = self.monsters[monster_index].hp
                 == self.monsters[monster_index].max_hp;
             let weapon_blessing_damage = weapon
@@ -615,6 +725,7 @@ impl DungeonState {
                 .unwrap_or(0);
             let sneak = if self.class == CharacterClass::Rogue {
                 let eligible = target_asleep
+                    || target_unaware
                     || target_full
                     || self.class_path == Some(ClassPath::Assassin);
                 if eligible {
@@ -629,7 +740,8 @@ impl DungeonState {
             } else {
                 0
             };
-            let normal_damage = resolved.total + sneak;
+            let unaware_bonus = if target_unaware { 2 } else { 0 };
+            let normal_damage = resolved.total + sneak + unaware_bonus;
             let crit_bonus = if critical {
                 weapon
                     .map(|gear| gear.blessing_crit_bonus())
@@ -664,10 +776,14 @@ impl DungeonState {
             } else {
                 0
             };
-            let damage = base_damage + poison_bonus + curse_bonus + weapon_blessing_damage;
+            let damage = base_damage
+                + poison_bonus
+                + curse_bonus
+                + weapon_blessing_damage
+                + self.talent_bonus(PassiveKind::Might);
             self.monsters[monster_index].hp -= damage;
             if damage > 0 {
-                self.monsters[monster_index].sleep_turns = 0;
+                self.wake_monster(monster_index);
             }
             let remaining = self.monsters[monster_index].hp.max(0);
             let dead = self.monsters[monster_index].hp <= 0;
@@ -758,6 +874,8 @@ impl DungeonState {
                 break;
             }
         }
+        let radius = self.noise_radius(4);
+        self.alert_around((mx, my), radius);
     }
 
     pub(super) fn apply_weapon_kill_blessing(&mut self, weapon: Option<Gear>) {
@@ -772,9 +890,7 @@ impl DungeonState {
                 let heal = gear.blessing_kill_heal();
                 let max_hp = self.max_hp();
                 if heal > 0 && self.hit_points > 0 && self.hit_points < max_hp {
-                    let before = self.hit_points;
-                    self.hit_points = (self.hit_points + heal).min(max_hp);
-                    let healed = self.hit_points - before;
+                    let healed = self.heal_player(heal);
                     if healed > 0 {
                         self.record_debug(alloc::format!(
                             "Brigid's blessing healed {} hit point(s) on the kill ({}/{}).",
@@ -877,12 +993,19 @@ impl DungeonState {
         let ranger_bonus = if self.class == CharacterClass::Ranger { 2 } else { 0 }
             + if self.class_path == Some(ClassPath::Hunter) { 2 } else { 0 };
         let ranged_skill = self.skill_rank(Skill::Ranged);
+        let blessed_boon = if self.bless_turns > 0 {
+            self.boon_bonus(BoonEffect::BlessedToHit)
+        } else {
+            0
+        };
         let total_roll = raw_roll
             + weapon.to_hit_bonus()
             + weapon.blessing_to_hit()
             + range_penalty
             + ranger_bonus
-            + ranged_skill;
+            + ranged_skill
+            + blessed_boon
+            + self.sanity_to_hit_penalty();
         let hit = raw_roll == 20 || (raw_roll != 1 && total_roll >= monster_ac);
         if !hit {
             let mut text = alloc::format!(
@@ -909,6 +1032,7 @@ impl DungeonState {
             return true;
         }
         let target_asleep = self.monsters[monster_index].sleep_turns > 0;
+        let target_unaware = self.monsters[monster_index].awareness == AWARENESS_UNAWARE;
         let target_full =
             self.monsters[monster_index].hp == self.monsters[monster_index].max_hp;
         let weapon_blessing_damage = weapon.blessing_extra_damage(
@@ -926,6 +1050,14 @@ impl DungeonState {
         if self.class_path == Some(ClassPath::Hunter) {
             base_damage += 2;
         }
+        base_damage += self.boon_bonus(BoonEffect::RangedDamage);
+        base_damage += self.talent_bonus(PassiveKind::Might);
+        if target_unaware {
+            base_damage += 2;
+        }
+        if self.has_boon_effect(BoonEffect::TwilightPact) && target_asleep {
+            base_damage += base_damage / 2;
+        }
         let ranged_damage = profile.damage_after_range(base_damage, distance);
         let damage_type = weapon.damage_type();
         let type_multiplier = monster_kind.damage_multiplier(damage_type);
@@ -941,7 +1073,7 @@ impl DungeonState {
         };
         self.monsters[monster_index].hp -= damage;
         if damage > 0 {
-            self.monsters[monster_index].sleep_turns = 0;
+            self.wake_monster(monster_index);
         }
         let dead = self.monsters[monster_index].hp <= 0;
         let mut text = if dead {
@@ -997,6 +1129,8 @@ impl DungeonState {
             let my = self.monsters[monster_index].y;
             self.handle_monster_death(mx, my, monster_kind, monster_name);
         }
+        let radius = self.noise_radius(5);
+        self.alert_around((self.px, self.py), radius);
         true
     }
 
@@ -1007,6 +1141,9 @@ impl DungeonState {
         kind: MonsterKind,
         monster_name: &str,
     ) {
+            self.record_recap(alloc::format!("Slew {}.", monster_name));
+            self.spawn_corpse(mx, my, kind);
+            self.record_kill_standing(kind, monster_name);
             self.break_conduct(CONDUCT_PACIFIST);
             if kind.is_undead() {
                 self.shift_alignment(true);
@@ -1016,16 +1153,20 @@ impl DungeonState {
             } else if matches!(self.god, God::Duskfather | God::Shango | God::Odin) {
                 self.piety = (self.piety + 1).min(100);
             }
-            let gained = (kind.def().xp * (20 + self.intelligence.max(0) / 2)) / 20;
-            self.gain_xp(gained);
+            let named = NAMED_MONSTERS
+                .iter()
+                .any(|def| def.name == monster_name)
+                || LEGENDS.iter().any(|def| def.name == monster_name);
+            if named {
+                self.gain_xp(10);
+            }
             if self.class_path == Some(ClassPath::Berserker) && self.hit_points > 0 {
-                let before = self.hit_points;
                 let heal = 2 + (self.level / 5) as i32;
-                self.hit_points = (self.hit_points + heal).min(self.max_hp());
-                if self.hit_points > before {
+                let healed = self.heal_player(heal);
+                if healed > 0 {
                     self.record_debug(alloc::format!(
                         "Berserker Bloodlust healed {} hit point(s) ({}/{}).",
-                        self.hit_points - before,
+                        healed,
                         self.hit_points,
                         self.max_hp()
                     ));

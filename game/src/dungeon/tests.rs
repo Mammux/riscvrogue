@@ -1,5 +1,6 @@
 //! Tests for the game rules.
 
+use super::legacy::parse_seed;
 use super::lore::*;
 use super::spells::*;
 use super::*;
@@ -202,7 +203,7 @@ fn adjacent_monster_attacks_and_turn_advances() {
     state.py = 10;
     state.monsters.clear();
     state.items.clear();
-    state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
+    state.monsters.push(Monster { x: 11, y: 10, hp: 4, max_hp: 4, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0, attack: 20, kind: MonsterKind::Goblin });
     let hp = state.hit_points;
     state.dexterity = 0;
     state.end_turn();
@@ -213,6 +214,7 @@ fn adjacent_monster_attacks_and_turn_advances() {
 #[test]
 fn descending_preserves_player_stats() {
     let mut state = DungeonState::new_with_seed(3);
+    state.level = 2;
     state.hit_points = 11;
     state.strength = 14;
     state.potion_stacks.push(PotionStack {
@@ -1568,7 +1570,7 @@ fn paladin_has_a_small_mana_pool_and_healing_spell() {
         hp: 10,
         max_hp: 10,
         attack: 0,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -1662,7 +1664,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
         hp: 100,
         max_hp: 100,
         attack: 0,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -1737,7 +1739,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
     let xp_before = state.xp;
     assert!(state.cast(b'm', 1, 0));
     assert!(!state.monsters[0].is_alive());
-    assert!(state.xp > xp_before);
+    assert_eq!(state.xp, xp_before);
 
     let mut warrior = DungeonState::new_with_seed(275);
     warrior.select_class(CharacterClass::Warrior);
@@ -1753,7 +1755,7 @@ fn wizard_magic_missile_spends_mana_and_grows_with_level() {
         hp: 10,
         max_hp: 10,
         attack: 0,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -1898,7 +1900,7 @@ fn smite_unlocks_for_clerics_at_3_and_paladins_at_5_with_less_paladin_damage() {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Ogre,
@@ -2009,8 +2011,8 @@ fn push_test_monster(state: &mut DungeonState, x: usize, y: usize, kind: Monster
         hp,
         max_hp: hp,
         attack: 4,
-        energy: 0, ability_cooldown: 0,
-        sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0,
+        sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind,
@@ -3348,7 +3350,7 @@ fn dual_wielding_attacks_twice_with_penalty_unless_both_light() {
         x: 11,
         y: 10,
         hp: 100,
-        max_hp: 100, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 100, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat,
     });
@@ -3551,7 +3553,7 @@ fn killing_blows_name_weapon_in_a_natural_sentence() {
         x: 11,
         y: 10,
         hp: 1,
-        max_hp: 1, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 1, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat,
     });
@@ -3694,7 +3696,7 @@ fn debug_log_records_attack_rolls_damage_and_monster_attacks() {
         x: 11,
         y: 10,
         hp: 40,
-        max_hp: 40, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::Rat,
     });
@@ -3754,7 +3756,7 @@ fn player_and_monster_messages_both_remain_visible_with_full_history() {
         x: 11,
         y: 10,
         hp: 40,
-        max_hp: 40, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::Rat,
     });
@@ -3931,7 +3933,7 @@ fn natural_one_always_misses_and_natural_twenty_always_hits() {
         x: 11,
         y: 10,
         hp: 40,
-        max_hp: 40, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 40, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat,
     });
@@ -4004,7 +4006,7 @@ fn rolling_ten_over_ac_deals_critical_damage_with_weapon_multiplier() {
         x: 11,
         y: 10,
         hp: 100,
-        max_hp: 100, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 100, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Rat, // AC 9
     });
@@ -4030,7 +4032,7 @@ fn trolls_regenerate_and_goblinoids_spawn_in_groups() {
         x: 0,
         y: 0,
         hp: 5,
-        max_hp: 20, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 20, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 0,
         kind: MonsterKind::Troll,
     });
@@ -4077,7 +4079,7 @@ fn goblin_archers_shoot_from_range_without_moving() {
         x: 14,
         y: 10,
         hp: 6,
-        max_hp: 6, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 6, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::GoblinArcher,
     });
@@ -4170,7 +4172,7 @@ fn snakes_poison_and_the_poison_ticks_each_turn_until_cured() {
         x: 11,
         y: 10,
         hp: 8,
-        max_hp: 8, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 8, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 2,
         kind: MonsterKind::Snake,
     });
@@ -4202,7 +4204,7 @@ fn bats_can_disease_the_player_and_cure_disease_restores_max_hp() {
         x: 11,
         y: 10,
         hp: 5,
-        max_hp: 5, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        max_hp: 5, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         attack: 1,
         kind: MonsterKind::Bat,
     });
@@ -4245,7 +4247,7 @@ fn relative_speed_grants_extra_monster_actions() {
         hp: 1000,
         max_hp: 1000,
         attack: 0,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         kind: MonsterKind::Rat, // speed 1.2
     });
     state.debug_log.clear();
@@ -4342,7 +4344,7 @@ fn elemental_weapons_trigger_immunities_and_vulnerabilities() {
             hp: 100,
             max_hp: 100,
             attack: 0,
-            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
             kind: MonsterKind::FrostTroll,
         });
         state.messages.clear();
@@ -4453,7 +4455,7 @@ fn gear_modifies_ac_and_soaks_specific_damage_types() {
         hp: 10,
         max_hp: 10,
         attack: 3,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
         kind: MonsterKind::FireImp,
     });
     state.rng = rng_with_first_d20(20);
@@ -4478,7 +4480,7 @@ fn paladins_halve_incoming_holy_damage() {
             hp: 12,
             max_hp: 12,
             attack: 10,
-            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0,
             kind: MonsterKind::Zealot,
         });
         state.px = 10;
@@ -4706,7 +4708,7 @@ fn ranged_attackers_advance_when_line_of_sight_is_broken() {
         hp: 6,
         max_hp: 6,
         attack: 2,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0, legend_id: 0,
         kind: MonsterKind::GoblinArcher,
     });
@@ -4830,8 +4832,8 @@ fn natural_regeneration_is_based_on_constitution() {
     state.py = 20;
     state.turn = 4;
     state.monsters.clear();
-    state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
-    state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
+    state.monsters.push(Monster { x: 0, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0, kind: MonsterKind::Rat });
+    state.monsters.push(Monster { x: 1, y: 0, hp: 5, max_hp: 10, attack: 0, energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None, name_id: 0, legend_id: 0, kind: MonsterKind::Skeleton });
     state.end_turn(); // turn 5
     assert_eq!(state.monsters[0].hp, 6);
     assert_eq!(state.monsters[1].hp, 5);
@@ -4889,7 +4891,7 @@ fn monster_lore_tracks_encounters_and_reports_abilities() {
         hp: 10,
         max_hp: 10,
         attack: 3,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0, legend_id: 0,
         kind: MonsterKind::FireImp,
     });
@@ -5290,10 +5292,13 @@ fn legendary_roster_is_imported_and_encounterable() {
     let anansi = state
         .monster_info(EncounteredMonster::Legend(anansi_id))
         .join(" ");
-    assert_eq!(
-        anansi,
-        "Anansi is a legendary spider. It regenerates damage, and its attacks carry venom."
+    assert!(
+        anansi.starts_with(
+            "Anansi is a legendary spider. It regenerates damage, and its attacks carry venom."
+        ),
+        "{anansi}"
     );
+    assert!(anansi.contains("Chronicle:"), "{anansi}");
 }
 
 #[test]
@@ -5910,7 +5915,7 @@ fn look_cursor_mode_describes_map_targets_without_taking_turns() {
         hp: 8,
         max_hp: 8,
         attack: 3,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Goblin,
@@ -6063,7 +6068,7 @@ fn fire_items_monsters_and_campfires_light_their_surroundings() {
         hp: 10,
         max_hp: 10,
         attack: 3,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::FireImp,
@@ -6302,7 +6307,7 @@ fn named_monsters_are_never_given_a_leading_the() {
         hp: 200,
         max_hp: 200,
         attack: 3,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 4,
         legend_id: 0,
         kind: MonsterKind::Zealot,
@@ -6848,8 +6853,9 @@ fn unidentified_scroll_labels_are_randomized_per_game() {
         ItemKind::ScrollEnchantWeapon,
         ItemKind::ScrollDestroyWeapon,
         ItemKind::ScrollIdentify,
+        ItemKind::ScrollRecall,
     ];
-    let mut seen: Vec<[u8; 5]> = Vec::new();
+    let mut seen: Vec<[u8; 6]> = Vec::new();
     for seed in 0..64u64 {
         let state = DungeonState::new_with_seed(seed);
         let labels = state.scroll_labels;
@@ -7522,7 +7528,7 @@ fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
             hp: 1,
             max_hp: 1,
             attack: 0,
-            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Rat,
@@ -7559,7 +7565,7 @@ fn food_spawns_and_goblinoids_and_edible_monsters_drop_food() {
             hp: 1,
             max_hp: 1,
             attack: 0,
-            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::Goblin,
@@ -7692,7 +7698,9 @@ fn mythical_foods_are_eaten_with_e_while_drinks_are_quaffed_with_q() {
     let examined = state.examine_item(letter).unwrap();
     assert!(examined.contains("Golden apple"), "{examined}");
     assert!(examined.contains("satiety"), "{examined}");
-    assert_eq!(state.condition_status(), Some(alloc::string::String::from(" Status: Very Hungry")));
+    let status = state.condition_status().unwrap();
+    assert!(status.contains("Very Hungry"), "{status}");
+    assert!(status.contains("Sanity"), "{status}");
 
     // q refuses mythical food.
     assert!(!state.quaff_potion(letter));
@@ -7786,7 +7794,7 @@ fn ranged_monsters_prefer_ideal_range_and_use_melee_adjacent() {
             hp: 20,
             max_hp: 20,
             attack: 2,
-            energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+            energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
             name_id: 0,
             legend_id: 0,
             kind: MonsterKind::GoblinArcher,
@@ -7857,7 +7865,7 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
         hp: 100,
         max_hp: 100,
         attack: 0,
-        energy: 0, ability_cooldown: 0, sleep_turns: 0, curse_turns: 0, friendly: false,
+        energy: 0, ability_cooldown: 0, intent: 0, windup: 0, sleep_turns: 0, curse_turns: 0, friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Rat,
@@ -7906,7 +7914,7 @@ fn player_ranged_weapons_apply_range_penalties_and_siege_minimum_range() {
     let xp_before = state.xp;
     assert!(state.player_fire(1, 0));
     assert!(!state.monsters[0].is_alive());
-    assert!(state.xp > xp_before);
+    assert_eq!(state.xp, xp_before);
 
     // f enters firing mode and a direction key fires.
     let mut prompt_state = DungeonState::new_with_seed(252);
@@ -9242,6 +9250,121 @@ fn status_effects_and_resistances_work() {
 }
 
 #[test]
+fn prayer_offers_a_deterministic_valid_boon_draft() {
+    let mut first = DungeonState::new_with_seed(28);
+    first.god = God::Dawnmother;
+    first.monsters.clear();
+    first.pray_cooldown = 0;
+    first.rng = GameRng::new(777);
+    assert!(first.pray());
+    let draft = first.boon_choice.clone().expect("boon draft");
+    assert!(!draft.offered.is_empty() && draft.offered.len() <= 3);
+    for (index, id) in draft.offered.iter().enumerate() {
+        let def = boon_def(*id).expect("valid boon");
+        assert_eq!(def.god, God::Dawnmother);
+        assert!(!draft.offered[..index].contains(id));
+        assert!(def.max_rank > 0);
+    }
+    // The epic boon requires both of its prerequisites.
+    assert!(!draft.offered.contains(&5));
+
+    let mut second = DungeonState::new_with_seed(28);
+    second.god = God::Dawnmother;
+    second.monsters.clear();
+    second.pray_cooldown = 0;
+    second.rng = GameRng::new(777);
+    assert!(second.pray());
+    assert_eq!(second.boon_choice, Some(draft));
+
+    // Declining spends the prayer and cooldown but leaves ranks unchanged.
+    let cooldown = first.pray_cooldown;
+    first.skip_boon_draft();
+    assert!(first.boon_choice.is_none());
+    assert_eq!(first.pray_cooldown, cooldown);
+    assert!(first.boon_ranks.iter().all(|rank| *rank == 0));
+    assert!(!first.pray());
+}
+
+#[test]
+fn boon_choices_apply_effects_and_no_gifts_ends_drafting() {
+    let mut state = DungeonState::new_with_seed(29);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.god = God::Dawnmother;
+    state.pray_cooldown = 0;
+    state.rng = GameRng::new(1234);
+    assert!(state.pray());
+    let draft = state.boon_choice.clone().expect("draft");
+    // Force a known option to test selection and immediate effect.
+    state.boon_choice = Some(BoonDraft { offered: vec![0, 2, 4] });
+    let hp_before = state.max_hp();
+    let ac_before = state.armor_class();
+    assert!(state.choose_boon_slot(0)); // Sunlit Vigor
+    assert_eq!(state.boon_rank(0), 1);
+    assert_eq!(state.max_hp(), hp_before + state.level as i32);
+    state.boon_choice = Some(BoonDraft { offered: vec![0, 2, 4] });
+    assert!(state.choose_boon_slot(1)); // Morning Ward
+    assert_eq!(state.armor_class(), ac_before + 1);
+    assert!(state.boon_rank(2) == 1);
+    // Rank cap is enforced.
+    state.boon_choice = Some(BoonDraft { offered: vec![0] });
+    assert!(state.choose_boon_slot(0));
+    state.boon_choice = Some(BoonDraft { offered: vec![0] });
+    assert!(!state.choose_boon_slot(0));
+    // Synergy becomes available once prerequisites are held.
+    state.boon_choice = Some(BoonDraft { offered: vec![5] });
+    assert!(state.choose_boon_slot(0));
+    assert_eq!(state.boon_rank(5), 1);
+    assert!(state.boon_save_depth == 0);
+    state.hit_points = 1;
+    state.apply_damage(50);
+    assert_eq!(state.hit_points, 1);
+    assert_eq!(state.boon_save_depth, state.depth);
+
+    // With every boon maxed there is no draft and a clear message.
+    let mut exhausted = DungeonState::new_with_seed(30);
+    exhausted.god = God::Dawnmother;
+    exhausted.monsters.clear();
+    for def in BOONS.iter().filter(|def| def.god == God::Dawnmother) {
+        exhausted.boon_ranks[def.id as usize] = def.max_rank;
+    }
+    exhausted.pray_cooldown = 0;
+    assert!(exhausted.pray());
+    assert!(exhausted.boon_choice.is_none());
+    let msg = core::str::from_utf8(exhausted.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("no more gifts"), "{msg}");
+    assert!(!draft.offered.is_empty());
+}
+
+#[test]
+fn boons_modify_cooldown_healing_and_duskfather_ranged_damage() {
+    let make = || {
+        let mut state = DungeonState::new_with_seed(31);
+        state.select_class(CharacterClass::Wizard);
+        state.monsters.clear();
+        state.god = God::Duskfather;
+        state.wisdom = 10;
+        state
+    };
+    let mut plain = make();
+    plain.rng = GameRng::new(99);
+    let normal_cooldown = plain.roll_pray_cooldown();
+    let mut patient = make();
+    patient.boon_ranks[9] = 2; // Night's Patience rank 2
+    patient.rng = GameRng::new(99);
+    let reduced_cooldown = patient.roll_pray_cooldown();
+    assert!(reduced_cooldown < normal_cooldown);
+    assert_eq!(reduced_cooldown, normal_cooldown * 80 / 100);
+
+    let mut healer = make();
+    healer.hit_points = 1;
+    healer.boon_ranks[1] = 2; // Warm Ember rank 2
+    let healed = healer.heal_player(10);
+    assert_eq!(healed, 12);
+    assert_eq!(healer.hit_points, 13);
+}
+
+#[test]
 fn patron_blessed_and_cursed_gear_affects_standing() {
     let mut state = DungeonState::new_with_seed(29);
     state.select_class(CharacterClass::Warrior);
@@ -9429,18 +9552,29 @@ fn monsters_cast_special_abilities_on_cooldown() {
         max_hp: 30,
         attack: 6,
         energy: 0,
-        ability_cooldown: 0,
+        ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Lich,
     });
     let hp_before = state.hit_points;
     state.monster_turn(0);
+    assert_eq!(state.hit_points, hp_before);
+    assert_eq!(state.monsters[0].intent, MonsterSpell::NecroticBolt.id() + 1);
+    assert_eq!(state.monsters[0].windup, 2);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("gathering power for necrotic bolt"), "{msg}");
+    state.monster_turn(0);
+    assert_eq!(state.hit_points, hp_before);
+    assert_eq!(state.monsters[0].windup, 1);
+    state.monster_turn(0);
     assert!(state.hit_points < hp_before);
     assert_eq!(state.monsters[0].ability_cooldown, 3);
+    assert_eq!(state.monsters[0].intent, 0);
+    assert_eq!(state.monsters[0].windup, 0);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("necrotic energy"), "{msg}");
 
@@ -9455,14 +9589,25 @@ fn monsters_cast_special_abilities_on_cooldown() {
         max_hp: 22,
         attack: 4,
         energy: 0,
-        ability_cooldown: 0,
+        ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Sphinx,
     });
+    state.monster_turn(0);
+    assert_eq!(state.blinded_turns, 0);
+    assert_eq!(state.monsters[0].windup, 2);
+    let look = DungeonState::monster_look_text(&state.monsters[0]);
+    assert!(
+        look.contains("gathering power for confounding riddle (casts in 2 turn(s))"),
+        "{look}"
+    );
+    state.monster_turn(0);
+    assert_eq!(state.blinded_turns, 0);
+    assert_eq!(state.monsters[0].windup, 1);
     state.monster_turn(0);
     assert_eq!(state.blinded_turns, 4);
     assert_eq!(state.monsters[0].ability_cooldown, 4);
@@ -9476,9 +9621,60 @@ fn monsters_cast_special_abilities_on_cooldown() {
     state.blinded_turns = 0;
     state.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::Robes));
     state.monster_turn(0);
+    state.monster_turn(0);
+    state.monster_turn(0);
     assert_eq!(state.blinded_turns, 0);
     let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
     assert!(msg.contains("wards it off"), "{msg}");
+}
+
+#[test]
+fn monster_windup_pauses_out_of_range_or_los_and_sleep_cancels_it() {
+    let mut state = DungeonState::new_with_seed(28);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.tiles = vec![TILE_ROOM; W * H];
+    state.lit = vec![true; W * H];
+    state.px = 10;
+    state.py = 10;
+    state.hit_points = state.max_hp();
+    state.monsters.push(Monster {
+        x: 14,
+        y: 10,
+        hp: 30,
+        max_hp: 30,
+        attack: 6,
+        energy: 0,
+        ability_cooldown: 0, intent: 0, windup: 0,
+        sleep_turns: 0,
+        curse_turns: 0,
+        friendly: false, awareness: 2, last_noise: None,
+        name_id: 0,
+        legend_id: 0,
+        kind: MonsterKind::Lich,
+    });
+    state.monster_turn(0);
+    assert_eq!(state.monsters[0].windup, 2);
+    let hp_before = state.hit_points;
+    // Out of spell range: the windup pauses and does not cast.
+    state.px = 40;
+    state.monster_turn(0);
+    assert_eq!(state.monsters[0].windup, 2);
+    assert_eq!(state.hit_points, hp_before);
+    // Range returns, but a wall blocks line of sight: still paused.
+    state.px = 10;
+    state.tiles[10 * W + 12] = TILE_WALL;
+    state.monster_turn(0);
+    assert_eq!(state.monsters[0].windup, 2);
+    assert_eq!(state.hit_points, hp_before);
+    // Sleep clears the armed spell.
+    state.tiles[10 * W + 12] = TILE_ROOM;
+    state.monsters[0].sleep_turns = 1;
+    state.monster_turn(0);
+    assert_eq!(state.monsters[0].sleep_turns, 0);
+    assert_eq!(state.monsters[0].intent, 0);
+    assert_eq!(state.monsters[0].windup, 0);
 }
 
 #[test]
@@ -9701,10 +9897,10 @@ fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
         max_hp: 12,
         attack: 3,
         energy: 0,
-        ability_cooldown: 0,
+        ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Wolf,
@@ -9769,10 +9965,10 @@ fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
         max_hp: 10,
         attack: 6,
         energy: 0,
-        ability_cooldown: 0,
+        ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Rat,
@@ -9784,10 +9980,10 @@ fn companions_can_be_recruited_follow_across_levels_and_factions_skirmish() {
         max_hp: 14,
         attack: 3,
         energy: 0,
-        ability_cooldown: 0,
+        ability_cooldown: 0, intent: 0, windup: 0,
         sleep_turns: 0,
         curse_turns: 0,
-        friendly: false,
+        friendly: false, awareness: 2, last_noise: None,
         name_id: 0,
         legend_id: 0,
         kind: MonsterKind::Skeleton,
@@ -9850,11 +10046,55 @@ fn skills_train_with_level_points_and_improve_combat() {
 }
 
 #[test]
+fn death_cause_codes_and_hall_of_legends_overlay_render() {
+    assert_eq!(death_cause_code("You starve to death."), DEATH_CAUSE_STARVATION);
+    assert_eq!(death_cause_code("The poison kills you."), DEATH_CAUSE_POISON);
+    assert_eq!(death_cause_code("A spike trap stabs you."), DEATH_CAUSE_TRAP);
+    assert_eq!(
+        death_cause_code("A dragon breathes fire at you!"),
+        DEATH_CAUSE_MONSTER_SPELL
+    );
+    assert_eq!(
+        death_cause_code("The ogre attacks you."),
+        DEATH_CAUSE_MONSTER_MELEE
+    );
+    assert_eq!(death_cause_code("Something strange happens."), DEATH_CAUSE_OTHER);
+
+    let mut state = DungeonState::new_with_seed(36);
+    state.select_class(CharacterClass::Rogue);
+    state.depth = 4;
+    state.deepest_depth = 6;
+    state.level = 5;
+    state.money = 77;
+    state.options.run_history.push(RunRecord {
+        class: CharacterClass::Rogue,
+        path: Some(ClassPath::Assassin),
+        level: 5,
+        depth: 4,
+        turns: 321,
+        gold: 77,
+        cause: DEATH_CAUSE_TRAP,
+        seed: state.seed,
+    });
+    let text = screen(|ctx| state.render_history(ctx));
+    assert!(text.contains("HALL OF LEGENDS"), "{text}");
+    assert!(text.contains("Rogue - Assassin"), "{text}");
+    assert!(text.contains("Cause: trap"), "{text}");
+    assert!(text.contains("321"), "{text}");
+    let options = screen(|ctx| state.render_side_panel(ctx)); // not open; keep helper compiled
+    let _ = options;
+    state.options.menu_open = true;
+    let text = screen(|ctx| state.render_side_panel(ctx));
+    assert!(text.contains("R Hall of Legends (1 run)"), "{text}");
+}
+
+#[test]
 fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     #[derive(Default)]
     struct StorageConsole {
         bones: Option<Vec<u8>>,
         scores: Option<Vec<u8>>,
+        options: Option<Vec<u8>>,
     }
     impl Console for StorageConsole {
         fn write_byte(&mut self, _byte: u8) {}
@@ -9875,6 +10115,13 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
         fn load_scores(&mut self) -> Option<Vec<u8>> {
             self.scores.clone()
         }
+        fn save_options(&mut self, bytes: &[u8]) -> bool {
+            self.options = Some(bytes.to_vec());
+            true
+        }
+        fn load_options(&mut self) -> Option<Vec<u8>> {
+            self.options.clone()
+        }
     }
 
     let mut console = StorageConsole::default();
@@ -9883,12 +10130,16 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     state.monsters.clear();
     state.items.clear();
     state.depth = 2;
+    state.deepest_depth = 3;
     state.level = 3;
     state.money = 25;
     state.xp = 50;
     state.alignment = Alignment::Lawful;
     state.piety = 60;
     state.conducts_broken = CONDUCT_VEGETARIAN;
+    for index in 0..15 {
+        state.record_recap(alloc::format!("moment {}", index));
+    }
     state.hit_points = 0;
     state.set_message("A dragon breathes fire at you for 9 damage!");
     state.record_death_and_store(&mut console);
@@ -9899,6 +10150,23 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     assert_eq!(recap.conducts_intact, 4);
     assert_eq!(state.scoreboard.len(), 1);
     assert_eq!(state.scoreboard[0].score, recap.score);
+    assert_eq!(state.recap_log.len(), 12);
+    assert_eq!(state.options.run_history.count, 1);
+    let record = state.options.run_history.records()[0];
+    assert_eq!(record.class, CharacterClass::Warrior);
+    assert_eq!(record.path, None);
+    assert_eq!(record.level, 3);
+    assert_eq!(record.depth, 2);
+    assert_eq!(record.gold, 25);
+    assert_eq!(record.cause, DEATH_CAUSE_MONSTER_SPELL);
+    assert_eq!(record.seed, state.seed);
+    let mut decoded_options = DisplayOptions::default();
+    assert!(crate::save::decode_options(
+        console.options.as_ref().unwrap(),
+        &mut decoded_options
+    ));
+    assert_eq!(decoded_options.run_history.count, 1);
+    assert_eq!(decoded_options.run_history.records()[0], record);
 
     let bones = crate::save::decode_bones(console.bones.as_ref().unwrap()).unwrap();
     assert_eq!(bones.depth, 2);
@@ -9910,8 +10178,10 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     );
 
     let mut higher = DungeonState::new_with_seed(34);
+    higher.options = state.options;
     higher.select_class(CharacterClass::Wizard);
     higher.depth = 5;
+    higher.deepest_depth = 5;
     higher.level = 8;
     higher.money = 400;
     higher.xp = 2000;
@@ -9921,12 +10191,22 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     assert_eq!(higher.scoreboard.len(), 2);
     assert!(higher.scoreboard[0].score >= higher.scoreboard[1].score);
     assert_eq!(higher.scoreboard[0].class, CharacterClass::Wizard);
+    assert_eq!(higher.options.run_history.count, 2);
+    assert_eq!(higher.options.run_history.records()[0].class, CharacterClass::Wizard);
+    assert_eq!(higher.options.run_history.records()[1].depth, 2);
+    // Re-recording is blocked by the death recap guard.
+    higher.record_death_and_store(&mut console);
+    assert_eq!(higher.options.run_history.count, 2);
 
     let text = screen(|ctx| higher.render_dead(ctx));
-    assert!(text.contains("Cause:"), "{text}");
+    assert!(text.contains("Killed by"), "{text}");
+    assert!(text.contains("on depth 5"), "{text}");
     assert!(text.contains("Score"), "{text}");
     assert!(text.contains("High scores:"), "{text}");
     assert!(text.contains("WIZ"), "{text}");
+    assert!(text.contains("Seed 0x"), "{text}");
+    assert!(text.contains("Deepest depth 5"), "{text}");
+    assert!(text.contains("Press any key to continue."), "{text}");
 
     let mut fresh = DungeonState::new_with_seed(35);
     fresh.select_class(CharacterClass::Warrior);
@@ -9953,6 +10233,7 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
     let mut reload_console = StorageConsole {
         bones: console.bones.clone(),
         scores: console.scores.clone(),
+        options: console.options.clone(),
     };
     let mut load_state = DungeonState::new_with_seed(37);
     load_state.select_class(CharacterClass::Warrior);
@@ -9968,4 +10249,1724 @@ fn death_recap_bones_and_scoreboard_are_recorded_and_loaded() {
         load_state.pending_bones.as_ref().map(|record| record.depth),
         Some(5)
     );
+}
+
+fn auto_travel_test_map(state: &mut DungeonState) {
+    state.equipment = [None; SLOT_COUNT];
+    state.lit = vec![false; W * H];
+    state.tiles = vec![TILE_WALL; W * H];
+    state.explored = vec![true; W * H];
+    state.monsters.clear();
+    state.items.clear();
+    state.hidden_items.clear();
+    state.chests.clear();
+    state.shops.clear();
+    state.plot_sites.clear();
+    state.notes.clear();
+    state.px = 5;
+    state.py = 10;
+    state.turn = 0;
+    state.hit_points = state.max_hp();
+    state.satiety = MAX_SATIETY;
+}
+
+#[test]
+fn auto_explore_moves_to_nearest_frontier_and_reports_when_done() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    state.explored = vec![false; W * H];
+    for x in 4..=10 {
+        for y in 9..=11 {
+            let index = y * W + x;
+            state.tiles[index] = if y == 10 && x >= 5 {
+                TILE_CORRIDOR
+            } else {
+                TILE_WALL
+            };
+            state.explored[index] = true;
+        }
+    }
+    // The unexplored column beyond x=10 is the frontier, while the surrounding
+    // walls are already known so they do not create earlier frontier tiles.
+    state.start_auto_explore();
+    assert_eq!((state.px, state.py), (10, 10));
+    assert_eq!(state.turn, 5);
+    assert!(!state.autorunning);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Nothing left to explore here."), "{msg}");
+
+    let mut complete = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut complete);
+    complete.tiles = vec![TILE_ROOM; W * H];
+    complete.explored = vec![true; W * H];
+    complete.start_auto_explore();
+    assert_eq!(complete.turn, 0);
+    let msg = core::str::from_utf8(complete.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Nothing left to explore here."), "{msg}");
+}
+
+#[test]
+fn auto_explore_avoids_known_traps_when_an_alternative_exists() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    for x in 5..=11 {
+        state.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    for x in 5..=10 {
+        state.tiles[11 * W + x] = TILE_CORRIDOR;
+    }
+    state.tiles[12 * W + 10] = TILE_CORRIDOR;
+    state.explored[10 * W + 12] = false;
+    state.tiles[10 * W + 8] = trap_tile(TrapKind::Spike, false);
+    state.start_auto_explore();
+    assert_eq!((state.px, state.py), (11, 10));
+    assert_eq!(
+        state.tiles[10 * W + 8],
+        trap_tile(TrapKind::Spike, false)
+    );
+    assert_eq!(state.turn, 8);
+
+    let mut trapped = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut trapped);
+    for x in 5..=11 {
+        trapped.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    trapped.tiles[12 * W + 10] = TILE_CORRIDOR;
+    trapped.explored[10 * W + 12] = false;
+    trapped.tiles[10 * W + 8] = trap_tile(TrapKind::Spike, false);
+    trapped.start_auto_explore();
+    assert_eq!((trapped.px, trapped.py), (5, 10));
+    assert_eq!(trapped.turn, 0);
+    let msg = core::str::from_utf8(trapped.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("known trap"), "{msg}");
+}
+
+#[test]
+fn auto_explore_interrupts_on_hostile_hunger_and_damage() {
+    let mut hostile = open_room(CharacterClass::Warrior);
+    hostile.lit = vec![true; W * H];
+    hostile.explored = vec![true; W * H];
+    push_test_monster(&mut hostile, 10, 15, MonsterKind::Orc, 10);
+    hostile.turn = 0;
+    hostile.start_auto_explore();
+    assert_eq!(hostile.turn, 0);
+    let msg = core::str::from_utf8(hostile.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("enemies in sight"), "{msg}");
+
+    let mut hungry = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut hungry);
+    for x in 5..=15 {
+        hungry.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    hungry.tiles[10 * W + 16] = TILE_CORRIDOR;
+    hungry.explored[10 * W + 16] = false;
+    hungry.satiety = HUNGER_HUNGRY_AT + 1;
+    hungry.start_auto_explore();
+    assert_eq!((hungry.px, hungry.py), (6, 10));
+    assert_eq!(hungry.turn, 1);
+    assert_eq!(hungry.hunger_stage(), HungerStage::Hungry);
+
+    let mut poisoned = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut poisoned);
+    for x in 5..=15 {
+        poisoned.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    poisoned.tiles[10 * W + 16] = TILE_CORRIDOR;
+    poisoned.explored[10 * W + 16] = false;
+    poisoned.poisoned_turns = 1;
+    let hp_before = poisoned.hit_points;
+    poisoned.start_auto_explore();
+    assert_eq!((poisoned.px, poisoned.py), (6, 10));
+    assert_eq!(poisoned.turn, 1);
+    assert!(poisoned.hit_points < hp_before);
+}
+
+#[test]
+fn travel_look_mode_chooser_and_interrupts_work() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    for x in 5..=15 {
+        state.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    state.start_look_mode();
+    for _ in 0..5 {
+        state.handle_look_cursor(GameKey::Move { dx: 1, dy: 0 });
+    }
+    assert_eq!(state.look_cursor, Some((10, 10)));
+    state.handle_look_cursor(GameKey::Char(b't'));
+    assert_eq!(state.look_cursor, None);
+    assert_eq!((state.px, state.py), (10, 10));
+    assert_eq!(state.turn, 5);
+
+    let mut chooser = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut chooser);
+    for x in 5..=15 {
+        chooser.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    chooser.tiles[10 * W + 8] = TILE_STAIRS;
+    chooser.tiles[10 * W + 9] = TILE_SHOPKEEPER;
+    chooser.open_travel_chooser();
+    let choices = chooser.travel_choices.as_ref().expect("travel menu");
+    assert!(choices.len() >= 2);
+    assert!(choices
+        .iter()
+        .any(|choice| choice.label.starts_with(b"Stairs down")));
+    assert!(choices.iter().any(|choice| choice.label == b"Shop"));
+    let rendered = screen(|ctx| chooser.render_side_panel(ctx));
+    assert!(rendered.contains("TRAVEL"), "{rendered}");
+    assert!(rendered.contains("Stairs down"), "{rendered}");
+    chooser.handle_travel_chooser(GameKey::Char(0x1b));
+    assert!(chooser.travel_choices.is_none());
+    chooser.open_travel_chooser();
+    chooser.handle_travel_chooser(GameKey::Char(b'a'));
+    assert!(chooser.travel_choices.is_none());
+    assert_eq!((chooser.px, chooser.py), (8, 10));
+
+    let mut blocked = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut blocked);
+    for x in 5..=15 {
+        blocked.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    blocked.travel_to(9, 10);
+    assert_eq!((blocked.px, blocked.py), (9, 10));
+    assert_eq!(blocked.turn, 4);
+    // Unexplored destinations are refused without spending turns.
+    blocked.explored[10 * W + 9] = false;
+    blocked.travel_to(9, 10);
+    assert_eq!(blocked.turn, 4);
+    let msg = core::str::from_utf8(blocked.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("unexplored"), "{msg}");
+}
+
+#[test]
+fn level_notes_edit_look_render_save_and_persist_across_levels() {
+    let mut state = open_room(CharacterClass::Warrior);
+    auto_travel_test_map(&mut state);
+    for x in 5..=15 {
+        state.tiles[10 * W + x] = TILE_CORRIDOR;
+    }
+    tick_keys(&mut state, b"#");
+    for ch in b"note" {
+        tick_keys(&mut state, &[*ch]);
+    }
+    tick_keys(&mut state, b"\n");
+    assert!(state.note_edit.is_some());
+    for ch in b"trap here" {
+        tick_keys(&mut state, &[*ch]);
+    }
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.notes.len(), 1);
+    assert_eq!(state.notes[0].text, b"trap here");
+    assert_eq!((state.notes[0].x, state.notes[0].y), (5, 10));
+
+    state.start_note_at(5, 10);
+    for _ in 0..50 {
+        state.handle_note_edit(GameKey::Char(b'x'));
+    }
+    state.handle_note_edit(GameKey::Char(b'\n'));
+    assert_eq!(state.notes.len(), 2);
+    assert_eq!(state.notes[1].text.len(), NOTE_MAX);
+    // Empty notes are ignored.
+    state.start_note_at(5, 10);
+    state.handle_note_edit(GameKey::Char(b'\x1b'));
+    assert_eq!(state.notes.len(), 2);
+    state.start_note_at(5, 10);
+    state.handle_note_edit(GameKey::Char(b'\n'));
+    assert_eq!(state.notes.len(), 2);
+
+    state.explored[10 * W + 5] = true;
+    let description = state.describe_look_at(5, 10);
+    assert!(description.contains("Note: trap here"), "{description}");
+
+    let mut persisted = DungeonState::new_with_seed(0x4242);
+    persisted.select_class(CharacterClass::Warrior);
+    persisted.notes.push(Note {
+        x: 7,
+        y: 8,
+        text: b"first floor".to_vec(),
+    });
+    persisted.descend();
+    persisted.notes.push(Note {
+        x: 9,
+        y: 9,
+        text: b"second floor".to_vec(),
+    });
+    let encoded = crate::save::encode(&persisted);
+    let mut loaded = crate::save::decode(&encoded).expect("notes survive save");
+    assert_eq!(loaded.notes[0].text, b"second floor");
+    loaded.ascend();
+    assert_eq!(loaded.notes[0].text, b"first floor");
+    loaded.descend();
+    assert_eq!(loaded.notes[0].text, b"second floor");
+}
+
+#[test]
+fn brewing_consumes_inputs_rejects_invalid_pairs_and_esc_costs_no_turn() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.scroll_stacks.clear();
+    state.food_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 2,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodRation,
+        count: 2,
+        letter: b'd',
+        myth_id: 0,
+    });
+    let choices = state.brewable_recipes();
+    assert!(choices.contains(&0));
+    assert!(choices.contains(&2));
+    assert!(!choices.contains(&1));
+
+    state.turn = 0;
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.turn, 1);
+    assert!(state.potion_stacks.iter().all(|stack| stack.kind != ItemKind::Potion));
+    let brewed = state
+        .potion_stacks
+        .iter()
+        .find(|stack| stack.kind == ItemKind::GreaterHealingPotion)
+        .expect("greater healing potion");
+    assert_eq!(brewed.count, 1);
+    let brewed_letter = brewed.letter;
+    assert!((b'a'..=b'z').contains(&brewed_letter));
+    assert_ne!(brewed_letter, b'd');
+
+    // Esc cancels a brew prompt without consuming inputs or a turn.
+    let turn_before = state.turn;
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(0x1b));
+    assert_eq!(state.turn, turn_before);
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::FoodRation)
+            .unwrap()
+            .count,
+        2
+    );
+
+    // Brew the rations into hearty stew, preserving the existing letter.
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.turn, turn_before + 1);
+    let stew = state
+        .food_stacks
+        .iter()
+        .find(|stack| stack.kind == ItemKind::HeartyStew)
+        .expect("hearty stew");
+    assert_eq!(stew.count, 1);
+    assert!((b'a'..=b'z').contains(&stew.letter));
+    assert_ne!(stew.letter, brewed_letter);
+
+    // An incomplete pair is rejected without changing anything.
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::CurePoisonPotion,
+        count: 1,
+        letter: b'c',
+        myth_id: 0,
+    });
+    assert!(!state.brewable_recipes().contains(&1));
+    let turn_before = state.turn;
+    assert!(!state.brew_recipe(1));
+    assert_eq!(state.turn, turn_before);
+    assert_eq!(state.potion_stacks.len(), 2);
+    assert_eq!(state.potion_stacks[1].kind, ItemKind::CurePoisonPotion);
+    assert_eq!(state.potion_stacks[1].count, 1);
+}
+
+#[test]
+fn jars_enforce_capacity_round_trip_and_healing_empties_all_charges() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.scroll_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 4,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.jars.push(Jar::new(JarKind::Holding, b'c'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 3);
+    assert!(!state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 3);
+    assert_eq!(state.potion_stacks[0].count, 1);
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 2);
+    assert_eq!(state.potion_stacks[0].count, 2);
+
+    let overlay = screen(|ctx| {
+        state.options.inventory_open = true;
+        state.render_side_panel(ctx);
+    });
+    assert!(overlay.contains("Holding jar [2/3 items]"), "{overlay}");
+
+    // A non-empty jar cannot be dropped.
+    assert!(!state.drop_jar(b'c'));
+    assert_eq!(state.jars.len(), 1);
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert!(state.drop_jar(b'c'));
+    assert!(state.jars.is_empty());
+    assert!(state
+        .items
+        .iter()
+        .any(|item| item.kind == ItemKind::Jar && item.amount == JarKind::Holding as u16));
+
+    // A healing jar applies every stored charge at once.
+    let mut healer = open_room(CharacterClass::Warrior);
+    healer.potion_stacks.clear();
+    healer.jars.clear();
+    healer.inventory.clear();
+    healer.equipment = [None; SLOT_COUNT];
+    healer.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 3,
+        letter: b'a',
+        myth_id: 0,
+    });
+    healer.jars.push(Jar::new(JarKind::Healing, b'c'));
+    assert!(healer.put_item_in_jar(b'c', b'a'));
+    assert!(healer.put_item_in_jar(b'c', b'a'));
+    assert!(healer.put_item_in_jar(b'c', b'a'));
+    healer.hit_points = 1;
+    let hp_before = healer.hit_points;
+    assert!(healer.quaff_potion(b'c'));
+    assert!(healer.hit_points > hp_before);
+    assert!(healer.jars[0].contents.is_empty());
+    assert_eq!(healer.jars[0].used_units(), 0);
+}
+
+#[test]
+fn synthesis_jars_combine_after_twenty_turns_and_failed_pairs_stay_unchanged() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.jars.push(Jar::new(JarKind::Synthesis, b'c'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].timer, 0);
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].timer, SYNTHESIS_TURNS);
+    // Prompts do not advance the turn or the jar timer.
+    state.item_prompt = Some(ItemPrompt::Brew);
+    state.handle_item_prompt(GameKey::Char(0x1b));
+    assert_eq!(state.jars[0].timer, SYNTHESIS_TURNS);
+    for _ in 0..SYNTHESIS_TURNS {
+        state.end_turn();
+    }
+    assert_eq!(state.jars[0].timer, 0);
+    assert_eq!(state.jars[0].contents.len(), 1);
+    assert_eq!(state.jars[0].contents[0].kind, ItemKind::GreaterHealingPotion);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("combines its contents"), "{msg}");
+
+    let mut failed = open_room(CharacterClass::Warrior);
+    failed.potion_stacks.clear();
+    failed.food_stacks.clear();
+    failed.jars.clear();
+    failed.inventory.clear();
+    failed.equipment = [None; SLOT_COUNT];
+    failed.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    failed.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodApple,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    failed.jars.push(Jar::new(JarKind::Synthesis, b'c'));
+    assert!(failed.put_item_in_jar(b'c', b'a'));
+    assert!(failed.put_item_in_jar(b'c', b'b'));
+    for _ in 0..SYNTHESIS_TURNS {
+        failed.end_turn();
+    }
+    assert_eq!(failed.jars[0].contents.len(), 2);
+    assert!(failed
+        .jars[0]
+        .contents
+        .iter()
+        .any(|stack| stack.kind == ItemKind::Potion));
+    assert!(failed
+        .jars[0]
+        .contents
+        .iter()
+        .any(|stack| stack.kind == ItemKind::FoodApple));
+    let msg = core::str::from_utf8(failed.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("cannot combine"), "{msg}");
+}
+
+#[test]
+fn monster_houses_generate_sleeping_and_wake_together() {
+    let mut house = None;
+    for seed in 0..5000u64 {
+        let (tiles, rooms, _, kind, _) = generate_level(seed, 6);
+        if rooms
+            .iter()
+            .any(|room| room.theme == RoomTheme::MonsterHouse)
+        {
+            house = Some((seed, tiles, rooms, kind));
+            break;
+        }
+    }
+    let (seed, tiles, rooms, kind) = house.expect("at least one monster house seed");
+    let again = generate_level(seed, 6);
+    assert_eq!(again.0, tiles);
+    assert_eq!(
+        again.1.iter().map(|room| room.theme).collect::<Vec<_>>(),
+        rooms.iter().map(|room| room.theme).collect::<Vec<_>>()
+    );
+    assert_eq!(kind, LevelKind::Normal);
+    for depth in [1u32, 4, 8, 9] {
+        for probe in 0..80u64 {
+            let (_, rooms, _, _, _) = generate_level(probe, depth);
+            assert!(
+                rooms
+                    .iter()
+                    .all(|room| room.theme != RoomTheme::MonsterHouse),
+                "monster house appeared at depth {depth} seed {probe}"
+            );
+        }
+    }
+
+    let house_room = rooms
+        .iter()
+        .find(|room| room.theme == RoomTheme::MonsterHouse)
+        .unwrap()
+        .clone();
+    let mut rng = GameRng::new(seed ^ 0x1234_5678);
+    let mut mask = 0u16;
+    let monsters = spawn_monsters(&tiles, &rooms, kind, 6, &mut rng, &mut mask);
+    let inside: Vec<_> = monsters
+        .iter()
+        .filter(|monster| {
+            (monster.x as i32) > house_room.x1
+                && (monster.x as i32) < house_room.x2
+                && (monster.y as i32) > house_room.y1
+                && (monster.y as i32) < house_room.y2
+        })
+        .collect();
+    assert!(inside.len() >= 12, "house held only {} monsters", inside.len());
+    assert!(inside.iter().all(|monster| monster.sleep_turns >= 8));
+
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.house_door_slam_shown = false;
+    push_test_monster(&mut state, 5, 5, MonsterKind::Orc, 10);
+    state.monsters.last_mut().unwrap().sleep_turns = 12;
+    push_test_monster(&mut state, 10, 10, MonsterKind::Goblin, 10);
+    state.monsters.last_mut().unwrap().sleep_turns = 14;
+    push_test_monster(&mut state, 50, 25, MonsterKind::Rat, 10);
+    state.monsters.last_mut().unwrap().sleep_turns = 11;
+    state.wake_monster(0);
+    assert_eq!(state.monsters[0].sleep_turns, 0);
+    assert_eq!(state.monsters[1].sleep_turns, 0);
+    assert_eq!(state.monsters[2].sleep_turns, 11);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("The door slams shut!"), "{msg}");
+}
+
+#[test]
+fn talent_points_prereqs_path_gating_and_loadout_work() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.gain_xp(DungeonState::xp_for_next_level(1));
+    assert_eq!(state.level, 2);
+    assert_eq!(state.talent_points, 1);
+    state.gain_xp(DungeonState::xp_for_next_level(2) - state.xp);
+    assert_eq!(state.level, 3);
+    assert_eq!(state.talent_points, 2);
+
+    state.talent_points = 10;
+    assert!(state.spend_talent(0));
+    assert_eq!(state.talent_rank(0), 1);
+    assert_eq!(state.talent_points, 9);
+    assert!(state.spend_talent(1));
+    assert_eq!(state.talent_rank(1), 1);
+    assert!(state.spend_talent(1));
+    assert_eq!(state.talent_rank(1), 2);
+    assert!(!state.spend_talent(1), "max rank enforced");
+    assert!(!state.spend_talent(3), "prerequisite enforced");
+    assert!(!state.spend_talent(8), "other-class id rejected");
+
+    assert!(state.spend_talent(2));
+    assert!(state.spend_talent(3));
+    let points_before = state.talent_points;
+    assert!(!state.spend_talent(6), "path required");
+    assert_eq!(state.talent_points, points_before);
+    state.class_path = Some(ClassPath::Berserker);
+    assert!(state.spend_talent(6));
+    assert_eq!(state.talent_rank(6), 1);
+    assert_eq!(state.talent_points, points_before - 1);
+
+    // Loadout capacity grows at level 10 and unknown talents are rejected.
+    let mut loadout = open_room(CharacterClass::Warrior);
+    loadout.monsters.clear();
+    loadout.talent_points = 20;
+    for id in [0, 1, 2, 3, 4, 5] {
+        assert!(loadout.spend_talent(id));
+    }
+    assert!(loadout.toggle_prepared_talent(1));
+    assert!(loadout.toggle_prepared_talent(3));
+    assert_eq!(loadout.prepared_actives.len(), 2);
+    assert!(!loadout.toggle_prepared_talent(5), "slots full at low level");
+    assert!(!loadout.toggle_prepared_talent(0), "passive cannot be prepared");
+    loadout.level = 10;
+    assert_eq!(loadout.talent_slots(), 3);
+    assert!(loadout.toggle_prepared_talent(5));
+    assert_eq!(loadout.prepared_actives.len(), 3);
+    assert!(loadout.toggle_prepared_talent(3));
+    assert_eq!(loadout.prepared_actives, vec![1, 5]);
+    push_test_monster(&mut loadout, 5, 14, MonsterKind::Orc, 10);
+    loadout.lit = vec![true; W * H];
+    assert!(!loadout.toggle_prepared_talent(3), "cannot swap in combat");
+}
+
+#[test]
+fn active_talents_check_costs_targets_cooldowns_and_hit_cleanly() {
+    let key = DungeonState::prepared_talent_key(0);
+
+    // PowerStrike: adjacent strike, cooldown, no-target case.
+    let mut strike = open_room(CharacterClass::Warrior);
+    strike.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    strike.lit = vec![true; W * H];
+    strike.talent_ranks[1] = 1;
+    strike.prepared_actives.push(1);
+    push_test_monster(&mut strike, 6, 15, MonsterKind::Orc, 100);
+    assert!(strike.cast(key, 1, 0));
+    assert!(strike.monsters[0].hp < 100);
+    assert_eq!(strike.talent_cooldowns[1], 3);
+    assert!(!strike.cast(key, 1, 0));
+    strike.monsters.clear();
+    for _ in 0..3 {
+        strike.end_turn();
+    }
+    assert_eq!(strike.talent_cooldowns[1], 0);
+    assert!(!strike.cast(key, 1, 0));
+    assert_eq!(strike.talent_cooldowns[1], 0);
+
+    // Shield: self buff, persistent until cooldown expires.
+    let mut shield = open_room(CharacterClass::Warrior);
+    shield.talent_ranks[3] = 1;
+    shield.prepared_actives.push(3);
+    let base_ac = shield.armor_class();
+    assert!(shield.cast(key, 0, 0));
+    assert_eq!(shield.shield_turns, 5);
+    assert_eq!(shield.armor_class(), base_ac + 4);
+    assert_eq!(shield.talent_cooldowns[3], 5);
+    assert!(!shield.cast(key, 0, 0));
+
+    // Heal: refuses at full HP without spending, heals and cools down otherwise.
+    let mut heal = open_room(CharacterClass::Warrior);
+    heal.talent_ranks[5] = 1;
+    heal.prepared_actives.push(5);
+    heal.hit_points = heal.max_hp();
+    assert!(!heal.cast(key, 0, 0));
+    assert_eq!(heal.talent_cooldowns[5], 0);
+    heal.hit_points = 1;
+    assert!(heal.cast(key, 0, 0));
+    assert!(heal.hit_points > 1);
+    assert_eq!(heal.talent_cooldowns[5], 4);
+    assert!(!heal.cast(key, 0, 0));
+
+    // Bolt (Wizard): no mana, no target, then a successful cast.
+    let mut bolt = open_room(CharacterClass::Wizard);
+    bolt.lit = vec![true; W * H];
+    bolt.talent_ranks[29] = 1;
+    bolt.prepared_actives.push(29);
+    push_test_monster(&mut bolt, 8, 15, MonsterKind::Orc, 100);
+    bolt.mana = 0;
+    assert!(!bolt.cast(key, 1, 0));
+    assert_eq!(bolt.monsters[0].hp, 100);
+    bolt.mana = 10;
+    bolt.monsters.clear();
+    assert!(!bolt.cast(key, 1, 0));
+    assert_eq!(bolt.mana, 10);
+    push_test_monster(&mut bolt, 8, 15, MonsterKind::Orc, 100);
+    assert!(bolt.cast(key, 1, 0));
+    assert_eq!(bolt.mana, 6);
+    assert!(bolt.monsters[0].hp < 100);
+}
+
+#[test]
+fn passive_talents_modify_hp_ac_mana_and_damage() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    let base_hp = state.max_hp();
+    let base_ac = state.armor_class();
+    state.talent_ranks[4] = 2;
+    state.talent_ranks[2] = 3;
+    assert_eq!(state.max_hp(), base_hp + 8);
+    assert_eq!(state.armor_class(), base_ac + 3);
+
+    let mut wizard = open_room(CharacterClass::Wizard);
+    let base_mana = wizard.max_mana();
+    wizard.talent_ranks[28] = 2;
+    assert_eq!(wizard.max_mana(), base_mana + 4);
+
+    let mut plain = open_room(CharacterClass::Warrior);
+    plain.monsters.clear();
+    plain.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut plain, 6, 15, MonsterKind::Orc, 100);
+    plain.rng = rng_with_first_d20(19);
+    plain.attack_monster(0);
+    let plain_damage = 100 - plain.monsters[0].hp;
+
+    let mut mighty = open_room(CharacterClass::Warrior);
+    mighty.monsters.clear();
+    mighty.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut mighty, 6, 15, MonsterKind::Orc, 100);
+    mighty.talent_ranks[0] = 2;
+    mighty.rng = rng_with_first_d20(19);
+    mighty.attack_monster(0);
+    let mighty_damage = 100 - mighty.monsters[0].hp;
+    assert_eq!(mighty_damage, plain_damage + 2);
+}
+
+#[test]
+fn talent_screen_spends_prepares_and_renders() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.talent_points = 2;
+    tick_keys(&mut state, b"v");
+    assert!(state.talent_screen);
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("TALENTS"), "{text}");
+    assert!(text.contains("Points: 2"), "{text}");
+    assert!(text.contains("Active slots: 0/2"), "{text}");
+    tick_keys(&mut state, b"\n");
+    assert_eq!(state.talent_rank(0), 1);
+    assert_eq!(state.talent_points, 1);
+    tick_keys(&mut state, b"j");
+    tick_keys(&mut state, b"+");
+    assert_eq!(state.talent_rank(1), 1);
+    assert_eq!(state.talent_points, 0);
+    tick_keys(&mut state, b"p");
+    assert_eq!(state.prepared_actives, vec![1]);
+    let prompt = state.cast_prompt_text();
+    assert!(prompt.contains("A Crushing Blow"), "{prompt}");
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.talent_screen);
+
+    for ch in b"#talents" {
+        state.handle_command_key(GameKey::Char(*ch));
+    }
+    state.handle_command_key(GameKey::Char(b'\n'));
+    assert!(state.talent_screen);
+}
+
+#[test]
+fn butchering_leaves_corpses_for_mortal_monsters_only_and_blade_yields_meat() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.items.clear();
+    state.food_stacks.clear();
+    state.corpses.clear();
+    state.world_turn = 7;
+    state.spawn_corpse(6, 15, MonsterKind::Wolf);
+    assert_eq!(state.corpses.len(), 1);
+    assert_eq!(state.corpses[0].meat, ItemKind::MeatBeast);
+    assert_eq!(
+        state.corpses[0].rot_turn,
+        7 + CORPSE_FRESH_TURNS
+    );
+    state.spawn_corpse(6, 15, MonsterKind::Skeleton);
+    state.spawn_corpse(6, 15, MonsterKind::Lich);
+    assert_eq!(state.corpses.len(), 1);
+
+    // No weapon refuses without spending a turn.
+    let mut bare = open_room(CharacterClass::Warrior);
+    bare.equipment = [None; SLOT_COUNT];
+    bare.monsters.clear();
+    bare.corpses.clear();
+    bare.spawn_corpse(6, 15, MonsterKind::Wolf);
+    bare.turn = 0;
+    assert!(!bare.start_butcher());
+    assert_eq!(bare.turn, 0);
+    assert_eq!(bare.corpses.len(), 1);
+
+    // Blunt weapon fails without spending a turn.
+    let mut blunt = open_room(CharacterClass::Warrior);
+    blunt.equipment = [None; SLOT_COUNT];
+    blunt.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::Warhammer));
+    blunt.monsters.clear();
+    blunt.corpses.clear();
+    blunt.items.clear();
+    blunt.spawn_corpse(5, 15, MonsterKind::Wolf);
+    blunt.turn = 0;
+    assert!(!blunt.start_butcher());
+    assert_eq!(blunt.turn, 0);
+    assert_eq!(blunt.corpses.len(), 1);
+
+    // A blade butchers the corpse, drops meat, and takes a turn.
+    let mut blade = open_room(CharacterClass::Warrior);
+    blade.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    blade.monsters.clear();
+    blade.corpses.clear();
+    blade.items.clear();
+    blade.food_stacks.clear();
+    blade.spawn_corpse(6, 15, MonsterKind::Wolf);
+    blade.turn = 0;
+    tick_keys(&mut blade, b"B");
+    assert_eq!(blade.turn, 1);
+    assert!(blade.corpses.is_empty());
+    assert_eq!(
+        blade
+            .items
+            .iter()
+            .filter(|item| item.kind == ItemKind::MeatBeast && item.x == blade.px && item.y == blade.py)
+            .count(),
+        2
+    );
+
+    // Auto-pickup moves the meat into a food stack with a valid letter.
+    let mut picky = open_room(CharacterClass::Warrior);
+    picky.options.autopickup = AutoPickup::from_text(b"All");
+    picky.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    picky.monsters.clear();
+    picky.corpses.clear();
+    picky.items.clear();
+    picky.food_stacks.clear();
+    picky.spawn_corpse(5, 15, MonsterKind::Rat);
+    assert!(picky.start_butcher());
+    assert!(picky.items.is_empty());
+    assert_eq!(picky.food_stacks.len(), 1);
+    assert_eq!(picky.food_stacks[0].kind, ItemKind::MeatRodent);
+    assert_eq!(picky.food_stacks[0].count, 2);
+    assert!((b'a'..=b'z').contains(&picky.food_stacks[0].letter));
+}
+
+#[test]
+fn raw_meat_can_disease_cooked_never_and_satiety_differs() {
+    let mut disease_seed = 0u64;
+    for seed in 0..10_000u64 {
+        if GameRng::new(seed).next_u32() % 100 < 30 {
+            disease_seed = seed;
+            break;
+        }
+    }
+    let mut raw = open_room(CharacterClass::Warrior);
+    raw.food_stacks.clear();
+    raw.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    raw.satiety = 100;
+    raw.diseased = false;
+    raw.rng = GameRng::new(disease_seed);
+    assert!(raw.eat_food(b'a'));
+    assert!(raw.diseased, "seeded raw meat should cause disease");
+    assert_eq!(raw.satiety, 100 + 150);
+
+    let mut cooked = open_room(CharacterClass::Warrior);
+    cooked.food_stacks.clear();
+    cooked.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedBeast,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    cooked.satiety = 100;
+    cooked.diseased = false;
+    cooked.rng = GameRng::new(disease_seed);
+    assert!(cooked.eat_food(b'a'));
+    assert!(!cooked.diseased, "cooked meat never spreads disease");
+    assert_eq!(cooked.satiety, 100 + 330);
+    assert!(cooked.satiety > raw.satiety);
+}
+
+#[test]
+fn corpses_rot_disappear_and_round_trip_in_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.corpses.clear();
+    state.world_turn = 0;
+    state.explored[10 * W + 6] = true;
+    state.tiles[10 * W + 6] = TILE_ROOM;
+    state.spawn_corpse(6, 10, MonsterKind::Wolf);
+    state.world_turn = CORPSE_FRESH_TURNS - 1;
+    state.tick_corpses();
+    assert_eq!(state.corpses.len(), 1);
+    assert!(!state.corpse_rotten(&state.corpses[0]));
+    let description = state.describe_look_at(6, 10);
+    assert!(description.contains("fresh wolf corpse"), "{description}");
+    state.world_turn = CORPSE_FRESH_TURNS;
+    state.tick_corpses();
+    assert_eq!(state.corpses.len(), 1);
+    assert!(state.corpse_rotten(&state.corpses[0]));
+    let description = state.describe_look_at(6, 10);
+    assert!(description.contains("rotten wolf corpse"), "{description}");
+    state.world_turn = CORPSE_FRESH_TURNS + CORPSE_ROTTEN_TURNS;
+    state.tick_corpses();
+    assert!(state.corpses.is_empty());
+
+    let mut persisted = open_room(CharacterClass::Warrior);
+    persisted.corpses.clear();
+    persisted.world_turn = 1234;
+    persisted.tinderbox = false;
+    persisted.spawn_corpse(6, 10, MonsterKind::Rat);
+    let bytes = crate::save::encode(&persisted);
+    let mut loaded = crate::save::decode(&bytes).expect("corpse save round trip");
+    assert_eq!(loaded.world_turn, 1234);
+    assert!(!loaded.tinderbox);
+    assert_eq!(loaded.corpses, persisted.corpses);
+    // Corpse snapshots survive changing levels.
+    loaded.descend();
+    assert!(loaded.corpses.is_empty());
+    loaded.ascend();
+    assert_eq!(loaded.corpses.len(), 1);
+    assert_eq!(loaded.corpses[0].meat, ItemKind::MeatRodent);
+}
+
+#[test]
+fn cooking_needs_heat_consumes_raw_and_adds_cooked_food() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.food_stacks.clear();
+    state.potion_stacks.clear();
+    state.items.clear();
+    state.tinderbox = false;
+    state.tiles[15 * W + 6] = TILE_WALL;
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatBeast,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.turn = 0;
+    assert!(!state.start_cook());
+    assert_eq!(state.turn, 0);
+    let msg = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("tinderbox or a nearby campfire"), "{msg}");
+
+    // A nearby campfire works without a tinderbox.
+    state.tiles[15 * W + 6] = TILE_CAMPFIRE;
+    assert!(!state.start_cook());
+    assert_eq!(state.item_prompt, Some(ItemPrompt::Cook));
+    state.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(state.turn, 1);
+    assert!(state.item_prompt.is_none());
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::MeatBeast)
+            .unwrap()
+            .count,
+        1
+    );
+    assert_eq!(
+        state
+            .food_stacks
+            .iter()
+            .find(|stack| stack.kind == ItemKind::CookedBeast)
+            .unwrap()
+            .count,
+        1
+    );
+
+    // Tinderbox lets you cook anywhere.
+    let mut boxed = open_room(CharacterClass::Warrior);
+    boxed.food_stacks.clear();
+    boxed.potion_stacks.clear();
+    boxed.items.clear();
+    boxed.tinderbox = true;
+    boxed.tiles = vec![TILE_WALL; W * H];
+    boxed.food_stacks.push(FoodStack {
+        kind: ItemKind::MeatDrake,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    boxed.turn = 0;
+    assert!(!boxed.start_cook());
+    assert_eq!(boxed.item_prompt, Some(ItemPrompt::Cook));
+    boxed.handle_item_prompt(GameKey::Char(b'a'));
+    assert_eq!(boxed.turn, 1);
+    assert!(boxed
+        .food_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::CookedDrake));
+
+    // Nothing raw: no prompt and no turn.
+    let mut empty = open_room(CharacterClass::Warrior);
+    empty.food_stacks.clear();
+    empty.turn = 0;
+    assert!(!empty.start_cook());
+    assert!(empty.item_prompt.is_none());
+    assert_eq!(empty.turn, 0);
+}
+
+#[test]
+fn first_descent_awards_depth_xp_once_and_redescending_is_free() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.deepest_depth = 1;
+    state.level = 1;
+    state.xp = 0;
+    state.descend();
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.deepest_depth, 2);
+    assert_eq!(state.xp, DungeonState::depth_xp(2));
+    assert_eq!(state.xp, 25);
+    let xp_after_first = state.xp;
+    let level_after_first = state.level;
+    assert_eq!(state.level, 2);
+
+    state.ascend();
+    assert_eq!(state.depth, 1);
+    state.descend();
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.xp, xp_after_first);
+    assert_eq!(state.level, level_after_first);
+
+    state.descend();
+    assert_eq!(state.depth, 3);
+    assert_eq!(state.deepest_depth, 3);
+    assert_eq!(state.xp, DungeonState::depth_xp(3));
+    assert_eq!(state.xp, 100);
+}
+
+#[test]
+fn kill_xp_is_zero_for_normals_and_small_for_named_and_legends() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.level = 10;
+    state.xp = 0;
+    state.deepest_depth = state.depth;
+    state.handle_monster_death(5, 5, MonsterKind::Goblin, "goblin");
+    assert_eq!(state.xp, 0);
+    let named = NAMED_MONSTERS[0].name;
+    state.handle_monster_death(5, 5, NAMED_MONSTERS[0].kind, named);
+    assert_eq!(state.xp, 10);
+    let legend = crate::legendary::LEGENDS[0].name;
+    state.handle_monster_death(5, 5, crate::legendary::LEGENDS[0].base, legend);
+    assert_eq!(state.xp, 20);
+}
+
+#[test]
+fn unaware_targets_take_sneak_extra_damage_and_attacks_alert_neighbours() {
+    let mut unaware = open_room(CharacterClass::Rogue);
+    unaware.monsters.clear();
+    unaware.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut unaware, 6, 15, MonsterKind::Orc, 100);
+    unaware.monsters[0].max_hp = 100;
+    unaware.monsters[0].hp = 90;
+    unaware.monsters[0].awareness = AWARENESS_UNAWARE;
+    push_test_monster(&mut unaware, 7, 15, MonsterKind::Goblin, 100);
+    unaware.monsters[1].awareness = AWARENESS_UNAWARE;
+    unaware.rng = rng_with_first_d20(19);
+    unaware.attack_monster(0);
+    let unaware_damage = 90 - unaware.monsters[0].hp;
+    assert_eq!(unaware.monsters[0].awareness, AWARENESS_AWARE);
+    assert_eq!(unaware.monsters[1].awareness, AWARENESS_AWARE);
+
+    let mut aware = open_room(CharacterClass::Rogue);
+    aware.monsters.clear();
+    aware.equipment[GearSlot::RightHand.index()] = Some(Gear::new(ItemKind::IronLongsword));
+    push_test_monster(&mut aware, 6, 15, MonsterKind::Orc, 100);
+    aware.monsters[0].max_hp = 100;
+    aware.monsters[0].hp = 90;
+    aware.monsters[0].awareness = AWARENESS_AWARE;
+    aware.rng = rng_with_first_d20(19);
+    aware.attack_monster(0);
+    let aware_damage = 90 - aware.monsters[0].hp;
+    assert!(
+        unaware_damage > aware_damage,
+        "unaware {unaware_damage} should beat aware {aware_damage}"
+    );
+}
+
+#[test]
+fn stealth_noise_radius_and_awareness_investigation_work() {
+    let mut rogue = open_room(CharacterClass::Rogue);
+    rogue.equipment = [None; SLOT_COUNT];
+    rogue.dexterity = 14;
+    let mut heavy = open_room(CharacterClass::Warrior);
+    heavy.equipment = [None; SLOT_COUNT];
+    heavy.dexterity = 14;
+    heavy.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
+    assert!(rogue.stealth_rating() > heavy.stealth_rating());
+    assert!(rogue.noise_radius(2) < heavy.noise_radius(2));
+
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    push_test_monster(&mut state, 10, 15, MonsterKind::Orc, 100);
+    state.monsters[0].awareness = AWARENESS_SUSPICIOUS;
+    state.monsters[0].last_noise = Some((state.px as u8, state.py as u8));
+    state.monsters[0].sleep_turns = 0;
+    state.monster_turn(0);
+    assert!(
+        state.monsters[0].x < 10,
+        "suspicious monster should move toward noise"
+    );
+    state.monsters[0].awareness = AWARENESS_UNAWARE;
+    state.monsters[0].sleep_turns = 0;
+    state.monsters[0].last_noise = None;
+    // Find a deterministic roll that notices a noise event.
+    let mut noise_seed = 0u64;
+    for seed in 0..10_000u64 {
+        if GameRng::new(seed).next_u32() % 20 + 1 >= 18 {
+            noise_seed = seed;
+            break;
+        }
+    }
+    state.rng = GameRng::new(noise_seed);
+    state.strike_awareness_noise_for_test(noise_seed);
+    assert_eq!(state.monsters[0].awareness, AWARENESS_AWARE);
+}
+
+trait AwarenessTestExt {
+    fn strike_awareness_noise_for_test(&mut self, seed: u64);
+}
+
+impl AwarenessTestExt for DungeonState {
+    fn strike_awareness_noise_for_test(&mut self, seed: u64) {
+        // Use a low-stealth setup so the high seeded roll succeeds.
+        self.class = CharacterClass::Warrior;
+        self.equipment[GearSlot::Armor.index()] = Some(Gear::new(ItemKind::PlateArmor));
+        self.equipment[GearSlot::LeftHand.index()] = None;
+        self.equipment[GearSlot::RightHand.index()] = None;
+        self.dexterity = 8;
+        self.rng = GameRng::new(seed);
+        let radius = self.noise_radius(5);
+        self.make_noise((self.px, self.py), radius);
+    }
+}
+
+#[test]
+fn awareness_survives_save_round_trip() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    push_test_monster(&mut state, 8, 15, MonsterKind::Orc, 10);
+    state.monsters[0].awareness = AWARENESS_SUSPICIOUS;
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("awareness survives save");
+    assert_eq!(loaded.monsters[0].awareness, AWARENESS_SUSPICIOUS);
+    assert_eq!(loaded.monsters[0].last_noise, None);
+}
+
+#[test]
+fn world_chronicle_is_deterministic_and_seeded() {
+    let first = world_chronicle(1234);
+    let second = world_chronicle(1234);
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 10);
+    assert_ne!(world_chronicle(1234), world_chronicle(5678));
+    let known_legend = LEGENDS[0].name;
+    let known_item = MYTH_ITEMS[0].name;
+    let mentions_world = first.iter().any(|line| {
+        LEGENDS.iter().any(|def| line.contains(def.name))
+            || MYTH_ITEMS.iter().any(|def| line.contains(def.name))
+    });
+    assert!(mentions_world);
+    let _ = (known_legend, known_item);
+}
+
+#[test]
+fn reputation_shifts_from_kills_prayer_and_clamps_with_threshold_message() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.level = 10;
+    state.handle_monster_death(5, 5, MonsterKind::Orc, "orc");
+    assert_eq!(state.reputation(WorldFaction::Order), -2);
+    assert!(state.deeds.iter().any(|deed| deed.kind == DEED_KILL));
+    for _ in 0..80 {
+        state.handle_monster_death(5, 5, MonsterKind::Orc, "orc");
+    }
+    assert_eq!(state.reputation(WorldFaction::Order), -100);
+    let messages: Vec<alloc::string::String> = state
+        .messages
+        .iter()
+        .map(|m| alloc::string::String::from_utf8_lossy(m).into_owned())
+        .collect();
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("The Order will remember that.")));
+    state.handle_monster_death(5, 5, MonsterKind::Orc, "orc");
+    assert_eq!(state.reputation(WorldFaction::Order), -100);
+
+    let mut prayer = open_room(CharacterClass::Warrior);
+    prayer.god = God::Dawnmother;
+    prayer.shift_reputation_from_prayer();
+    assert_eq!(prayer.reputation(WorldFaction::Order), 1);
+    assert_eq!(prayer.reputation(WorldFaction::Shadow), 0);
+    prayer.god = God::Duskfather;
+    prayer.shift_reputation_from_prayer();
+    assert_eq!(prayer.reputation(WorldFaction::Shadow), 1);
+}
+
+#[test]
+fn shop_prices_track_faction_reputation_and_zero_rep_spawning_is_stable() {
+    let mut state = open_room(CharacterClass::Warrior);
+    let sword = Item {
+        x: 0,
+        y: 0,
+        kind: ItemKind::IronLongsword,
+        amount: 0,
+        bonus: 0,
+        bonus_known: true,
+        unique: 0,
+        myth_id: 0,
+        blessing: Blessing::Uncursed,
+    };
+    let base = state.shop_price(&sword);
+    state.reputation[WorldFaction::Order.index()] = 100;
+    let cheap = state.shop_price(&sword);
+    assert!(cheap < base, "positive rep should lower price {cheap} < {base}");
+    state.reputation[WorldFaction::Order.index()] = -100;
+    let expensive = state.shop_price(&sword);
+    assert!(expensive > base, "negative rep should raise price {expensive} > {base}");
+    state.reputation[WorldFaction::Order.index()] = 0;
+    assert_eq!(state.shop_price(&sword), base);
+
+    let mut a = DungeonState::new_with_seed(0);
+    let mut b = DungeonState::new_with_seed(0);
+    a.descend();
+    b.descend();
+    assert_eq!(a.monsters, b.monsters);
+}
+
+#[test]
+fn history_overlay_shows_chronicle_and_deeds_without_a_turn() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.turn = 5;
+    state.record_deed(DEED_DEPTH, 3, 3, 5);
+    for ch in b"#history" {
+        state.handle_command_key(GameKey::Char(*ch));
+    }
+    state.handle_command_key(GameKey::Char(b'\n'));
+    assert!(state.world_history_open);
+    assert_eq!(state.turn, 5);
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("HISTORY"), "{text}");
+    assert!(text.contains("CHRONICLE"), "{text}");
+    assert!(text.contains("YOUR DEEDS"), "{text}");
+    assert!(text.contains("You reached depth 3."), "{text}");
+    assert!(text.contains("FACTION STANDING"), "{text}");
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.world_history_open);
+    assert_eq!(state.turn, 5);
+}
+
+#[test]
+fn reputation_deeds_and_mythic_lore_survive_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.reputation = [12, -34, 56, -78];
+    state.record_deed(DEED_DEPTH, 4, 4, 99);
+    state.record_deed(DEED_MYTHIC, 1, 4, 100);
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("history survives save");
+    assert_eq!(loaded.reputation, state.reputation);
+    assert_eq!(loaded.deeds, state.deeds);
+    assert_eq!(world_chronicle(loaded.seed), world_chronicle(state.seed));
+    assert!(!loaded.world_history_open);
+
+    let mut myth = open_room(CharacterClass::Warrior);
+    myth.inventory.clear();
+    let mut gear = Gear::myth_gear(1).expect("first mythic gear");
+    gear.letter = b'a';
+    myth.inventory.push(gear);
+    let text = myth.examine_item(b'a').unwrap();
+    assert!(text.contains("Chronicle:"), "{text}");
+    myth.items.clear();
+    myth.items.push(Item {
+        x: myth.px,
+        y: myth.py,
+        kind: ItemKind::Gold,
+        amount: 1,
+        bonus: 0,
+        bonus_known: false,
+        unique: 0,
+        myth_id: 1,
+        blessing: Blessing::Uncursed,
+    });
+    myth.items[0].kind = ItemKind::Potion;
+    assert!(myth.pick_item_at(0));
+    assert!(myth.deeds.iter().any(|deed| deed.kind == DEED_MYTHIC && deed.id == 1));
+}
+
+#[test]
+fn home_vault_deposits_and_withdraws_gear_and_stacks_and_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.items.clear();
+    state.stash.clear();
+    state.inventory.clear();
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.scroll_stacks.clear();
+    state.jars.clear();
+    state.equipment = [None; SLOT_COUNT];
+    let mut sword = Gear::with_bonus(ItemKind::IronLongsword, 2);
+    sword.letter = b'a';
+    state.inventory.push(sword);
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 3,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedBeast,
+        count: 2,
+        letter: b'c',
+        myth_id: 0,
+    });
+    assert!(state.stash_deposit(b'a'));
+    assert!(state.stash_deposit(b'b'));
+    assert!(state.stash_deposit(b'c'));
+    assert!(state.inventory.is_empty());
+    assert!(state.potion_stacks.is_empty());
+    assert!(state.food_stacks.is_empty());
+    assert_eq!(state.stash.len(), 3);
+
+    // Withdraw stack and gear via the vault handler (uppercase letters).
+    assert!(state.stash_withdraw(1));
+    assert_eq!(state.potion_stacks.len(), 1);
+    assert_eq!(state.potion_stacks[0].count, 3);
+    assert!(state.stash_withdraw(1));
+    assert_eq!(state.food_stacks[0].kind, ItemKind::CookedBeast);
+    assert_eq!(state.food_stacks[0].count, 2);
+    assert!(state.stash_withdraw(0));
+    assert_eq!(state.inventory.len(), 1);
+    assert_eq!(state.inventory[0].kind, ItemKind::IronLongsword);
+    assert_eq!(state.inventory[0].bonus, 2);
+    assert!(state.inventory[0].bonus_known);
+
+    state.open_stash();
+    assert!(state.stash_open);
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("HOME VAULT"), "{text}");
+    assert!(text.contains("STASH"), "{text}");
+    assert!(text.contains("CARRIED"), "{text}");
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.stash_open);
+
+    // Deposit the sword via the UI letter and serialize.
+    state.open_stash();
+    let sword_letter = state.inventory[0].letter;
+    tick_keys(&mut state, &[sword_letter]);
+    assert!(state.inventory.is_empty());
+    assert!(state.stash.iter().any(|item| item.kind == ItemKind::IronLongsword));
+    tick_keys(&mut state, b"\x1b");
+    assert!(!state.stash_open);
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("stash survives save");
+    assert_eq!(loaded.stash, state.stash);
+    assert_eq!(loaded.recall_depth, state.recall_depth);
+}
+
+#[test]
+fn word_of_recall_travels_between_depth_one_and_deepest_levels() {
+    let mut state = DungeonState::new_with_seed(0x5151);
+    state.select_class(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.items.clear();
+    state.scroll_stacks.clear();
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.jars.clear();
+    assert_eq!(state.depth, 1);
+    // Refuses at depth 1 before any deeper depth is known.
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollRecall,
+        count: 1,
+        letter: b'a',
+    });
+    assert!(!state.read_scroll(b'a'));
+    assert_eq!(state.scroll_stacks[0].count, 1);
+
+    // Leave a marker on depth 1, descend, and recall back from depth 2.
+    state.tiles[0] = TILE_WALL;
+    state.descend();
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.deepest_depth, 2);
+    let xp_after_descent = state.xp;
+    state.tiles[1] = TILE_CAMPFIRE;
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollRecall,
+        count: 1,
+        letter: b'b',
+    });
+    assert!(state.read_scroll(b'b'));
+    assert_eq!(state.depth, 1);
+    assert_eq!(state.recall_depth, 2);
+    assert_eq!(state.tiles[0], TILE_WALL);
+    assert_eq!(state.deepest_depth, 2);
+    assert_eq!(state.xp, xp_after_descent);
+    assert!(state
+        .scroll_stacks
+        .iter()
+        .all(|stack| stack.kind != ItemKind::ScrollRecall || stack.count == 1));
+
+    // Recall from depth 1 returns to depth 2 with its level state intact.
+    state.scroll_stacks.push(ScrollStack {
+        kind: ItemKind::ScrollRecall,
+        count: 1,
+        letter: b'c',
+    });
+    assert!(state.read_scroll(b'c'));
+    assert_eq!(state.depth, 2);
+    assert_eq!(state.tiles[1], TILE_CAMPFIRE);
+    assert_eq!(state.xp, xp_after_descent);
+    assert_eq!(state.deepest_depth, 2);
+    assert!(state.is_scroll_identified(ItemKind::ScrollRecall));
+    assert!(SCROLL_LABELS.contains(&state.scroll_label(ItemKind::ScrollRecall)));
+}
+
+#[test]
+fn sanity_thresholds_penalties_and_starting_values_work() {
+    let mut state = open_room(CharacterClass::Warrior);
+    assert_eq!(state.sanity, 100);
+    state.sanity = 75;
+    assert_eq!(state.sanity_tier(), "Uneasy");
+    assert_eq!(state.sanity_to_hit_penalty(), 0);
+    assert_eq!(state.sanity_ac_penalty(), 0);
+    state.sanity = 74;
+    assert_eq!(state.sanity_tier(), "Shaken");
+    assert_eq!(state.sanity_to_hit_penalty(), -1);
+    assert_eq!(state.sanity_ac_penalty(), -1);
+    state.sanity = 75;
+    let base_ac = state.armor_class();
+    state.sanity = 50;
+    assert_eq!(state.sanity_ac_penalty(), -1);
+    state.sanity = 49;
+    assert_eq!(state.sanity_tier(), "Disturbed");
+    assert_eq!(state.sanity_to_hit_penalty(), -2);
+    assert_eq!(state.armor_class(), base_ac - 1);
+    state.sanity = 24;
+    assert_eq!(state.sanity_tier(), "Broken");
+    assert_eq!(state.sanity_to_hit_penalty(), -3);
+    assert_eq!(state.sanity_ac_penalty(), -2);
+
+    let mut wizard = open_room(CharacterClass::Wizard);
+    wizard.sanity = 50;
+    let full_mana = wizard.max_mana();
+    wizard.sanity = 49;
+    assert_eq!(wizard.max_mana(), full_mana * 90 / 100);
+
+    let mut necro = open_room(CharacterClass::Wizard);
+    necro.level = 10;
+    necro.select_path(ClassPath::Necromancer);
+    assert_eq!(necro.sanity, 80);
+    let before = necro.sanity;
+    necro.change_sanity(50, "test");
+    assert_eq!(necro.sanity, 100);
+    necro.change_sanity(-1000, "test");
+    assert_eq!(necro.sanity, 0);
+    assert!(necro.madness_turns >= 3);
+    let _ = before;
+}
+
+#[test]
+fn madness_episode_actions_reset_sanity_and_survive_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.monsters.clear();
+    state.tiles = vec![TILE_ROOM; W * H];
+    state.px = 30;
+    state.py = 15;
+    state.turn = 0;
+    state.change_sanity(-100, "shock");
+    assert_eq!(state.sanity, 0);
+    let episode = state.madness_turns;
+    assert!((3..=5).contains(&episode), "episode {episode}");
+    let text = screen(|ctx| state.render_current(ctx));
+    assert!(text.contains("Madness"), "{text}");
+
+    let bytes = crate::save::encode(&state);
+    let mut loaded = crate::save::decode(&bytes).expect("madness persists");
+    assert_eq!(loaded.madness_turns, episode);
+    assert_eq!(loaded.sanity, 0);
+    let mut turns_run = 0u8;
+    while loaded.madness_turns > 0 {
+        let before = loaded.turn;
+        tick_keys(&mut loaded, b".");
+        assert_eq!(loaded.turn, before + 1, "madness should consume a turn");
+        turns_run += 1;
+        assert!(turns_run <= 10, "madness episode did not end");
+    }
+    assert_eq!(turns_run, episode);
+    assert_eq!(loaded.sanity, 15);
+    let msg = core::str::from_utf8(loaded.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("madness passes"), "{msg}");
+    assert_eq!(loaded.condition_status().unwrap().contains("Sanity 15"), true);
+}
+
+#[test]
+fn sanity_drains_once_per_horror_and_dawnmother_restores_it() {
+    let mut legend = open_room(CharacterClass::Warrior);
+    legend.monsters.clear();
+    let mut def = Monster::new_legend(1, 8, 15, 1).expect("legend");
+    def.awareness = AWARENESS_AWARE;
+    legend.monsters.push(def);
+    let visibility = vec![true; W * H];
+    legend.sanity = 100;
+    legend.note_visible_monsters(&visibility);
+    assert_eq!(legend.sanity, 98);
+    legend.note_visible_monsters(&visibility);
+    assert_eq!(legend.sanity, 98, "legend horror drains only once");
+
+    let mut friendly = open_room(CharacterClass::Warrior);
+    friendly.monsters.clear();
+    let mut friendly_def = Monster::new_legend(2, 8, 15, 1).expect("legend");
+    friendly_def.friendly = true;
+    friendly.monsters.push(friendly_def);
+    friendly.note_visible_monsters(&visibility);
+    assert_eq!(friendly.sanity, 100);
+
+    let mut myth = open_room(CharacterClass::Warrior);
+    myth.sanity = 100;
+    myth.trigger_mythic_horror(1);
+    let after_first = myth.sanity;
+    assert!(after_first < 100);
+    myth.trigger_mythic_horror(1);
+    assert_eq!(myth.sanity, after_first);
+
+    let mut prayer = open_room(CharacterClass::Warrior);
+    prayer.monsters.clear();
+    prayer.god = God::Dawnmother;
+    prayer.piety = 50;
+    prayer.sanity = 40;
+    prayer.hit_points = prayer.max_hp();
+    prayer.pray_cooldown = 0;
+    prayer.satiety = MAX_SATIETY;
+    assert!(prayer.pray());
+    assert!(prayer.sanity >= 55, "sanity was {}", prayer.sanity);
+
+    let mut eater = open_room(CharacterClass::Warrior);
+    eater.food_stacks.clear();
+    eater.food_stacks.push(FoodStack {
+        kind: ItemKind::CookedAberration,
+        count: 1,
+        letter: b'a',
+        myth_id: 0,
+    });
+    eater.sanity = 50;
+    assert!(eater.eat_food(b'a'));
+    assert_eq!(eater.sanity, 48);
+}
+
+#[test]
+fn sanity_madness_and_horror_bits_round_trip_in_saves() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.sanity = 42;
+    state.madness_turns = 2;
+    state.horror_seen[0] = 0b1010_0101;
+    let bytes = crate::save::encode(&state);
+    let loaded = crate::save::decode(&bytes).expect("sanity survives save");
+    assert_eq!(loaded.sanity, 42);
+    assert_eq!(loaded.madness_turns, 2);
+    assert_eq!(loaded.horror_seen, state.horror_seen);
+    assert!(loaded.condition_status().unwrap().contains("Madness"));
+}
+
+#[test]
+fn seed_entry_parses_decimal_and_hex_and_rebuilds_identical_state() {
+    assert_eq!(parse_seed("12345"), Some(12345));
+    assert_eq!(parse_seed("0x10"), Some(16));
+    assert_eq!(parse_seed(" 0XFF "), Some(255));
+    assert_eq!(parse_seed(""), None);
+    assert_eq!(parse_seed("xyz"), None);
+    assert_eq!(parse_seed("0x"), None);
+    assert_eq!(parse_seed("12z"), None);
+
+    let mut entered = DungeonState::new_with_seed(1);
+    tick_keys(&mut entered, b"e");
+    assert!(entered.seed_input.is_some());
+    for ch in b"0x1234" {
+        tick_keys(&mut entered, &[*ch]);
+    }
+    tick_keys(&mut entered, b"\n");
+    assert_eq!(entered.seed, 0x1234);
+    assert_eq!(entered.challenge_seed, 0x1234);
+    let fresh = DungeonState::new_with_seed(0x1234);
+    assert_eq!(entered.tiles, fresh.tiles);
+    assert_eq!(entered.monsters, fresh.monsters);
+    assert_eq!(entered.scroll_labels, fresh.scroll_labels);
+
+    let mut invalid = DungeonState::new_with_seed(1);
+    tick_keys(&mut invalid, b"e");
+    for ch in b"zz" {
+        tick_keys(&mut invalid, &[*ch]);
+    }
+    tick_keys(&mut invalid, b"\n");
+    assert!(invalid.seed_input.is_some());
+    let msg = core::str::from_utf8(invalid.messages.last().unwrap()).unwrap();
+    assert!(msg.contains("Invalid seed"), "{msg}");
+    tick_keys(&mut invalid, b"\x1b");
+    assert!(invalid.seed_input.is_none());
+}
+
+#[test]
+fn renown_and_perks_purchase_activate_cap_and_persist_in_options() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.options.renown = 100;
+    assert!(state.buy_perk(PERK_HEIRLOOM));
+    assert_eq!(state.options.perk_ranks[PERK_HEIRLOOM], 1);
+    assert_eq!(state.options.renown, 75);
+    assert_ne!(state.options.active_perks & (1 << PERK_HEIRLOOM), 0);
+    assert!(state.buy_perk(PERK_HEIRLOOM));
+    assert_eq!(state.options.perk_ranks[PERK_HEIRLOOM], 2);
+    assert_eq!(state.options.renown, 50);
+    assert!(state.buy_perk(PERK_FIELD_KIT));
+    assert_eq!(state.options.renown, 10);
+    assert_eq!(state.options.perk_ranks[PERK_FIELD_KIT], 1);
+    assert!(!state.buy_perk(PERK_SECOND_WIND), "insufficient renown");
+    assert_eq!(state.options.renown, 10);
+    assert!(!state.buy_perk(PERK_PRODIGY), "prodigy costs 50");
+    // Two purchased perks were auto-activated; a third does not activate.
+    let active_count = (0..PERK_COUNT)
+        .filter(|&index| state.options.active_perks & (1 << index) != 0)
+        .count();
+    assert_eq!(active_count, 2);
+    assert!(state.toggle_active_perk(PERK_HEIRLOOM));
+    assert_eq!(state.options.active_perks & (1 << PERK_HEIRLOOM), 0);
+    assert!(state.toggle_active_perk(PERK_HEIRLOOM));
+    // Options round trip keeps renown and perk state.
+    let bytes = crate::save::encode_options(&state.options);
+    let mut loaded = DisplayOptions::default();
+    assert!(crate::save::decode_options(&bytes, &mut loaded));
+    assert_eq!(loaded.renown, state.options.renown);
+    assert_eq!(loaded.perk_ranks, state.options.perk_ranks);
+    assert_eq!(loaded.active_perks, state.options.active_perks);
+}
+
+#[test]
+fn legacy_renown_grants_once_and_perks_apply_and_second_wind_triggers_once() {
+    #[derive(Default)]
+    struct OptionsConsole {
+        options: Option<Vec<u8>>,
+    }
+    impl Console for OptionsConsole {
+        fn write_byte(&mut self, _byte: u8) {}
+        fn poll_byte(&mut self) -> Option<u8> {
+            None
+        }
+        fn save_options(&mut self, bytes: &[u8]) -> bool {
+            self.options = Some(bytes.to_vec());
+            true
+        }
+        fn load_options(&mut self) -> Option<Vec<u8>> {
+            self.options.clone()
+        }
+    }
+
+    let mut options_console = OptionsConsole::default();
+    let mut dead = open_room(CharacterClass::Warrior);
+    dead.depth = 3;
+    dead.level = 4;
+    dead.money = 150;
+    dead.hit_points = 0;
+    dead.set_message("A trap kills you.");
+    dead.record_death_and_store(&mut options_console);
+    let expected = 3 * 10 + 4 * 5 + 1;
+    assert_eq!(dead.options.renown, expected);
+    dead.record_death_and_store(&mut options_console);
+    assert_eq!(dead.options.renown, expected);
+
+    let mut state = DungeonState::new_with_seed(0x2222);
+    state.options.perk_ranks = [2, 1, 1, 1, 1];
+    state.options.active_perks = (1 << PERK_HEIRLOOM) | (1 << PERK_FIELD_KIT);
+    state.select_class(CharacterClass::Warrior);
+    assert_eq!(state.money, 40);
+    assert!(state
+        .potion_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::Potion && stack.count >= 1));
+
+    let mut scholar = DungeonState::new_with_seed(0x2223);
+    scholar.options.perk_ranks = [0, 0, 1, 0, 1];
+    scholar.options.active_perks = (1 << PERK_WELL_READ) | (1 << PERK_PRODIGY);
+    scholar.select_class(CharacterClass::Warrior);
+    assert!(scholar
+        .scroll_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::ScrollIdentify && stack.count >= 1));
+    assert!(scholar.talent_points >= 1);
+
+    let mut survivor = DungeonState::new_with_seed(0x2224);
+    survivor.options.perk_ranks = [0, 0, 0, 1, 0];
+    survivor.options.active_perks = 1 << PERK_SECOND_WIND;
+    survivor.select_class(CharacterClass::Warrior);
+    assert!(!survivor.second_wind_used);
+    survivor.hit_points = 5;
+    survivor.apply_damage(99);
+    assert_eq!(survivor.hit_points, 1);
+    assert!(survivor.second_wind_used);
+    survivor.apply_damage(99);
+    assert_eq!(survivor.hit_points, 0);
+}
+
+#[test]
+fn featured_challenge_records_only_improve_and_class_select_keys_work() {
+    let mut state = DungeonState::new_with_seed(1);
+    state.select_class(CharacterClass::Warrior);
+    state.challenge_seed = FEATURED_CHALLENGES[0].1;
+    state.options.challenge_records[0].seed = state.challenge_seed;
+    state.depth = 3;
+    state.level = 4;
+    state.turn = 100;
+    state.options.renown = 0;
+    let _ = state.grant_run_renown();
+    let record = state.options.challenge_records[0];
+    assert_eq!(record.best_depth, 3);
+    assert_eq!(record.best_level, 4);
+    assert_eq!(record.best_turns, 100);
+
+    state.depth = 2;
+    state.level = 5;
+    state.turn = 50;
+    let _ = state.grant_run_renown();
+    let record = state.options.challenge_records[0];
+    assert_eq!(record.best_depth, 3);
+    assert_eq!(record.best_level, 5);
+    assert_eq!(record.best_turns, 50);
+
+    state.depth = 1;
+    state.level = 1;
+    state.turn = 500;
+    let _ = state.grant_run_renown();
+    let record = state.options.challenge_records[0];
+    assert_eq!(record.best_depth, 3);
+    assert_eq!(record.best_level, 5);
+    assert_eq!(record.best_turns, 50);
+
+    // Class select K opens perks, E opens seed entry, 1 starts challenge 1.
+    let mut choosing = DungeonState::new_with_seed(9);
+    tick_keys(&mut choosing, b"k");
+    assert!(choosing.perk_screen);
+    tick_keys(&mut choosing, b"\x1b");
+    assert!(!choosing.perk_screen);
+    tick_keys(&mut choosing, b"1");
+    assert!(choosing.choosing_class);
+    assert_eq!(choosing.seed, FEATURED_CHALLENGES[0].1);
+    assert_eq!(choosing.challenge_seed, FEATURED_CHALLENGES[0].1);
+    tick_keys(&mut choosing, b"w");
+    assert!(!choosing.choosing_class);
+    assert_eq!(choosing.class, CharacterClass::Warrior);
 }

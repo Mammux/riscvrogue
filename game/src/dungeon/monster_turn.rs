@@ -89,16 +89,61 @@ impl DungeonState {
         let Some(spell) = kind.special_ability() else {
             return false;
         };
-        if self.monsters[index].ability_cooldown > 0 {
-            return false;
-        }
         let distance = (px - mx).abs().max((py - my).abs());
-        if distance < 2 || distance > spell.range() {
-            return false;
+        let valid_target = distance >= 2
+            && distance <= spell.range()
+            && self.has_line_of_sight(mx, my, px, py);
+        if self.monsters[index].windup > 0 {
+            if !valid_target {
+                return false;
+            }
+            if self.monsters[index].windup > 1 {
+                self.monsters[index].windup -= 1;
+                self.record_debug(alloc::format!(
+                    "{} continues winding up {} ({} turn(s) left).",
+                    capitalize(name),
+                    spell.name(),
+                    self.monsters[index].windup
+                ));
+                return true;
+            }
+            self.monsters[index].windup = 0;
+            self.monsters[index].intent = 0;
+            self.monsters[index].ability_cooldown = spell.cooldown();
+            self.resolve_monster_spell(spell, mx, my, kind, name, proper);
+            return true;
         }
-        if !self.has_line_of_sight(mx, my, px, py) {
-            return false;
+        if self.monsters[index].ability_cooldown == 0 {
+            self.monsters[index].intent = spell.id() + 1;
+            self.monsters[index].windup = 2;
+            if self.monster_is_visible_to_player(mx as usize, my as usize) {
+                let subject = Self::monster_subject(name, proper);
+                self.set_message(&alloc::format!(
+                    "{} begins gathering power for {}!",
+                    subject,
+                    spell.name()
+                ));
+            }
+            self.record_debug(alloc::format!(
+                "{} began winding up {} (2 turns).",
+                capitalize(name),
+                spell.name()
+            ));
+            return true;
         }
+        false
+    }
+
+    fn resolve_monster_spell(
+        &mut self,
+        spell: MonsterSpell,
+        mx: i32,
+        my: i32,
+        kind: MonsterKind,
+        name: &'static str,
+        proper: bool,
+    ) {
+        let _ = (mx, my, kind);
         let depth = self.depth as i32;
         let subject = Self::monster_subject(name, proper);
         let msg;
@@ -206,10 +251,8 @@ impl DungeonState {
                 );
             }
         }
-        self.monsters[index].ability_cooldown = spell.cooldown();
         self.set_message(&msg);
         self.record_debug(debug);
-        true
     }
 
     pub(super) fn monster_turn(&mut self, index: usize) {
@@ -222,9 +265,24 @@ impl DungeonState {
         }
         if self.monsters[index].sleep_turns > 0 {
             self.monsters[index].sleep_turns -= 1;
+            if self.monsters[index].intent != 0 || self.monsters[index].windup != 0 {
+                self.monsters[index].intent = 0;
+                self.monsters[index].windup = 0;
+                self.record_debug(alloc::format!(
+                    "{} fell asleep and lost its windup.",
+                    capitalize(self.monsters[index].name())
+                ));
+            }
             return;
         }
-        if self.monsters[index].ability_cooldown > 0 {
+        if self.monsters[index].awareness == AWARENESS_UNAWARE {
+            return;
+        }
+        if self.monsters[index].awareness == AWARENESS_SUSPICIOUS {
+            self.suspicious_monster_turn(index);
+            return;
+        }
+        if self.monsters[index].windup == 0 && self.monsters[index].ability_cooldown > 0 {
             self.monsters[index].ability_cooldown -= 1;
         }
         let curse_penalty = if self.monsters[index].curse_turns > 0 {

@@ -109,6 +109,7 @@ pub(super) enum RoomTheme {
     ManticoreAerie,
     SphinxSanctum,
     DeathlessTomb,
+    MonsterHouse,
 }
 
 pub(super) const HIGH_LEVEL_ROOM_THEMES: [RoomTheme; 10] = [
@@ -355,11 +356,14 @@ pub(super) fn generate_level_layout(
     let mut rng = GameRng::new(seed ^ ((depth as u64) << 32));
     let _ = rng.next_u32();
     let level_kind = level_kind_for(seed, depth);
-    let rooms = match level_kind {
+    let mut rooms = match level_kind {
         LevelKind::Normal => generate_nethackish_rooms(&mut tiles, depth, &mut rng),
         LevelKind::GoblinCamp => generate_goblin_camp(&mut tiles, &mut rng),
         LevelKind::SpiderHollow => generate_spider_hollow(&mut tiles, &mut rng),
     };
+    if level_kind == LevelKind::Normal {
+        assign_monster_house(&mut rooms, depth, seed);
+    }
     add_walls_around_open_tiles(&mut tiles);
     let (sx, sy) = stairs_location(&rooms, &tiles);
     if rooms.len() > 1 {
@@ -652,7 +656,7 @@ fn assign_special_rooms<R: RngCore>(
             RoomTheme::ManticoreAerie => (7, 5),
             RoomTheme::SphinxSanctum => (7, 5),
             RoomTheme::DeathlessTomb => (7, 5),
-            RoomTheme::Ordinary => (0, 0),
+            RoomTheme::MonsterHouse | RoomTheme::Ordinary => (0, 0),
         };
         let mut candidates: Vec<usize> = Vec::new();
         for index in 1..rooms.len().saturating_sub(1) {
@@ -694,10 +698,36 @@ fn assign_special_rooms<R: RngCore>(
                 decorate_scatter(tiles, &rooms[index], rng, 30, TILE_BONES);
                 decorate_scatter(tiles, &rooms[index], rng, 20, TILE_WEB);
             }
-            RoomTheme::Ordinary => {}
+            RoomTheme::MonsterHouse | RoomTheme::Ordinary => {}
         }
         return;
     }
+}
+
+fn assign_monster_house(rooms: &mut [Room], depth: u32, seed: u64) {
+    if depth < 5 || depth >= 8 || rooms.len() < 3 {
+        return;
+    }
+    let mut rng = GameRng::new(seed ^ 0x4D4F_4E53_5445_5253);
+    if rng.next_u32() % 100 >= 35 {
+        return;
+    }
+    let candidates: Vec<usize> = rooms
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(_, room)| {
+            room.theme == RoomTheme::Ordinary
+                && room.x2 - room.x1 >= 8
+                && room.y2 - room.y1 >= 6
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let index = candidates[(rng.next_u32() as usize) % candidates.len()];
+    rooms[index].theme = RoomTheme::MonsterHouse;
 }
 
 fn decorate_medusa_gallery(tiles: &mut [u8], room: &Room) {
