@@ -12280,6 +12280,8 @@ fn visual_polish_ages_message_lines_and_highlights_more() {
     long.extend(vec![b'B'; 78]);
     long.extend(vec![b'C'; 78]);
     state.messages = vec![long];
+    state.message_serial = 1;
+    state.action_serial = 0;
     state.message_shown = 0;
     state.message_line_offset = 0;
     let visibility = vec![false; W * H];
@@ -12287,6 +12289,34 @@ fn visual_polish_ages_message_lines_and_highlights_more() {
     assert_eq!(rendered_cell_color(&text, 1, 0), 90);
     assert_eq!(rendered_cell_color(&text, 2, 0), 37);
     assert_eq!(rendered_cell_color(&text, 3, 0), 97);
+}
+
+#[test]
+fn visual_polish_only_highlights_messages_from_the_current_turn() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.messages.clear();
+    state.message_serial = 0;
+    state.action_serial = 0;
+    state.message_shown = 0;
+    state.message_line_offset = 0;
+    let visibility = vec![false; W * H];
+
+    state.begin_action();
+    state.set_message("First turn message.");
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 97);
+
+    // A silent next action redraws the old message, but it is no longer
+    // from the current turn so it must not be bright white.
+    state.begin_action();
+    state.finish_action();
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 37);
+
+    state.begin_action();
+    state.set_message("Second turn message.");
+    let text = screen(|ctx| state.render(ctx, &visibility));
+    assert_eq!(rendered_cell_color(&text, 1, 0), 97);
 }
 
 struct ClockConsole {
