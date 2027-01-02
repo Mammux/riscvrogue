@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>riscvrogue — A Delver&#x27;s Guide</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<section class="cover">
+  <div class="cover-kicker">Player&#x27;s Manual · Covers the current build</div>
+  <h1>riscvrogue<span class="at">@</span></h1>
+  <div class="cover-subtitle">A Delver&#x27;s Guide</div>
+  <p class="cover-tagline">A player&#x27;s manual for the bare-metal RISC-V roguelike</p>
+  <pre class="terminal"><span class="dim">+--------------------------------------------------------+</span>
+<span class="dim">|</span> <span class="gold">RISCVROGUE</span>   Depth 3   Turn 182   Seed 0x5eedcafe    <span class="dim">|</span>
+<span class="dim">+--------------------------------------------------------+</span>
+<span class="dim">|</span>  ###########      ..........   <span class="teal">MESSAGES</span>              <span class="dim">|</span>
+<span class="dim">|</span>  #.........#      ..<span class="player">@</span>.......   The goblin swings at   <span class="dim">|</span>
+<span class="dim">|</span>  #..<span class="gold">&gt;</span>......#      ..g...<span class="red">!</span>...   you and misses.      <span class="dim">|</span>
+<span class="dim">|</span>  #....<span class="red">(</span>....#      ..........   <span class="player">Your iron longsword</span>   <span class="dim">|</span>
+<span class="dim">|</span>  ###########      ..........   <span class="player">slashes the goblin.</span>     <span class="dim">|</span>
+<span class="dim">|</span>                   ..........   <span class="teal">The goblin dies.</span>        <span class="dim">|</span>
+<span class="dim">|</span>                                                        <span class="dim">|</span>
+<span class="dim">|</span>  HP 21/24  AC 13  WAR L2  XP 45/80  D3 T182 $84 P2     <span class="dim">|</span>
+<span class="dim">|</span>  STR 14  DEX 11  CON 13  INT 9  WIS 10  CHA 8 | N P25  <span class="dim">|</span>
+<span class="dim">|</span>  <span class="dim">? Help</span>                              <span class="dim">a - iron longsword</span>    <span class="dim">|</span>
+<span class="dim">+--------------------------------------------------------+</span></pre>
+  <div class="cover-foot">
+    <span>Turn-based &middot; Permadeath &middot; No fixed ending</span>
+    <span>In-game help: ?</span>
+  </div>
+</section>
+<section class="toc">
+  <div class="toc-kicker">Player's Manual</div>
+  <h2>Contents</h2>
+  <ol>
+<li><a href="#sec-1">1. The Dungeon Awaits</a></li>
+<li><a href="#sec-2">2. Starting a Run</a></li>
+<li><a href="#sec-3">3. Reading the Screen</a></li>
+<li><a href="#sec-4">4. Moving Through the Dungeon</a></li>
+<li><a href="#sec-5">5. Character Growth</a></li>
+<li><a href="#sec-6">6. Combat and Equipment</a></li>
+<li><a href="#sec-7">7. Magic and Prayer</a></li>
+<li><a href="#sec-8">8. Survival: Hunger, Items, and Ailments</a></li>
+<li><a href="#sec-9">9. The Dungeon&#x27;s Secrets</a></li>
+<li><a href="#sec-10">10. Death and Legacy</a></li>
+<li><a href="#sec-11">11. Field Notes</a></li>
+  </ol>
+  <p class="toc-note"><strong>How to use this guide</strong><br>
+  Read the first four chapters to get moving, then dip into the rest as the dungeon introduces new systems.
+  The Quick Reference Sheet (<code>docs/quick-reference-letter.pdf</code> and <code>docs/quick-reference-a4.pdf</code>)
+  holds every command and formula on one printable page.</p>
+</section>
+<main>
+<h2 id="sec-1">1. The Dungeon Awaits</h2>
+<p><em>riscvrogue</em> is a turn-based, grid-based roguelike that runs on a bare-metal RISC-V kernel. You are the <code>@</code> at the center of a freshly generated dungeon. Monsters wait for your move, stairs lead ever deeper, and death is permanent. The game assumes you have played a traditional roguelike before: bumping into monsters attacks them, <code>hjklyubn</code> moves you, and unidentified scrolls are a gamble.</p>
+<p>What sets this dungeon apart is how it ties survival to <em>light</em>, <em>depth</em>, and <em>commitment</em>. Your lantern is equipment, not a character trait. Experience comes mainly from reaching new depths rather than farming kills. Prayers earn permanent boons, gear can be blessed or cursed by patron gods, and the dungeon remembers every floor you leave behind.</p>
+<p>There is no single final boss or escape amulet. A run ends when you die; the goal is to go as deep as you can and leave a better score, a longer Hall of Legends entry, and more legacy renown than last time. Reaching depth 10 completes a featured challenge.</p>
+<blockquote><p><strong>The short version.</strong> Pick a class, keep your lantern in hand, explore with <code>o</code>, take things with <code>,</code>, fight by walking into monsters, search with <code>s</code>, and descend with <code>&gt;</code>. Press <code>?</code> in-game whenever you forget a key, or keep the Quick Reference Sheet beside you.</p><p><strong>Your first five minutes.</strong> Choose a class (<code>W R P C Z A M D</code>). Explore with <code>o</code>, pick up what you find with <code>,</code>, and check your gear with <code>i</code>. Equip a weapon with <code>w</code> if you find one, search suspicious walls with <code>s</code>, and pray once with <code>#pray</code> before you need it. When the floor is quiet and explored, take the stairs with <code>&gt;</code>. Drink a potion with <code>q</code> before your health gets low.</p></blockquote>
+<h3>How time passes</h3>
+<p>Every action that costs a turn lets the dungeon respond. Each monster has a speed; faster monsters occasionally act twice before you act again, while slow monsters sometimes skip a turn. Most of the time the order is simply <em>you act, then everyone else does</em>. Information screens — looking, describing a tile, examining gear, reading a bestiary entry — are free.</p>
+<h2 id="sec-2">2. Starting a Run</h2>
+<p>Launch the QEMU build with <code>cargo run -p kernel</code>, the terminal build with <code>./scripts/run-rvemu.sh</code>, or the browser build with <code>./scripts/serve-rvemu-web.sh</code>. In a terminal or browser, <code>Ctrl-L</code> redraws the screen if it ever gets smeared.</p>
+<p>If a saved game exists, the game first asks whether to reload it. Press <code>y</code> to resume it <strong>and delete the save</strong>, or <code>n</code> to start fresh. Saving is a suspend-and-quit operation, not a way to undo a bad turn.</p>
+<h3>Choosing a class</h3>
+<p>Press the class key. Your primary ability score rolls 12–15 and the other five roll 8–11, so no two characters are identical.</p>
+<table>
+<thead><tr>
+<th>Class</th>
+<th style="text-align:center">Key</th>
+<th style="text-align:center">Primary</th>
+<th>Mana</th>
+<th>In the dungeon</th>
+<th>Paths (F / G)</th>
+</tr></thead><tbody>
+<tr>
+<td>Warrior</td>
+<td style="text-align:center"><code>W</code></td>
+<td style="text-align:center">STR</td>
+<td>none</td>
+<td>Melee bruiser; STR weapons hit harder</td>
+<td>Berserker / Bulwark</td>
+</tr>
+<tr>
+<td>Rogue</td>
+<td style="text-align:center"><code>R</code></td>
+<td style="text-align:center">DEX</td>
+<td>none</td>
+<td>Finesse, Sneak Attack, stealth; starts with dagger</td>
+<td>Assassin / Shadowdancer</td>
+</tr>
+<tr>
+<td>Paladin</td>
+<td style="text-align:center"><code>P</code></td>
+<td style="text-align:center">WIS</td>
+<td>small</td>
+<td>WIS adds damage and AC; holy; partial caster</td>
+<td>Crusader / Warden</td>
+</tr>
+<tr>
+<td>Cleric</td>
+<td style="text-align:center"><code>C</code></td>
+<td style="text-align:center">WIS</td>
+<td>full</td>
+<td>Healing, cures, radiant damage, Turn Undead</td>
+<td>Bishop / Exorcist</td>
+</tr>
+<tr>
+<td>Wizard</td>
+<td style="text-align:center"><code>Z</code></td>
+<td style="text-align:center">INT</td>
+<td>full</td>
+<td>Ranged damage, control, shields, Identify, drain</td>
+<td>Arcanist / Necromancer</td>
+</tr>
+<tr>
+<td>Ranger</td>
+<td style="text-align:center"><code>A</code></td>
+<td style="text-align:center">DEX</td>
+<td>none</td>
+<td>Ranged and finesse fighter; starts with a bow</td>
+<td>Hunter / Beastmaster</td>
+</tr>
+<tr>
+<td>Bard</td>
+<td style="text-align:center"><code>M</code></td>
+<td style="text-align:center">CHA</td>
+<td>full</td>
+<td>Sonic attacks, Inspire, Identify, healing path</td>
+<td>Minstrel / Swordsinger</td>
+</tr>
+<tr>
+<td>Druid</td>
+<td style="text-align:center"><code>D</code></td>
+<td style="text-align:center">WIS</td>
+<td>full</td>
+<td>Nature bolts, roots, healing; storms, wild shape</td>
+<td>Shapeshifter / Grove Warden</td>
+</tr>
+</tbody></table>
+<p>Every character begins with a <strong>lantern equipped in the left hand</strong>. Rogues also start with a rusty dagger and Rangers with a short bow in the right hand; everyone else begins unarmed and should find or buy a weapon quickly. Your patron god is assigned randomly at character creation.</p>
+<p>The class-select screen also offers:</p>
+<ul>
+<li><code>K</code> — the <strong>Legacy Perks</strong> screen. Spend renown earned by fallen characters on permanent upgrades (see <em>Death and Legacy</em>).</li>
+<li><code>E</code> — enter a seed in decimal or <code>0x</code> hexadecimal. Equal seeds generate identical dungeons. <code>Enter</code> starts, <code>Esc</code> cancels.</li>
+<li><code>1</code>–<code>4</code> — the four static <strong>featured challenges</strong>, each a fixed seed with recorded best depth, level, and turns. Reaching depth 10 marks that challenge completed.</li>
+</ul>
+<h3>Class paths</h3>
+<p>At level 10, the game pauses on a path-selection screen. Press <code>F</code> for the first path or <code>G</code> for the second; the choice is permanent for that character and replaces the class name in the HUD. A path adds active abilities and a passive specialty to the class. Spellcasters pay mana for path abilities as usual; Warriors, Rogues, and Rangers use a short shared cooldown instead. Base class spells remain available.</p>
+<h2 id="sec-3">3. Reading the Screen</h2>
+<p>The 80×40 terminal-style screen has three main parts.</p>
+<ul>
+<li><strong>Messages</strong> appear above the map. Lines from the current action are bright white; older lines fade to grey. If a turn produces more than three lines, <code>--more--</code> asks for any key. <code>Ctrl-P</code> and <code>Ctrl-N</code> browse earlier messages, and <code>Esc</code> returns to the live view.</li>
+<li><strong>The map</strong> shows remembered terrain in muted colors. Monsters appear only while they are actually in view. <code>@</code> is you, <code>&gt;</code> and <code>&lt;</code> are stairs, and amber marks are sites belonging to optional threads.</li>
+<li><strong>The side panel</strong> overlays inventory, options, help, choosers, and other lists. It does not reset the message log. <code>Esc</code> closes an overlay or cancels a prompt; the message area reports <code>Cancelled.</code></li>
+<li><strong>The HUD</strong> below the map lists HP (and MP for casters), AC, class/path and level, XP, depth and turn, gold, and potion count. The next line lists the six ability scores, alignment, and piety (<code>P</code>). A red line above <code>? Help</code> reports hunger, poison, disease, confusion, blindness, stun, low sanity, or being overweight.</li>
+</ul>
+<h3>Light and vision</h3>
+<p>There is no innate light radius. An equipped lantern lights five squares; rings and earrings of light add three more, and a few magic items or burning creatures carry their own glow. Lit rooms are revealed as soon as you have line of sight to them, however far away. Dark rooms, corridors, and caves are visible only within your light radius. If you put the lantern away or replace it with a shield or second weapon, the dungeon goes dark around you. Remember that many monsters can see in the dark better than you can.</p>
+<h3>The debug view</h3>
+<p><code>D</code> toggles a full-screen diagnostic overlay with exact AC components, to-hit and damage calculations, equipped gear, active buff timers, patron and prayer cooldown, reputation, and a detailed action log. It is a legitimate learning tool: when a fight goes wrong, <code>D</code> usually tells you why.</p>
+<h2 id="sec-4">4. Moving Through the Dungeon</h2>
+<p>Use <code>h j k l</code> for cardinal movement, <code>y u b n</code> for diagonals, or the arrow keys or numeric keypad. Walking into a monster attacks it. <code>Shift</code> plus an arrow or keypad direction runs until something important interrupts you.</p>
+<table>
+<thead><tr>
+<th>Goal</th>
+<th>Keys</th>
+<th>Notes</th>
+</tr></thead><tbody>
+<tr>
+<td>Explore automatically</td>
+<td><code>o</code> or <code>#explore</code></td>
+<td>Heads for the nearest explored frontier; refuses to start with hostiles in sight and stops for danger, discoveries, prompts, and stairs</td>
+</tr>
+<tr>
+<td>Travel to a known place</td>
+<td><code>t</code></td>
+<td>Choose a discovered stair, shop, chest, thread site, or note with a letter. In look mode, <code>t</code> travels to the cursor</td>
+</tr>
+<tr>
+<td>Wait a turn</td>
+<td><code>.</code></td>
+<td>Lets monsters approach or lets turns pass</td>
+</tr>
+<tr>
+<td>Search nearby</td>
+<td><code>s</code></td>
+<td>Searches within two squares and disarms any already-revealed trap in range; costs a turn</td>
+</tr>
+<tr>
+<td>Pick up</td>
+<td><code>,</code></td>
+<td>Choose from the list if several things share your tile</td>
+</tr>
+<tr>
+<td>Describe this tile</td>
+<td><code>:</code></td>
+<td>Free; lists items, gold, corpses, stairs, and notes here</td>
+</tr>
+<tr>
+<td>Look around</td>
+<td><code>/</code></td>
+<td>Free; move the yellow cursor to inspect terrain, monsters, items, and notes</td>
+</tr>
+<tr>
+<td>Descend / ascend</td>
+<td><code>&gt;</code> / <code>&lt;</code></td>
+<td>Also <code>#down</code> and <code>#up</code> on layouts where those symbols are awkward</td>
+</tr>
+<tr>
+<td>Open a door</td>
+<td>walk into it</td>
+<td>Opening costs a turn and leaves you in your current square</td>
+</tr>
+</tbody></table>
+<h3>Running, auto-explore, and travel</h3>
+<p>A run stops at walls, doors and tunnel junctions, stairs down, monsters (before one or when one enters view), and a newly reached hunger stage. In a room it keeps going through ordinary exits; through a tunnel it follows corners and stops at junctions.</p>
+<p>Auto-explore and travel use the same movement and turn pipeline as ordinary walking. They avoid known traps when another route exists, and stop on new hostiles, damage, status or hunger changes, newly spotted items, chests, shops, sites, stairs, or prompts. Travel refuses unexplored tiles and known-trap destinations. Neither command is a substitute for looking at the map.</p>
+<h3>Doors, traps, and hidden things</h3>
+<p>About half of all doors start open and half closed; closed and hidden doors block movement and sight. Roughly one in ten doors is hidden and looks like a wall until found with <code>s</code>. Every level also has one or two hidden items and a hidden chest, discovered by searching within two squares. Stand on or beside a chest and use <code>#loot</code> to spill its contents onto the floor.</p>
+<p>Traps are hidden: spike, poison needle, teleport, alarm, pit, and fire vent. Stepping on one triggers it and destroys it. A search reveals nearby traps; searching again next to a revealed trap attempts to disarm it using Dexterity and level. Looking at a revealed trap identifies it. The Ring of Seeking grants a free search each turn with a 10% chance.</p>
+<p>Climbing back upstairs restores the level as you left it: monsters, dropped items, chests, traps, notes, and explored map all persist. The same is true when you save and reload.</p>
+<h2 id="sec-5">5. Character Growth</h2>
+<p>Experience comes primarily from <strong>reaching a new deepest depth for the first time</strong>. The first descent to depth <em>D</em> raises your cumulative depth XP to <code>25 × (D − 1)²</code>; returning to a depth you have already reached awards nothing. Named monsters and legendary creatures also grant a small 10 XP bounty. Fighting ordinary monsters is about survival and loot, not grinding levels.</p>
+<p>Advancing from level <em>L</em> requires <code>20 × L²</code> total XP (20 for level 2, 80 for level 3, 180 for level 4, and so on). Each level-up grants:</p>
+<ul>
+<li>4 maximum HP (and heals 4 on the spot);</li>
+<li>4 mana for full casters, or 2 mana for Paladins;</li>
+<li>one skill point and one talent point.</li>
+</ul>
+<p>Your maximum HP also grows with Constitution, level, and your current dungeon depth; the exact formula is on the Quick Reference Sheet. Level 10 triggers the path choice.</p>
+<h3>Skills</h3>
+<p>Use <code>#skills</code> to inspect your four skills and unspent points. Use <code>#train</code>, then <code>m</code>, <code>r</code>, <code>a</code>, or <code>s</code>, to spend one point on a rank (maximum 5).</p>
+<table>
+<thead><tr>
+<th>Skill</th>
+<th style="text-align:center">Key</th>
+<th>Effect per rank</th>
+</tr></thead><tbody>
+<tr>
+<td>Melee</td>
+<td style="text-align:center"><code>m</code></td>
+<td>+1 to melee attack rolls and melee damage</td>
+</tr>
+<tr>
+<td>Ranged</td>
+<td style="text-align:center"><code>r</code></td>
+<td>+1 to ranged attack rolls and ranged damage</td>
+</tr>
+<tr>
+<td>Armor</td>
+<td style="text-align:center"><code>a</code></td>
+<td>+1 AC</td>
+</tr>
+<tr>
+<td>Arcana</td>
+<td style="text-align:center"><code>s</code></td>
+<td>+2 maximum mana (only useful to classes with a mana pool)</td>
+</tr>
+</tbody></table>
+<h3>Talents</h3>
+<p>Press <code>v</code> or <code>#talents</code> to open your class&#x27;s talent tree. Every class has three base branches containing passive talents and active abilities, plus two level-10 path talents. Each level after the first gives one talent point.</p>
+<p>In the talent screen, <code>a</code>–<code>h</code> select a talent, <code>j</code>/<code>k</code> move, and <code>Enter</code> or <code>+</code> spends a point. Prerequisites, path requirements, and maximum ranks are enforced. To use an active talent, select it and press <code>p</code> to prepare it; preparation is only allowed when no hostile monster is in sight. Prepared actives appear as uppercase letters in the <code>c</code> cast prompt and cost either mana or a cooldown. You begin with two active talent slots, gain one more at level 10, and gain another every ten levels thereafter (to a maximum of eight). Passives add damage, AC, maximum HP, maximum mana, or cooldown reduction.</p>
+<h2 id="sec-6">6. Combat and Equipment</h2>
+<h3>Fighting</h3>
+<p>To attack in melee, move into a monster. Your attack roll is <code>d20 + bonuses</code> against the target&#x27;s AC; a natural 1 always misses and a natural 20 always hits. Beat AC by 10 or more for a critical hit: weapon damage doubles (triples for a scythe). A sleeping or unaware target takes +2 damage, and Rogues add Sneak Attack damage against unaware, sleeping, or full-health targets (and, with the Assassin path, any target).</p>
+<p>You have two hands. With a weapon in each, you attack twice per round. If both weapons are light (rusty dagger, rapier, goblin sword), both attacks do full damage; otherwise both take a 25% damage penalty. A shield and a lantern also compete for hands, so decide whether you value defense, darkness-piercing light, or extra attacks.</p>
+<p>Ranged weapons are fired with <code>f</code>, then a direction. Each has an ideal range band; inside its usable range but outside the ideal band, shots take −2 to hit and deal half damage. Beyond maximum range they do nothing, and ranged weapons cannot be used to attack in melee. Equip a melee weapon in your other hand.</p>
+<p>Armor Class starts at 10, adds equipped armor and bonuses, and adds your Dexterity modifier. Light armor allows up to +5 from Dexterity, medium up to +2, and heavy none. Many armors also have typed adjustments and soak against particular damage types; the debug view lists them. Damage types matter: skeletons shrug off poison and piercing, frost trolls hate fire, and so on.</p>
+<h3>Gear, identification, and blessings</h3>
+<p>There are eleven equipment slots: left and right hand, head, armor, ears, two rings, gloves, trousers, and boots. Most gear found on the floor or in chests starts <strong>unidentified</strong>: its generic <code>+N</code> magic bonus and any divine blessing or curse are hidden, and the hidden bonus does not apply until identified. Base armor still protects you, obvious magical properties still show in the name, and jewelry always works. A monster&#x27;s dropped gear is already identified. Identify reveals one item only.</p>
+<p>Use <code>w</code> or <code>W</code> then a letter to equip and <code>T</code> then a letter to unequip. Wearing or removing armor takes two turns; other gear takes one. Cursed gear cannot be removed once equipped. Blessed gear gives +1 attack and damage (or +1 AC) plus a small extra effect tied to its god, and some blessings and curses shift your standing with your own patron.</p>
+<p>Magic weapons and armor usually spawn between +1 and +5; enchantment can push them higher at increasing risk. Scrolls of Enchant Armor or Enchant Weapon raise a random equipped piece of the right kind; past +3 each further enchantment risks destroying the item. Destroy scrolls do exactly what their names promise. The single-use Whetstone of Tudwal Tudglyd, applied with <code>a</code>, safely raises a wielded weapon by +2 up to +5.</p>
+<p>Unique artifacts (26 of them) and mythological objects (889, each with an archetype-appropriate effect) are rare, spawn at most once per run, and appear in gold on the map. Examine any item with <code>#examine</code> for its full properties and lore.</p>
+<h3>Pack, weight, and pockets</h3>
+<p>Your pack holds eight carried entries; each stack of potions, scrolls, or food and each jar counts as one entry. Equipped items are not part of that limit but still weigh you down. Without penalty you can carry <code>floor(STR × 2 × 1.1) + (level − 1)</code> weight, counting gear, every individual potion, jars, and gold (100 coins per unit, with partial hundreds rounding up). Above that you become <strong>Overweight</strong> and lose 0.1 speed per multiple of capacity, to a maximum of 0.5. The inventory (<code>i</code>) shows your current load. <code>d</code> drops an item; type a count first to drop several from a stack, or choose <code>$</code> to drop gold.</p>
+<h2 id="sec-7">7. Magic and Prayer</h2>
+<h3>Casting spells</h3>
+<p>Spellcasting classes press <code>c</code> and choose the letter shown in the prompt. Some spells then ask for a direction. At the cast prompt, <code>?</code> opens a description of every class and path spell with its cost, unlock level, and effect; <code>Esc</code> cancels. A spell that has no valid target, would heal at full health, or costs more mana than you have is refused without spending a turn.</p>
+<table>
+<thead><tr>
+<th>Class</th>
+<th>Base spells (unlocked as you gain class levels)</th>
+</tr></thead><tbody>
+<tr>
+<td>Wizard</td>
+<td>Magic Missile, Identify, Firebolt, Shield, Sleep, Blink, Drain Life; later Disintegrate and Meteor Swarm</td>
+</tr>
+<tr>
+<td>Cleric</td>
+<td>Heal, Cure Disease, Cure Poison, Sacred Flame, Light, Smite, Turn Undead, Bless; later Celestial Shield and Divine Word</td>
+</tr>
+<tr>
+<td>Paladin</td>
+<td>Heal, Divine Ward, Bless, Smite; later Hammer of Justice and Divine Retribution</td>
+</tr>
+<tr>
+<td>Bard</td>
+<td>Dissonant Whisper, Identify, Inspire; later Heroic Ballad and Cacophony</td>
+</tr>
+<tr>
+<td>Druid</td>
+<td>Thorn Bolt, Entangle; later Regrowth and Sunbeam</td>
+</tr>
+</tbody></table>
+<p>Casters regenerate mana slowly over time; raising the casting ability (INT, WIS, or CHA) speeds it up and enlarges the pool. Paladins have a small pool and the slowest regeneration. Rangers, Warriors, and Rogues have no mana; the Ranger&#x27;s path abilities use cooldowns instead.</p>
+<h3>Prayer</h3>
+<p>Every character follows one of twelve patron gods, chosen at random. <code>#pray</code> calls on your god, takes a turn, and has a long cooldown of roughly 350–650 turns. Praying again too early adds 100 turns of penance, lowers piety by 3, and costs you standing with your patron. The debug view (<code>D</code>) shows your patron, current prayer effect, remaining cooldown, and standing; <code>#conduct</code> also shows standing.</p>
+<table>
+<thead><tr>
+<th>God</th>
+<th>What a successful prayer does</th>
+</tr></thead><tbody>
+<tr>
+<td>Dawnmother</td>
+<td>Heals half maximum HP (at least 12), cures poison and disease, grants Bless</td>
+</tr>
+<tr>
+<td>Duskfather</td>
+<td>Grants Shield and Bless</td>
+</tr>
+<tr>
+<td>Zeus</td>
+<td>Calls lightning on visible foes within 5 squares</td>
+</tr>
+<tr>
+<td>Odin</td>
+<td>Restores all mana, grants Light and Bless</td>
+</tr>
+<tr>
+<td>Ra</td>
+<td>Heals 30% of maximum HP, cures poison and disease, grants Light</td>
+</tr>
+<tr>
+<td>Ishtar</td>
+<td>Dazes nearby foes and grants Bless</td>
+</tr>
+<tr>
+<td>Hanuman</td>
+<td>Grants a long Bless and Shield</td>
+</tr>
+<tr>
+<td>Amaterasu</td>
+<td>Heals 25% of maximum HP, grants Light and Bless</td>
+</tr>
+<tr>
+<td>Quetzalcoatl</td>
+<td>Heals 25% of maximum HP, cures poison and disease, restores mana</td>
+</tr>
+<tr>
+<td>Shango</td>
+<td>Strikes and stuns nearby foes with lightning and grants Bless</td>
+</tr>
+<tr>
+<td>Brigid</td>
+<td>Heals 30% of maximum HP, cures poison and disease, fully sates hunger</td>
+</tr>
+<tr>
+<td>Maui</td>
+<td>Heals 20% of maximum HP, fully sates hunger, grants Bless</td>
+</tr>
+</tbody></table>
+<p>A successful prayer has a 30% chance to also address your most pressing problem (hunger, poison, disease, or low health), and then opens a <strong>boon draft</strong>. Choose one of up to three permanent boons with <code>a</code>, <code>b</code>, or <code>c</code>, or decline with <code>Esc</code>. Boons are tied to your god and last for the run; <code>#boons</code> lists the ones you own. Higher piety improves the chance of rare entries, and some boons unlock epic synergies.</p>
+<p>Every character starts Neutral with 25 piety. Successful prayers raise piety and nudge alignment toward your patron; slaying undead or the living pleases certain gods. High piety strengthens some prayers, and blessings and curses on your gear can raise or lower your standing. Five optional conducts are tracked for the run: <strong>vegetarian</strong> (no meat or jerky), <strong>illiterate</strong> (no scrolls), <strong>pacifist</strong> (no kills), <strong>atheist</strong> (no praying), and <strong>poverty</strong> (no gold picked up). Check them with <code>#conduct</code>; intact conducts are worth score.</p>
+<h3>Sanity</h3>
+<p>Sanity starts at 100 (80 for Necromancers) and erodes through necromancy, reading unidentified scrolls, encountering legendary horrors and undead, finding mythic items, and eating aberration meat. Low sanity imposes penalties to attack and AC (and to maximum mana when Disturbed). At zero, madness takes over for 3–5 turns of random movement, after which sanity resets to 15. Dawnmother&#x27;s prayers and Cleric healing or curing spells restore some sanity.</p>
+<h2 id="sec-8">8. Survival: Hunger, Items, and Ailments</h2>
+<h3>Food and hunger</h3>
+<p>You begin Well Fed with 600 satiety, and most turns consume 1 satiety. Worn jewelry can raise that rate. The HUD warns you when you are Hungry, Very Hungry, or Starving; at zero satiety you lose 1 HP every two turns. Eat with <code>e</code> and a food letter. Rations, bread, cheese, apples, and jerky are common; a food ration restores 400 satiety.</p>
+<p>Mortal monsters leave corpses that stay fresh for 200 turns, then rot for 20 turns before vanishing; undead leave none. With a <strong>bladed melee weapon</strong> equipped, press <code>B</code> or <code>#butcher</code> while on or beside a corpse to get two portions of raw meat. Raw meat is filling but can cause disease; humanoid meat also angers most gods. Cook raw meat with <code>#cook</code>, optionally typing a count first, using your carried tinderbox or a nearby campfire. Cooked meat is safer and more filling.</p>
+<h3>Potions, scrolls, and alchemy</h3>
+<p>Potions stack by type and are quaffed with <code>q</code>: healing (<code>8 + WIS/2</code> HP), greater healing (<code>16 + WIS</code>), cure poison, cure disease, and antidote draught (cures both poison and disease). Cures are simply wasted if you do not need them.</p>
+<p>Scrolls stack by type and are read with <code>r</code>. There are six scroll spells: Identify, Enchant Armor, Enchant Weapon, Destroy Armor, Destroy Weapon, and Word of Recall. At the start of each run their labels are randomized gibberish; the first time you read a spell&#x27;s scroll, that spell is identified for the rest of the run. An Identify scroll then asks for another item: a scroll (identifying its whole spell type) or one piece of gear.</p>
+<p><code>#brew</code> opens the alchemy prompt and lists recipes you can currently make. Brewing consumes the inputs and takes one turn: two healing potions become a greater healing potion, two cures for poison become an antidote draught, and two food rations become a hearty stew that restores full satiety. Jars hold charges or ingredients: use <code>p</code> to put an item into a jar and <code>g</code> to take one out. Healing jars hold up to three healing potions and quaff all charges at once; Holding jars hold three units whose contents add no weight; Synthesis jars hold two units and brew them automatically after 20 turns if they match a recipe. Empty a jar before dropping it.</p>
+<h3>Ailments and recovery</h3>
+<p>Poison and disease both stop natural regeneration. Constitution sets your natural healing rate (faster with high CON); disease also lowers effective CON. Poison deals damage over its duration; disease persists until cured. Confusion randomizes your movement, blindness limits vision to adjacent tiles, and stun makes you lose your next action. Magic resistance and some gear reduce the chance of these magical afflictions. <code>#examine</code> and the debug view help you work out what is wrong.</p>
+<h2 id="sec-9">9. The Dungeon&#x27;s Secrets</h2>
+<h3>Themed levels and monsters</h3>
+<p>Dungeon depth controls monsters, loot, and special rooms. Expect goblin burrows from depth 2, spider nests from depth 3, Medusa&#x27;s statue gallery and the Minotaur&#x27;s maze from depth 4, and lich crypts from depth 6. Some whole levels are goblin camps or spider hollows. At depths 5–7 a <strong>monster house</strong> may appear: a room of 12–24 sleeping monsters with a notable item and a chest. Waking one sleeper wakes its neighbors and slams the door.</p>
+<p>From depth 8, every floor contains a high-level themed boss room with a named enemy or elite guards if that boss is already dead. Named enemies — one of each per run, at most one per floor — and legendary creatures have proper names and special abilities. Use <code>/</code> to inspect a monster&#x27;s HP, AC, faction, and any spell it is preparing, and <code>#monster</code> to browse prose descriptions of every kind you have met.</p>
+<p>Many monsters are dangerous in specific ways. Trolls regenerate; wraiths heal by draining you; snakes poison; skeletons absorb physical hits; archers shoot from range; bats can inflict disease. Spellcasting monsters telegraph a <strong>two-turn windup</strong> before casting. Break line of sight, leave their range, close to melee, or put them to sleep to interrupt it. Monsters of different factions — beast, goblinoid, undead, outsider, mortal — may fight each other when adjacent, and all of them can attack your companions.</p>
+<h3>Threads</h3>
+<p>Each run selects two of three optional multi-floor stories. Their sites appear on normal floors at increasing depths and are marked in amber. Stepping onto a site starts it; if you pass the depth where its next site should appear, that thread ends. Threads never block the stairs, but completing one grants a permanent run boon.</p>
+<table>
+<thead><tr>
+<th>Thread</th>
+<th>What happens</th>
+<th>Boon on completion</th>
+</tr></thead><tbody>
+<tr>
+<td>The Last Survey</td>
+<td>Take the chart at the survey camp, deal with the cairn, and defeat The Unmapped at the blank spot</td>
+<td><strong>The Completed Chart</strong> — stairs on every newly entered floor start marked</td>
+</tr>
+<tr>
+<td>The Unpaid Toll</td>
+<td>Read the waybill at the wrecked wagon, decide whether to pay at the toll house, then defeat Nib the Tallyman at the counting house</td>
+<td><strong>Paid in Full</strong> — gold from floor piles and chests is increased by 20%</td>
+</tr>
+<tr>
+<td>The Empty Seat</td>
+<td>Take the place card, obtain a second proof from the larder&#x27;s Cook or the cellar&#x27;s Steward, then face The Host at the head of the table</td>
+<td><strong>The Empty Seat</strong> — once per run, survive lethal damage at 1 HP</td>
+</tr>
+</tbody></table>
+<h3>Shops, the home vault, and recall</h3>
+<p>Shopkeepers (<code>@</code>) stock randomized goods. Stand next to one and use <code>#shop</code>: press a stock letter to buy, <code>s</code> then a letter to sell for half value, and <code>Esc</code> to leave. Stock, gold, and purchases persist when you leave the floor. Reputation with the world&#x27;s four factions shifts prices by up to ±15% and slightly changes how many hostile creatures appear on new floors.</p>
+<p>The depth-1 <strong>home vault</strong> is opened with <code>#stash</code> and costs no turn. Lowercase letters deposit a carried stack or item; uppercase letters withdraw the listed vault slot; <code>&lt;</code>/<code>&gt;</code> page through storage; <code>Esc</code> or <code>q</code> closes. Storage is unlimited and survives independently of the floor. A Word of Recall scroll read below depth 1 returns you to the home vault and remembers where you came from. Read one on depth 1 to return to that remembered depth (or your deepest depth if none is remembered); it is not consumed if there is nowhere to go.</p>
+<p><code>#history</code> opens a paged chronicle of the seed&#x27;s world events, your deeds, and your standing with the four factions. Killing faction members lowers reputation; praying nudges it upward. The effects are modest, but they make each world feel lived in.</p>
+<h3>Companions</h3>
+<p>Use <code>#recruit</code> while adjacent to a hostile monster to try befriending it. The chance depends on Charisma and level: beasts are easiest, mortals and goblinoids moderate, undead difficult (easier for Necromancers), and outsiders hardest. Companions fight beside you, follow you down and up stairs, and can be listed with <code>#companions</code>. The Beastmaster&#x27;s Call Companion and the Necromancer&#x27;s Animate Dead create additional allies.</p>
+<h2 id="sec-10">10. Death and Legacy</h2>
+<p>When your character dies, the game shows the killer, depth, final statistics, score, seed, intact conducts, a list of final moments, any discovered threads, and the top scores. The score rewards depth, level, gold, XP, piety, and intact conducts. Press <code>q</code> to return to class selection.</p>
+<p>Each recorded death is remembered in several ways:</p>
+<ul>
+<li><strong>Hall of Legends</strong> — open the options overlay with <code>O</code> and press <code>R</code> to see the last 20 runs, newest first. Your legacy renown total is shown on the class-select screen and the perks screen.</li>
+<li><strong>Legacy renown and perks</strong> — each death grants <code>depth × 10 + level × 5 + gold/100</code> renown once. Spend it on the class-select perk screen (<code>K</code>). Press <code>a</code>–<code>e</code> to buy or upgrade a perk (Heirloom, Field Kit, Well Read, Second Wind, or Prodigy), and uppercase <code>A</code>–<code>E</code> to toggle purchased perks. At most two perks can be active at once.</li>
+<li><strong>Bones and scoreboards</strong> — a fallen character may leave bones on the depth where they died. In a later run, that floor holds old bones, some gold, and a hostile skeleton risen from the fallen adventurer. Persistent top-ten scores are shown on the death screen where storage is available.</li>
+</ul>
+<h3>Options and saves</h3>
+<p><code>O</code> opens the options overlay. <code>F</code> cycles font sizes, <code>G</code> toggles graphical tiles, <code>C</code> toggles color, <code>K</code> switches the keyboard layout (<code>no</code> or <code>en</code>), <code>A</code> edits auto-pickup (type <code>All</code>, <code>off</code>, or item symbols such as <code>!$</code>, then <code>Enter</code>), <code>R</code> opens the Hall of Legends, and <code>O</code> or <code>Esc</code> closes. Changed options are stored separately from saves and persist across boots.</p>
+<p><code>S</code> saves the game and asks you to press <code>Space</code> to quit. <code>L</code> loads a save manually. Both manual loading and confirming the startup reload prompt delete the save afterwards. On platforms where the disk or browser has a save record, there is no undo beyond that single save.</p>
+<h2 id="sec-11">11. Field Notes</h2>
+<ul>
+<li><strong>Keep a hand free for light.</strong> A lantern in the left hand is worth more than a shield until you have another light source or can fight comfortably in the dark.</li>
+<li><strong>Treat unidentified gear as mundane until proven otherwise.</strong> Its hidden bonus is not helping you. Identify weapons and armor before relying on them, and never put on a strange ring you cannot afford to remove if it turns out to be cursed.</li>
+<li><strong>Depth is experience.</strong> If a floor is cleared and safe, take the stairs. Farming ordinary monsters gives no XP.</li>
+<li><strong>Search before you leave a floor.</strong> Hidden items and the chest are easy to miss, and a chest is free loot for one turn next to it.</li>
+<li><strong>Let auto-explore and travel do the walking.</strong> They stop early for a reason; when they refuse to start, there is usually a hostile in view.</li>
+<li><strong>Read the enemy.</strong> Look at monsters before committing, <code>#monster</code> for their lore, and watch for a windup message. A caster that has started winding up is about to hurt you unless you move, break line of sight, or close in.</li>
+<li><strong>Spend your points.</strong> <code>#train</code> skills and <code>v</code> talents are easy to forget. A character with unspent skill and talent points is fighting below its depth.</li>
+<li><strong>Pray early and often — but not too often.</strong> The cooldown is long, boons are permanent, and a prayer on cooldown costs piety and standing.</li>
+<li><strong>Gold is heavy, but shops are worth it.</strong> Sell what you cannot use and buy a light source, healing, or a weapon that matches your class.</li>
+<li><strong>Death is the point.</strong> Renown, perks, Hall entries, and bones carry something forward. Learn from <code>D</code>, then try again.</li>
+</ul>
+<blockquote><p><strong>Quick Reference:</strong> the one-page command sheets (<code>docs/quick-reference-letter.pdf</code> and <code>docs/quick-reference-a4.pdf</code>) collect the commands, classes, and key numbers on one printed page. In-game, <code>?</code> lists commands and <code>c</code> then <code>?</code> explains your spells.</p></blockquote>
+</main>
+</body>
+</html>
