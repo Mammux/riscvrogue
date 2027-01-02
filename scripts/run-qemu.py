@@ -109,6 +109,44 @@ def choose_display():
     return None
 
 
+def enable_utf8_console():
+    """Make the guest's UTF-8 terminal output render correctly in cmd.exe.
+
+    Returns the previous (output, input) code pages for restore, or None.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        old_output = kernel32.GetConsoleOutputCP()
+        old_input = kernel32.GetConsoleCP()
+        if old_output:
+            kernel32.SetConsoleOutputCP(65001)
+        if old_input:
+            kernel32.SetConsoleCP(65001)
+        return old_output, old_input
+    except Exception:
+        return None
+
+
+def restore_console_codepages(saved):
+    if sys.platform != "win32" or saved is None:
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        old_output, old_input = saved
+        if old_output:
+            kernel32.SetConsoleOutputCP(old_output)
+        if old_input:
+            kernel32.SetConsoleCP(old_input)
+    except Exception:
+        pass
+
+
 def main():
     if len(sys.argv) < 2:
         print("usage: run-qemu.py <kernel> [extra cargo args...]", file=sys.stderr)
@@ -170,6 +208,7 @@ def main():
         *device_args,
         *extra,
     ]
+    saved_codepages = enable_utf8_console() if display is None else None
     try:
         return subprocess.call(command)
     except FileNotFoundError:
@@ -178,6 +217,8 @@ def main():
             file=sys.stderr,
         )
         return 127
+    finally:
+        restore_console_codepages(saved_codepages)
 
 
 if __name__ == "__main__":

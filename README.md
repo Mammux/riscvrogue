@@ -135,7 +135,9 @@ the UART console on the serial port.
 The runner uses the first of QEMU's `cocoa`, `gtk` and `sdl` windows that is
 available; set `RISCVROGUE_DISPLAY` to choose another. With
 `RISCVROGUE_DISPLAY=none`, or on Linux without a graphical session, the game
-runs in the terminal. `Ctrl-L` paints the whole screen again there.
+runs in the terminal. `Ctrl-L` paints the whole screen again there. On Windows
+the runner temporarily switches the console to UTF-8 so box-drawing and other
+terminal glyphs render correctly in `cmd.exe`.
 
 ### Persistent saves
 
