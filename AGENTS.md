@@ -48,7 +48,7 @@ The compiler is a fixed nightly, set in `rust-toolchain.toml`.
   - `render.rs`, `text.rs`, `lore.rs` — screens, messages, descriptions.
   - `tests.rs` — most tests.
 - `game/src/save.rs` — versioned/checksummed save codec (`VERSION` currently
-  51) + options codec (`OPTIONS_VERSION` 4) + save round-trip tests.
+  52) + options codec (`OPTIONS_VERSION` 4) + save round-trip tests.
 - `game/src/legendary.rs` — generated 714 legendary creatures; descriptions are
   intentionally source-neutral (`"A legendary spider."`, etc.).
 - `game/src/mythic_items.rs` — 889 generated mythological objects.

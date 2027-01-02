@@ -4488,6 +4488,25 @@ fn unique_items_are_named_and_spawn_only_once_per_playthrough() {
 }
 
 #[test]
+fn unique_artifact_drop_rates_are_low_on_the_ground_and_from_ordinary_enemies() {
+    assert_eq!(unique_ground_chance_per_mille(2), 0);
+    assert_eq!(unique_ground_chance_per_mille(3), 40);
+    assert_eq!(unique_ground_chance_per_mille(12), 40);
+    assert_eq!(unique_monster_chance_per_mille(2, false), 0);
+    assert_eq!(unique_monster_chance_per_mille(2, true), 0);
+    for depth in 3..=40 {
+        let ordinary = unique_monster_chance_per_mille(depth, false);
+        let special = unique_monster_chance_per_mille(depth, true);
+        assert_eq!(ordinary, 5, "ordinary unique drop at depth {depth}");
+        assert!(special > ordinary, "special drop should beat ordinary at depth {depth}");
+        assert!(special <= 50, "special unique drop capped at 5% at depth {depth}");
+        assert!(unique_ground_chance_per_mille(depth) <= 40);
+    }
+    assert_eq!(unique_monster_chance_per_mille(10, true), 20);
+    assert_eq!(unique_monster_chance_per_mille(40, true), 50);
+}
+
+#[test]
 fn gear_modifies_ac_and_soaks_specific_damage_types() {
     let mut state = DungeonState::new_with_seed(114);
     state.class = CharacterClass::Warrior;
@@ -10764,35 +10783,37 @@ fn jars_enforce_capacity_round_trip_and_healing_empties_all_charges() {
     state.jars.clear();
     state.inventory.clear();
     state.equipment = [None; SLOT_COUNT];
+    assert_eq!(JarKind::Holding.capacity(), 5);
     state.potion_stacks.push(PotionStack {
         kind: ItemKind::Potion,
-        count: 4,
+        count: 7,
         letter: b'a',
         myth_id: 0,
     });
     state.jars.push(Jar::new(JarKind::Holding, b'c'));
-    assert!(state.put_item_in_jar(b'c', b'a'));
-    assert!(state.put_item_in_jar(b'c', b'a'));
-    assert!(state.put_item_in_jar(b'c', b'a'));
-    assert_eq!(state.jars[0].used_units(), 3);
+    for _ in 0..5 {
+        assert!(state.put_item_in_jar(b'c', b'a'));
+    }
+    assert_eq!(state.jars[0].used_units(), 5);
     assert!(!state.put_item_in_jar(b'c', b'a'));
-    assert_eq!(state.jars[0].used_units(), 3);
-    assert_eq!(state.potion_stacks[0].count, 1);
-    assert!(state.get_item_from_jar(b'c', b'a'));
-    assert_eq!(state.jars[0].used_units(), 2);
+    assert_eq!(state.jars[0].used_units(), 5);
     assert_eq!(state.potion_stacks[0].count, 2);
+    assert!(state.get_item_from_jar(b'c', b'a'));
+    assert_eq!(state.jars[0].used_units(), 4);
+    assert_eq!(state.potion_stacks[0].count, 3);
 
     let overlay = screen(|ctx| {
         state.options.inventory_open = true;
         state.render_side_panel(ctx);
     });
-    assert!(overlay.contains("Holding jar [2/3 items]"), "{overlay}");
+    assert!(overlay.contains("Holding jar [4/5 items]"), "{overlay}");
 
     // A non-empty jar cannot be dropped.
     assert!(!state.drop_jar(b'c'));
     assert_eq!(state.jars.len(), 1);
-    assert!(state.get_item_from_jar(b'c', b'a'));
-    assert!(state.get_item_from_jar(b'c', b'a'));
+    for _ in 0..4 {
+        assert!(state.get_item_from_jar(b'c', b'a'));
+    }
     assert!(state.drop_jar(b'c'));
     assert!(state.jars.is_empty());
     assert!(state
@@ -10856,7 +10877,7 @@ fn take_from_jar_prompt_lists_contents_and_letters_take_that_stack() {
     assert_eq!(state.item_prompt, Some(ItemPrompt::GetJarItem(b'c')));
 
     let panel = screen(|ctx| state.render_side_panel(ctx));
-    assert!(panel.contains("HOLDING JAR [3/3]"), "{panel}");
+    assert!(panel.contains("HOLDING JAR [3/5]"), "{panel}");
     assert!(panel.contains("a - healing potion x2"), "{panel}");
     assert!(panel.contains("b - food ration"), "{panel}");
     assert!(panel.contains("Take which item? [a-z]"), "{panel}");
@@ -10902,7 +10923,7 @@ fn examining_a_jar_describes_its_contents_and_empty_state() {
     state.item_prompt = Some(ItemPrompt::Examine);
     state.handle_item_prompt(GameKey::Char(b'c'));
     let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
-    assert!(message.contains("Holding jar [3/3 items]"), "{message}");
+    assert!(message.contains("Holding jar [3/5 items]"), "{message}");
     assert!(message.contains("healing potion x2"), "{message}");
     assert!(message.contains("food ration"), "{message}");
     assert!(!message.contains("food ration x1"), "{message}");
