@@ -1325,8 +1325,10 @@ impl DungeonState {
                 self.set_message(&msg);
                 self.record_debug(alloc::format!("{} dropped {}.", capitalize(monster_name), drop.name()));
             }
-            let unique_chance = (1 + self.depth / 4).min(8);
-            if self.depth >= 3 && self.rng.next_u32() % 100 < unique_chance {
+            let unique_chance = unique_monster_chance_per_mille(self.depth, named);
+            if unique_chance > 0
+                && self.rng.next_u32() % UNIQUE_ROLL_SCALE < unique_chance
+            {
                 let mut mask = self.unique_mask;
                 if let Some(unique) =
                     take_random_unique(self.depth, &mut self.rng, &mut mask)

@@ -22,7 +22,8 @@ impl JarKind {
 
     pub(crate) fn capacity(self) -> u8 {
         match self {
-            JarKind::Healing | JarKind::Holding => 3,
+            JarKind::Healing => 3,
+            JarKind::Holding => 5,
             JarKind::Synthesis => 2,
         }
     }

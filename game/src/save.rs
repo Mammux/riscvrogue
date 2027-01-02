@@ -13,7 +13,7 @@ use crate::plotlines::{self, PlotSite, PlotSiteKind, ThreadSlot};
 use crate::rng::GameRng;
 
 const MAGIC: &[u8; 4] = b"RSRV";
-const VERSION: u16 = 51;
+const VERSION: u16 = 52;
 const HEADER_LEN: usize = 18;
 const MAX_PAYLOAD: usize = 128 * 1024;
 
@@ -2371,6 +2371,17 @@ fn round_trip_preserves_jars_contents_and_new_concoctions() {
         ],
         timer: 17,
         letter: b'd',
+    });
+    state.jars.push(Jar {
+        kind: JarKind::Holding,
+        capacity: 5,
+        contents: vec![StoredStack {
+            kind: ItemKind::Potion,
+            count: 5,
+            myth_id: 0,
+        }],
+        timer: 0,
+        letter: b'e',
     });
     let bytes = encode(&state);
     let loaded = decode(&bytes).expect("jars survive save");

@@ -353,7 +353,7 @@ features implemented by the game:
   describes what it holds and how many of each. Jars count as a
   single carried item and have their own sticky inventory letters:
   Healing jars hold up to 3 healing potions and quaff with `q` to consume all
-  charges at once; Holding jars hold up to 3 potion/scroll/food units with no
+  charges at once; Holding jars hold up to 5 potion/scroll/food units with no
   encumbrance; Synthesis jars hold 2 units and combine them after 20 player
   turns using the brewing recipes, or leave them unchanged with a message if
   no recipe matches. A non-empty jar cannot be dropped (`d`); empty it first.
@@ -762,8 +762,9 @@ to use.
 
 Each playthrough can spawn at most one copy of each named artifact. The game
 tracks which uniques have appeared in the save, whether they are on the
-ground, carried, equipped, or dropped. Unique items can appear as rare floor
-loot or monster drops on deeper levels:
+ground, carried, equipped, or dropped. Unique items are very rare floor loot
+and rare drops from ordinary monsters; named and legendary foes have better
+odds, scaling with depth:
 
 - **Restbringer** — a steel longsword +2 that deals holy damage.
 - **Frostfang** — a rapier +2 that deals cold damage.
@@ -925,7 +926,7 @@ and in the end-of-run summary, and their sites are marked in amber.
   1 HP instead, once. The boon is consumed on use.
 
 Thread progress, choices, larder/cellar proofs, schedules, and any active site
-on the current floor are stored in the save. The save format version is 51
+on the current floor are stored in the save. The save format version is 52
 (options format version 4 fits in one 500-byte option record).
 
 ## Monsters

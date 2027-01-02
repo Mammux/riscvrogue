@@ -1044,8 +1044,34 @@ pub(super) fn take_random_unique<R: RngCore>(depth: u32, rng: &mut R, mask: &mut
     Gear::unique_gear(id)
 }
 
+pub(super) const UNIQUE_MIN_DEPTH: u32 = 3;
+pub(super) const UNIQUE_ROLL_SCALE: u32 = 1000;
+
+/// Per-level floor-loot chance for a unique artifact, in thousandths.
+pub(super) fn unique_ground_chance_per_mille(depth: u32) -> u32 {
+    if depth < UNIQUE_MIN_DEPTH {
+        0
+    } else {
+        40
+    }
+}
+
+/// Chance for a unique artifact to drop from a slain monster, in thousandths.
+/// Ordinary monsters have a very small flat chance; named and legendary foes
+/// scale with depth up to 5%.
+pub(super) fn unique_monster_chance_per_mille(depth: u32, special: bool) -> u32 {
+    if depth < UNIQUE_MIN_DEPTH {
+        0
+    } else if special {
+        (1 + depth / 10).min(5) * 10
+    } else {
+        5
+    }
+}
+
 fn roll_unique_for_level<R: RngCore>(depth: u32, rng: &mut R, mask: &mut u32) -> Option<Gear> {
-    if depth >= 3 && rng.next_u32() % 100 < 30 {
+    let chance = unique_ground_chance_per_mille(depth);
+    if chance > 0 && rng.next_u32() % UNIQUE_ROLL_SCALE < chance {
         take_random_unique(depth, rng, mask)
     } else {
         None
