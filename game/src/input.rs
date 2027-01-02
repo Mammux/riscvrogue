@@ -61,27 +61,45 @@ pub fn decode_key(byte: u8) -> GameKey {
     }
 }
 
-/// Decode an ANSI arrow-key escape sequence from a serial or browser terminal.
+/// Decode an ANSI cursor/navigation key escape sequence from a serial or
+/// browser terminal.
 ///
-/// Accepts both CSI (`ESC [`) and SS3 (`ESC O`) cursor keys, and the
-/// `ESC [ 1 ; 2 X` form terminals send for Shift+Arrow.
+/// Accepts both CSI (`ESC [`) and SS3 (`ESC O`) cursor keys, the
+/// `ESC [ 1 ; 2 X` form terminals send for Shift+Arrow, and the Home/End/
+/// PageUp/PageDown forms (`ESC [ H`, `ESC [ 1 ~`, `ESC [ 5 ~`, ...) that
+/// serial terminals use for the numpad diagonals.
 pub fn decode_escape(sequence: &[u8]) -> Option<GameKey> {
     let body = if sequence.starts_with(&[0x1b, b'[']) || sequence.starts_with(&[0x1b, b'O']) {
         &sequence[2..]
     } else {
         return None;
     };
-    let (modifier, arrow) = match body {
-        [arrow] => (1u8, *arrow),
-        [b'1', b';', modifier, arrow] if modifier.is_ascii_digit() => (*modifier - b'0', *arrow),
+    let (modifier, key) = match body {
+        [key] => (1u8, *key),
+        [number, b'~'] if number.is_ascii_digit() => (1u8, *number),
+        [number, b';', modifier, b'~']
+            if number.is_ascii_digit() && modifier.is_ascii_digit() =>
+        {
+            (*modifier - b'0', *number)
+        }
+        [b'1', b';', modifier, key] if modifier.is_ascii_digit() => {
+            (*modifier - b'0', *key)
+        }
         _ => return None,
     };
     let run = modifier == 2;
-    let byte = match arrow {
+    let byte = match key {
         b'A' => if run { 0x13 } else { b'k' },
         b'B' => if run { 0x14 } else { b'j' },
         b'C' => if run { 0x12 } else { b'l' },
         b'D' => if run { 0x11 } else { b'h' },
+        // Numpad diagonals with NumLock off: Home (up-left), End (down-left),
+        // PgUp (up-right), PgDn (down-right). Some terminals use the 7~/8~
+        // forms for Home/End.
+        b'H' | b'1' | b'7' => if run { 0x15 } else { b'y' },
+        b'F' | b'4' | b'8' => if run { 0x17 } else { b'b' },
+        b'5' => if run { 0x16 } else { b'u' },
+        b'6' => if run { 0x18 } else { b'n' },
         _ => return None,
     };
     Some(decode_key(byte))
@@ -101,6 +119,49 @@ mod tests {
         assert!(matches!(decode_escape(b"\x1b[1;2C"), Some(GameKey::Run { dx: 1, dy: 0 })));
         assert!(matches!(decode_escape(b"\x1b[1;2D"), Some(GameKey::Run { dx: -1, dy: 0 })));
         assert!(decode_escape(b"\x1b[Z").is_none());
+    }
+
+    #[test]
+    fn navigation_escape_sequences_map_to_diagonal_moves() {
+        for sequence in [
+            &b"\x1b[H"[..],
+            &b"\x1bOH"[..],
+            &b"\x1b[1~"[..],
+            &b"\x1b[7~"[..],
+        ] {
+            assert!(
+                matches!(decode_escape(sequence), Some(GameKey::Move { dx: -1, dy: -1 })),
+                "{sequence:?}"
+            );
+        }
+        for sequence in [
+            &b"\x1b[F"[..],
+            &b"\x1bOF"[..],
+            &b"\x1b[4~"[..],
+            &b"\x1b[8~"[..],
+        ] {
+            assert!(
+                matches!(decode_escape(sequence), Some(GameKey::Move { dx: -1, dy: 1 })),
+                "{sequence:?}"
+            );
+        }
+        assert!(matches!(
+            decode_escape(b"\x1b[5~"),
+            Some(GameKey::Move { dx: 1, dy: -1 })
+        ));
+        assert!(matches!(
+            decode_escape(b"\x1b[6~"),
+            Some(GameKey::Move { dx: 1, dy: 1 })
+        ));
+        assert!(matches!(
+            decode_escape(b"\x1b[5;2~"),
+            Some(GameKey::Run { dx: 1, dy: -1 })
+        ));
+        assert!(matches!(
+            decode_escape(b"\x1b[1;2H"),
+            Some(GameKey::Run { dx: -1, dy: -1 })
+        ));
+        assert!(decode_escape(b"\x1b[2~").is_none());
     }
 
     #[test]

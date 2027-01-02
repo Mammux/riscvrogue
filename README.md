@@ -177,8 +177,9 @@ rvemu) and shares `target/riscvrogue-disk.img` with the QEMU runner. Quit with
 The browser version uses the same kernel image via a small WASM wrapper and
 xterm.js (the terminal library used by rvemu.app, vendored locally under
 `web/vendor/`). Open the URL printed by `serve-rvemu-web.sh`; saves persist in
-browser `localStorage`. Terminal glyphs are emitted as UTF-8 and arrow keys work
-in both the terminal and browser versions. Details and known limitations are in
+browser `localStorage`. Terminal glyphs are emitted as UTF-8; arrow keys and the
+numpad diagonals (Home, PgUp, End, PgDn with NumLock off) work in both the
+terminal and browser versions. Details and known limitations are in
 [docs/rvemu.md](docs/rvemu.md).
 
 ## Controls
