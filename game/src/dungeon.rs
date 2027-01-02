@@ -2222,7 +2222,6 @@ impl DungeonState {
             &mut named_mask,
         );
         self.named_mask = named_mask;
-        self.apply_reputation_spawn_weighting();
         let mut unique_mask = self.unique_mask;
         let mut mythic_mask = self.mythic_mask.clone();
         self.items = spawn_items(&tiles, &rooms, self.depth, &mut rng, &mut unique_mask, &mut mythic_mask);
@@ -2256,6 +2255,7 @@ impl DungeonState {
         self.px = px;
         self.py = py;
         self.turn = 0;
+        self.apply_reputation_spawn_weighting();
         self.set_message("You descend deeper into the dungeon.");
         self.place_plot_sites(&rooms);
         self.apply_completed_chart();

@@ -478,6 +478,46 @@ impl DungeonState {
             line(ctx, row, 90, "Esc cancel");
             return;
         }
+        if let Some(ItemPrompt::GetJarItem(jar_letter)) = self.item_prompt {
+            if let Some(jar) = self.jars.iter().find(|jar| jar.letter == jar_letter) {
+                let title = alloc::format!(
+                    "{} JAR [{}/{}]",
+                    jar.kind.label().to_ascii_uppercase(),
+                    jar.used_units(),
+                    jar.capacity
+                );
+                line(ctx, row, 96, &title);
+                row += 1;
+                for (index, stack) in jar.contents.iter().enumerate() {
+                    if row > 30 {
+                        break;
+                    }
+                    let letter = (b'a' + index as u8) as char;
+                    let name = self.stored_stack_name(stack);
+                    let text = if stack.count > 1 {
+                        alloc::format!("{} - {} x{}", letter, name, stack.count)
+                    } else {
+                        alloc::format!("{} - {}", letter, name)
+                    };
+                    let shown: alloc::string::String = text.chars().take(38).collect();
+                    line(ctx, row, 97, &shown);
+                    row += 1;
+                }
+                if jar.contents.is_empty() {
+                    line(ctx, row, 90, "(empty)");
+                    row += 1;
+                }
+                row += 1;
+                line(ctx, row, 90, "Esc cancel");
+                row += 1;
+                let prompt_text = Self::item_prompt_text(
+                    ItemPrompt::GetJarItem(jar_letter),
+                    self.item_prompt_count,
+                );
+                line(ctx, row, 93, &prompt_text);
+                return;
+            }
+        }
         if let Some(choices) = &self.travel_choices {
             line(ctx, row, 96, "TRAVEL");
             row += 1;

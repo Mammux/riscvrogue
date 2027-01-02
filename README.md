@@ -335,7 +335,9 @@ features implemented by the game:
   2 potions of cure poison -> antidote draught (cures poison and disease), and
   2 food rations -> hearty stew (restores full satiety).
 - `p` / `g`: put one carried stack unit into a jar (`p`, choose jar then item)
-  or take one back out (`g`, choose jar then contents letter). Jars count as a
+  or take one back out (`g`, choose jar then contents letter; taking shows the
+  jar's contents and selectable letters in the side panel). Examining a jar
+  describes what it holds and how many of each. Jars count as a
   single carried item and have their own sticky inventory letters:
   Healing jars hold up to 3 healing potions and quaff with `q` to consume all
   charges at once; Holding jars hold up to 3 potion/scroll/food units with no
