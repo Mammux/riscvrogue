@@ -533,7 +533,7 @@ impl DungeonState {
     /// Post-spawn adjustment from world reputation. With all reputations at 0
     /// this is a no-op so seeded layouts stay unchanged.
     pub(super) fn apply_reputation_spawn_weighting(&mut self) {
-        if self.reputation.iter().all(|&rep| rep == 0) {
+        if self.tiles.len() < W * H || self.reputation.iter().all(|&rep| rep == 0) {
             return;
         }
         let mut rng = GameRng::new(

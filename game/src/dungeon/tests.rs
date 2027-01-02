@@ -10825,6 +10825,95 @@ fn jars_enforce_capacity_round_trip_and_healing_empties_all_charges() {
 }
 
 #[test]
+fn take_from_jar_prompt_lists_contents_and_letters_take_that_stack() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.scroll_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodRation,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.jars.push(Jar::new(JarKind::Holding, b'c'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'b'));
+
+    state.options.inventory_open = true;
+    state.item_prompt = Some(ItemPrompt::GetJar);
+    state.handle_item_prompt(GameKey::Char(b'c'));
+    assert_eq!(state.item_prompt, Some(ItemPrompt::GetJarItem(b'c')));
+
+    let panel = screen(|ctx| state.render_side_panel(ctx));
+    assert!(panel.contains("HOLDING JAR [3/3]"), "{panel}");
+    assert!(panel.contains("a - healing potion x2"), "{panel}");
+    assert!(panel.contains("b - food ration"), "{panel}");
+    assert!(panel.contains("Take which item? [a-z]"), "{panel}");
+
+    // The listed letter selects the matching jar slot.
+    state.handle_item_prompt(GameKey::Char(b'b'));
+    assert_eq!(state.jars[0].contents.len(), 1);
+    assert_eq!(state.jars[0].contents[0].kind, ItemKind::Potion);
+    assert_eq!(state.jars[0].contents[0].count, 2);
+    assert!(state
+        .food_stacks
+        .iter()
+        .any(|stack| stack.kind == ItemKind::FoodRation && stack.count == 1));
+}
+
+#[test]
+fn examining_a_jar_describes_its_contents_and_empty_state() {
+    let mut state = open_room(CharacterClass::Warrior);
+    state.potion_stacks.clear();
+    state.food_stacks.clear();
+    state.scroll_stacks.clear();
+    state.jars.clear();
+    state.inventory.clear();
+    state.equipment = [None; SLOT_COUNT];
+    state.potion_stacks.push(PotionStack {
+        kind: ItemKind::Potion,
+        count: 2,
+        letter: b'a',
+        myth_id: 0,
+    });
+    state.food_stacks.push(FoodStack {
+        kind: ItemKind::FoodRation,
+        count: 1,
+        letter: b'b',
+        myth_id: 0,
+    });
+    state.jars.push(Jar::new(JarKind::Holding, b'c'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'a'));
+    assert!(state.put_item_in_jar(b'c', b'b'));
+
+    state.options.inventory_open = true;
+    state.item_prompt = Some(ItemPrompt::Examine);
+    state.handle_item_prompt(GameKey::Char(b'c'));
+    let message = core::str::from_utf8(state.messages.last().unwrap()).unwrap();
+    assert!(message.contains("Holding jar [3/3 items]"), "{message}");
+    assert!(message.contains("healing potion x2"), "{message}");
+    assert!(message.contains("food ration"), "{message}");
+    assert!(!message.contains("food ration x1"), "{message}");
+
+    state.jars.push(Jar::new(JarKind::Healing, b'd'));
+    let empty = state.examine_item(b'd').unwrap();
+    assert_eq!(empty, "Healing jar [0/3 healing]: empty.");
+    assert!(state.examine_item(b'z').is_none());
+}
+
+#[test]
 fn synthesis_jars_combine_after_twenty_turns_and_failed_pairs_stay_unchanged() {
     let mut state = open_room(CharacterClass::Warrior);
     state.potion_stacks.clear();
@@ -11450,6 +11539,31 @@ fn first_descent_awards_depth_xp_once_and_redescending_is_free() {
     assert_eq!(state.deepest_depth, 3);
     assert_eq!(state.xp, DungeonState::depth_xp(3));
     assert_eq!(state.xp, 100);
+}
+
+#[test]
+fn descending_with_negative_reputation_weights_spawns_after_tiles_are_ready() {
+    let mut weighted_any = false;
+    for seed in 0..32u64 {
+        let mut baseline = DungeonState::new_with_seed(seed);
+        baseline.select_class(CharacterClass::Warrior);
+        baseline.descend();
+
+        let mut penalized = DungeonState::new_with_seed(seed);
+        penalized.select_class(CharacterClass::Warrior);
+        for faction in WorldFaction::ALL {
+            penalized.reputation[faction.index()] = -100;
+        }
+        penalized.descend();
+
+        assert_eq!(penalized.depth, 2);
+        assert_eq!(penalized.tiles.len(), W * H);
+        assert!(penalized.monsters.len() >= baseline.monsters.len());
+        if penalized.monsters.len() > baseline.monsters.len() {
+            weighted_any = true;
+        }
+    }
+    assert!(weighted_any, "expected some seeds to spawn extra monsters");
 }
 
 #[test]

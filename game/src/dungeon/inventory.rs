@@ -757,6 +757,9 @@ impl DungeonState {
                 stack.kind.food_nutrition()
             ));
         }
+        if let Some(jar) = self.jars.iter().find(|jar| jar.letter == letter) {
+            return Some(self.jar_examine_text(jar));
+        }
         let gear = self
             .inventory
             .iter()

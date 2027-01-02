@@ -647,4 +647,62 @@ impl DungeonState {
             }
         }
     }
+
+    /// Display name for one stored stack inside a jar.
+    pub(super) fn stored_stack_name(&self, stack: &StoredStack) -> alloc::string::String {
+        if let Some(def) = myth_def(stack.myth_id) {
+            return alloc::string::String::from(def.name);
+        }
+        if stack.kind.is_scroll() {
+            return self.scroll_display_name(
+                stack.kind,
+                self.is_scroll_identified(stack.kind),
+            );
+        }
+        alloc::string::String::from(stack.kind.name())
+    }
+
+    /// Prose description of a carried jar and everything inside it.
+    pub(super) fn jar_examine_text(&self, jar: &Jar) -> alloc::string::String {
+        let used = jar.used_units();
+        let heading = match jar.kind {
+            JarKind::Healing => alloc::format!(
+                "Healing jar [{}/{} healing]",
+                used,
+                jar.capacity
+            ),
+            JarKind::Holding => alloc::format!(
+                "Holding jar [{}/{} items]",
+                used,
+                jar.capacity
+            ),
+            JarKind::Synthesis => {
+                if jar.timer > 0 {
+                    alloc::format!(
+                        "Synthesis jar [{}/{}, {} turns]",
+                        used,
+                        jar.capacity,
+                        jar.timer
+                    )
+                } else {
+                    alloc::format!("Synthesis jar [{}/{}]", used, jar.capacity)
+                }
+            }
+        };
+        if jar.contents.is_empty() {
+            return alloc::format!("{}: empty.", heading);
+        }
+        let mut text = alloc::format!("{}: ", heading);
+        for (index, stack) in jar.contents.iter().enumerate() {
+            if index > 0 {
+                text.push_str(", ");
+            }
+            text.push_str(&self.stored_stack_name(stack));
+            if stack.count > 1 {
+                text.push_str(&alloc::format!(" x{}", stack.count));
+            }
+        }
+        text.push('.');
+        text
+    }
 }
